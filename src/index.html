@@ -2,38 +2,36 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="stylesheet" href="styles.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tauri App</title>
+    <meta name="color-scheme" content="dark" />
+    <title>Escanor</title>
+    <link rel="stylesheet" href="styles.css" />
     <script type="module" src="/main.js" defer></script>
   </head>
-
   <body>
-    <main class="container">
-      <h1>Welcome to Tauri</h1>
-
-      <div class="row">
-        <a href="https://tauri.app" target="_blank">
-          <img src="/assets/tauri.svg" class="logo tauri" alt="Tauri logo" />
-        </a>
-        <a
-          href="https://developer.mozilla.org/en-US/docs/Web/JavaScript"
-          target="_blank"
-        >
-          <img
-            src="/assets/javascript.svg"
-            class="logo vanilla"
-            alt="JavaScript logo"
-          />
-        </a>
-      </div>
-      <p>Click on the Tauri logo to learn more about the framework</p>
-
-      <form class="row" id="greet-form">
-        <input id="greet-input" placeholder="Enter a name..." />
-        <button type="submit">Greet</button>
-      </form>
-      <p id="greet-msg"></p>
-    </main>
+    <div class="app-shell">
+      <nav class="rail" aria-label="Primary navigation">
+        <div class="rail-mark" aria-hidden="true">E</div>
+        <button class="rail-button is-active" type="button" data-view="chat" aria-label="Chat" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14v10H9l-4 3v-13Z"/><path d="M8 9h8M8 12h5"/></svg></button>
+        <button class="rail-button" type="button" data-view="skills" aria-label="Skills map" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="18" cy="7" r="2"/><circle cx="12" cy="18" r="2"/><path d="m7.7 7.1 2.8 8.1M16.2 8.4l-3.1 6.7M8 6.3h8"/></svg></button>
+        <button class="rail-button" type="button" data-view="settings" aria-label="Settings placeholder" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7.3 7.3 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.3 3h-4.1L9.8 5.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5A7.3 7.3 0 0 0 5.4 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4.1l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg></button>
+      </nav>
+      <section class="workspace">
+        <header class="tab-bar" aria-label="Chat tabs"><div class="tabs" id="tabs"></div><button class="tab-add" type="button" id="add-tab" aria-label="Add chat tab">+</button></header>
+        <main class="main-content">
+          <section class="view chat-view is-visible" id="chat-view" aria-label="Chat view">
+            <section class="orb-stage" aria-label="Orb stage">
+              <div class="orb-wrap"><canvas id="orb-canvas" aria-label="Animated assistant orb"></canvas></div>
+              <p class="orb-status">Orb state: <span id="orb-state">idle</span></p>
+              <div class="orb-demo" aria-label="Orb demo controls"><span>Orb demo</span><button type="button" data-orb-state="idle">idle</button><button type="button" data-orb-state="listening">listening</button><button type="button" data-orb-state="working">working</button><button type="button" data-orb-state="speaking">speaking</button><button type="button" id="show-tool">tool</button><button type="button" id="clear-tool">clear tool</button></div>
+            </section>
+            <div class="message-list" id="message-list" aria-live="polite"><article class="message assistant"><span class="message-label">Escanor</span><p>A local shell for the next phase.</p></article></div>
+            <form class="composer" id="composer"><textarea id="message-input" rows="1" aria-label="Message" placeholder="Message Escanor"></textarea><button type="submit">Send</button></form>
+          </section>
+          <section class="view skills-view" id="skills-view" aria-label="Skills map view" hidden><header class="view-heading"><div><p class="eyebrow">Local overview</p><h1>Skills map</h1></div><span class="demo-badge">DEMO DATA</span></header><p class="map-hint" id="map-hint">Hover a node to inspect it.</p><div class="graph-wrap"><svg id="skills-graph" role="img" aria-labelledby="map-hint"></svg></div></section>
+          <section class="view settings-view" id="settings-view" aria-label="Settings placeholder" hidden><p class="eyebrow">Placeholder</p><h1>Settings arrive later.</h1></section>
+        </main>
+      </section>
+    </div>
   </body>
 </html>
