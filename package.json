@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
-    "check:orb": "node scripts/check-orb.mjs"
+    "check:orb": "node scripts/check-orb.mjs",
+    "check:layout": "node scripts/check-layout.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
