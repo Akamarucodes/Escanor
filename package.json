@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
-    "check:port": "node scripts/check-port.mjs"
+    "check:port": "node scripts/check-port.mjs",
+    "check:index": "node scripts/check-index.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
