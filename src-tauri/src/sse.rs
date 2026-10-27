@@ -185,10 +185,30 @@ mod openai_thought_tests {
     }
 }
 
+/// Extracts the tool calls from one OpenAI chat-completions streaming `data:` line, unchanged.
+/// Gemini sends each call whole in one chunk; extra_content (thought_signature) must survive untouched.
+pub fn openai_tool_calls(line: &str) -> Vec<serde_json::Value> {
+    let Some(json) = line.strip_prefix("data:") else {
+        return Vec::new();
+    };
+    let Ok(chunk) = serde_json::from_str::<serde_json::Value>(json.trim()) else {
+        return Vec::new();
+    };
+    chunk
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("delta"))
+        .and_then(|d| d.get("tool_calls"))
+        .and_then(|t| t.as_array())
+        .cloned()
+        .unwrap_or_default()
+}
+
 /// Turns raw bytes of an OpenAI-format SSE body into the answer text pieces they contain.
 #[derive(Default)]
 pub struct StreamDecoder {
     lines: LineBuffer,
+    tool_calls: Vec<serde_json::Value>,
 }
 
 impl StreamDecoder {
@@ -197,11 +217,14 @@ impl StreamDecoder {
     }
 
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
-        self.lines
-            .push(chunk)
-            .iter()
-            .filter_map(|line| openai_text_delta(line))
-            .collect()
+        let mut texts = Vec::new();
+        for line in self.lines.push(chunk) {
+            self.tool_calls.extend(openai_tool_calls(&line));
+            if let Some(text) = openai_text_delta(&line) {
+                texts.push(text);
+            }
+        }
+        texts
     }
 }
 
@@ -236,5 +259,81 @@ mod stream_decoder_tests {
     fn returns_nothing_for_a_partial_line() {
         let mut d = StreamDecoder::new();
         assert_eq!(d.push(b"data: {\"choices\":[{\"delta\":{\"con"), Vec::<String>::new());
+    }
+}
+
+impl StreamDecoder {
+    /// Returns the tool calls seen so far, exactly as received, and clears the list.
+    pub fn take_tool_calls(&mut self) -> Vec<serde_json::Value> {
+        std::mem::take(&mut self.tool_calls)
+    }
+}
+
+#[cfg(test)]
+mod tool_call_tests {
+    use super::*;
+
+    // Real chunk shapes captured from the Gemini OpenAI-compatible endpoint (stream:true), 2026-10-27.
+    const TOOL_FLASH: &str = r#"data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EmAKXgFpFH0TB87/MpdvnLJPm973iDHpgsbcyIA/DC3OjYZ8PiNIR8jigyDN8eGeiRk/aubaIRs1qU7ZqWCZLYBcArFngLGKGPjZx/o3ILy+zkS2hQqsDHfM2gci5zpBg/4="}},"function":{"arguments":"{\"timezone\":\"Asia/Tokyo\"}","name":"get_time"},"id":"call_3801726","type":"function"}]},"index":0}],"model":"gemini-flash-lite-latest","object":"chat.completion.chunk"}"#;
+    const SIG_FLASH: &str = "EmAKXgFpFH0TB87/MpdvnLJPm973iDHpgsbcyIA/DC3OjYZ8PiNIR8jigyDN8eGeiRk/aubaIRs1qU7ZqWCZLYBcArFngLGKGPjZx/o3ILy+zkS2hQqsDHfM2gci5zpBg/4=";
+    const THOUGHT_GEMMA: &str = r#"data: {"choices":[{"delta":{"content":"<thought>The user wants the time in Tokyo.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}"#;
+    const TOOL_GEMMA: &str = r#"data: {"choices":[{"delta":{"content":"</thought>","role":"assistant","tool_calls":[{"extra_content":{"google":{"thought_signature":"EiYKJGUyNDgzMGE3LTVjZDYtNDJmZS05OThiLWVlNTM5ZTcyYjljMw=="}},"function":{"arguments":"{\"timezone\":\"Asia/Tokyo\"}","name":"get_time"},"id":"call_3876691","type":"function"}]},"index":0}],"model":"gemma-4-26b-a4b-it","object":"chat.completion.chunk"}"#;
+    const STOP: &str = r#"data: {"choices":[{"delta":{"role":"assistant"},"finish_reason":"stop","index":0}]}"#;
+    const TEXT: &str = r#"data: {"choices":[{"delta":{"content":"Hello there","role":"assistant"},"index":0}]}"#;
+
+    fn flash_stream() -> String {
+        format!("{TOOL_FLASH}\n\n{STOP}\n\ndata: [DONE]\n\n")
+    }
+
+    #[test]
+    fn finds_a_tool_call_sent_in_one_chunk_and_keeps_it_verbatim() {
+        let mut d = StreamDecoder::new();
+        let text = d.push(flash_stream().as_bytes());
+        assert_eq!(text, Vec::<String>::new());
+        let calls = d.take_tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["id"], "call_3801726");
+        assert_eq!(calls[0]["function"]["name"], "get_time");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"timezone":"Asia/Tokyo"}"#);
+        assert_eq!(calls[0]["extra_content"]["google"]["thought_signature"], SIG_FLASH);
+    }
+
+    #[test]
+    fn finds_the_tool_call_glued_to_the_closing_thought_tag() {
+        let stream = format!("{THOUGHT_GEMMA}\n\n{TOOL_GEMMA}\n\n{STOP}\n\ndata: [DONE]\n\n");
+        let mut d = StreamDecoder::new();
+        assert_eq!(d.push(stream.as_bytes()), Vec::<String>::new());
+        let calls = d.take_tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["id"], "call_3876691");
+        assert_eq!(calls[0]["function"]["name"], "get_time");
+    }
+
+    #[test]
+    fn finds_the_tool_call_when_the_stream_arrives_in_tiny_pieces() {
+        let stream = flash_stream();
+        let mut d = StreamDecoder::new();
+        for piece in stream.as_bytes().chunks(7) {
+            d.push(piece);
+        }
+        let calls = d.take_tool_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["function"]["name"], "get_time");
+    }
+
+    #[test]
+    fn take_tool_calls_empties_the_list() {
+        let mut d = StreamDecoder::new();
+        d.push(flash_stream().as_bytes());
+        assert_eq!(d.take_tool_calls().len(), 1);
+        assert_eq!(d.take_tool_calls().len(), 0);
+    }
+
+    #[test]
+    fn a_plain_text_answer_has_no_tool_calls() {
+        let stream = format!("{TEXT}\n\n{STOP}\n\ndata: [DONE]\n\n");
+        let mut d = StreamDecoder::new();
+        assert_eq!(d.push(stream.as_bytes()), vec!["Hello there".to_string()]);
+        assert_eq!(d.take_tool_calls().len(), 0);
     }
 }
