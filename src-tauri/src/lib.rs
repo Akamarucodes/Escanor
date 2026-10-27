@@ -1,12 +1,28 @@
 mod keystore;
 mod chat;
 mod sse;
+mod store;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![chat::chat_stream])
+        .setup(|app| {
+            use tauri::Manager;
+            let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let store = store::Store::open_file(&dir.join("escanor.db"))?;
+            app.manage(std::sync::Mutex::new(store));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            chat::chat_stream,
+            store::load_state,
+            store::create_chat,
+            store::rename_chat,
+            store::add_message,
+            store::set_tabs
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

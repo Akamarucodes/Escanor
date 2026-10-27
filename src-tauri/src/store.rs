@@ -1,0 +1,314 @@
+use rusqlite::{params, Connection};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use std::sync::Mutex;
+
+type R<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// One chat message, in the same shape src/main.js uses: r is "u" (user) or "b" (bot).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredMessage {
+    pub r: String,
+    pub t: String,
+    pub steps: Vec<String>,
+    pub ev: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredChat {
+    pub id: i64,
+    pub title: String,
+    pub msgs: Vec<StoredMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppState {
+    pub chats: Vec<StoredChat>,
+    pub open: Vec<i64>,
+    pub active: Option<i64>,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    pub fn open_in_memory() -> R<Store> {
+        Store::init(Connection::open_in_memory().map_err(err)?)
+    }
+
+    pub fn open_file(path: &Path) -> R<Store> {
+        Store::init(Connection::open(path).map_err(err)?)
+    }
+
+    fn init(conn: Connection) -> R<Store> {
+        conn.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             CREATE TABLE IF NOT EXISTS chats (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 title TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS messages (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 chat_id INTEGER NOT NULL REFERENCES chats(id),
+                 role TEXT NOT NULL,
+                 text TEXT NOT NULL,
+                 steps TEXT NOT NULL,
+                 ev TEXT
+             );
+             CREATE TABLE IF NOT EXISTS meta (
+                 key TEXT PRIMARY KEY,
+                 value TEXT NOT NULL
+             );",
+        )
+        .map_err(err)?;
+        Ok(Store { conn })
+    }
+
+    pub fn create_chat(&self, title: &str) -> R<i64> {
+        self.conn
+            .execute("INSERT INTO chats (title) VALUES (?1)", params![title])
+            .map_err(err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn rename_chat(&self, id: i64, title: &str) -> R<()> {
+        self.conn
+            .execute("UPDATE chats SET title = ?1 WHERE id = ?2", params![title, id])
+            .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn add_message(&self, chat_id: i64, msg: &StoredMessage) -> R<()> {
+        let steps = serde_json::to_string(&msg.steps).map_err(err)?;
+        let ev = match &msg.ev {
+            Some(v) => Some(serde_json::to_string(v).map_err(err)?),
+            None => None,
+        };
+        self.conn
+            .execute(
+                "INSERT INTO messages (chat_id, role, text, steps, ev) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![chat_id, msg.r, msg.t, steps, ev],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
+
+    pub fn set_tabs(&self, open: &[i64], active: Option<i64>) -> R<()> {
+        self.meta_set("open", &serde_json::to_string(open).map_err(err)?)?;
+        self.meta_set("active", &serde_json::to_string(&active).map_err(err)?)
+    }
+
+    fn meta_set(&self, key: &str, value: &str) -> R<()> {
+        self.conn
+            .execute(
+                "INSERT INTO meta (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value],
+            )
+            .map_err(err)?;
+        Ok(())
+    }
+
+    fn meta_get(&self, key: &str) -> R<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT value FROM meta WHERE key = ?1")
+            .map_err(err)?;
+        let mut rows = stmt.query(params![key]).map_err(err)?;
+        match rows.next().map_err(err)? {
+            Some(row) => Ok(Some(row.get::<_, String>(0).map_err(err)?)),
+            None => Ok(None),
+        }
+    }
+
+    pub fn load_state(&self) -> R<AppState> {
+        let open: Vec<i64> = match self.meta_get("open")? {
+            Some(s) => serde_json::from_str(&s).map_err(err)?,
+            None => Vec::new(),
+        };
+        let active: Option<i64> = match self.meta_get("active")? {
+            Some(s) => serde_json::from_str(&s).map_err(err)?,
+            None => None,
+        };
+        let heads: Vec<(i64, String)> = {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT id, title FROM chats ORDER BY id DESC")
+                .map_err(err)?;
+            let rows = stmt
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .map_err(err)?;
+            rows.collect::<Result<Vec<_>, _>>().map_err(err)?
+        };
+        let mut chats = Vec::new();
+        for (id, title) in heads {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT role, text, steps, ev FROM messages WHERE chat_id = ?1 ORDER BY id ASC")
+                .map_err(err)?;
+            let rows = stmt
+                .query_map(params![id], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, Option<String>>(3)?,
+                    ))
+                })
+                .map_err(err)?;
+            let mut msgs = Vec::new();
+            for row in rows {
+                let (r, t, steps, ev) = row.map_err(err)?;
+                let steps: Vec<String> = serde_json::from_str(&steps).map_err(err)?;
+                let ev = match ev {
+                    Some(s) => Some(serde_json::from_str::<serde_json::Value>(&s).map_err(err)?),
+                    None => None,
+                };
+                msgs.push(StoredMessage { r, t, steps, ev });
+            }
+            chats.push(StoredChat { id, title, msgs });
+        }
+        Ok(AppState { chats, open, active })
+    }
+}
+
+fn locked(s: &Mutex<Store>) -> R<std::sync::MutexGuard<'_, Store>> {
+    s.lock().map_err(err)
+}
+
+#[tauri::command]
+pub fn load_state(store: tauri::State<'_, Mutex<Store>>) -> R<AppState> {
+    locked(&store)?.load_state()
+}
+
+#[tauri::command]
+pub fn create_chat(store: tauri::State<'_, Mutex<Store>>, title: String) -> R<i64> {
+    locked(&store)?.create_chat(&title)
+}
+
+#[tauri::command]
+pub fn rename_chat(store: tauri::State<'_, Mutex<Store>>, id: i64, title: String) -> R<()> {
+    locked(&store)?.rename_chat(id, &title)
+}
+
+#[tauri::command]
+pub fn add_message(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, msg: StoredMessage) -> R<()> {
+    locked(&store)?.add_message(chat_id, &msg)
+}
+
+#[tauri::command]
+pub fn set_tabs(store: tauri::State<'_, Mutex<Store>>, open: Vec<i64>, active: Option<i64>) -> R<()> {
+    locked(&store)?.set_tabs(&open, active)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(t: &str) -> StoredMessage {
+        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None }
+    }
+
+    #[test]
+    fn a_new_store_is_empty() {
+        let s = Store::open_in_memory().unwrap();
+        let st = s.load_state().unwrap();
+        assert!(st.chats.is_empty());
+        assert!(st.open.is_empty());
+        assert_eq!(st.active, None);
+    }
+
+    #[test]
+    fn creates_chats_and_lists_the_newest_first() {
+        let s = Store::open_in_memory().unwrap();
+        let a = s.create_chat("first").unwrap();
+        let b = s.create_chat("second").unwrap();
+        assert!(b > a);
+        let st = s.load_state().unwrap();
+        let titles: Vec<&str> = st.chats.iter().map(|c| c.title.as_str()).collect();
+        assert_eq!(titles, vec!["second", "first"]);
+        assert!(st.chats[0].msgs.is_empty());
+    }
+
+    #[test]
+    fn messages_round_trip_in_order_with_steps_and_evidence() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.create_chat("c").unwrap();
+        let ev = serde_json::json!({"rows": [["Entry", "x", "High"]], "note": "n"});
+        let bot = StoredMessage {
+            r: "b".into(),
+            t: "answer".into(),
+            steps: vec!["inspect".into(), "trace".into()],
+            ev: Some(ev),
+        };
+        s.add_message(id, &user("hi")).unwrap();
+        s.add_message(id, &bot).unwrap();
+        let st = s.load_state().unwrap();
+        assert_eq!(st.chats[0].msgs, vec![user("hi"), bot]);
+    }
+
+    #[test]
+    fn messages_stay_with_their_own_chat() {
+        let s = Store::open_in_memory().unwrap();
+        let a = s.create_chat("a").unwrap();
+        let b = s.create_chat("b").unwrap();
+        s.add_message(a, &user("for a")).unwrap();
+        s.add_message(b, &user("for b")).unwrap();
+        let st = s.load_state().unwrap();
+        let chat_a = st.chats.iter().find(|c| c.id == a).unwrap();
+        let chat_b = st.chats.iter().find(|c| c.id == b).unwrap();
+        assert_eq!(chat_a.msgs, vec![user("for a")]);
+        assert_eq!(chat_b.msgs, vec![user("for b")]);
+    }
+
+    #[test]
+    fn renames_a_chat() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.create_chat("New chat").unwrap();
+        s.rename_chat(id, "Rebuild Notes search").unwrap();
+        assert_eq!(s.load_state().unwrap().chats[0].title, "Rebuild Notes search");
+    }
+
+    #[test]
+    fn saves_and_loads_open_tabs_and_the_active_chat() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_tabs(&[1, 3], Some(3)).unwrap();
+        let st = s.load_state().unwrap();
+        assert_eq!(st.open, vec![1, 3]);
+        assert_eq!(st.active, Some(3));
+        s.set_tabs(&[], None).unwrap();
+        let st = s.load_state().unwrap();
+        assert!(st.open.is_empty());
+        assert_eq!(st.active, None);
+    }
+
+    #[test]
+    fn data_survives_closing_and_reopening_the_file() {
+        let path = std::env::temp_dir().join(format!("escanor-test-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let s = Store::open_file(&path).unwrap();
+            let id = s.create_chat("kept").unwrap();
+            s.add_message(id, &user("hello")).unwrap();
+            s.set_tabs(&[id], Some(id)).unwrap();
+        }
+        let s = Store::open_file(&path).unwrap();
+        let st = s.load_state().unwrap();
+        assert_eq!(st.chats.len(), 1);
+        assert_eq!(st.chats[0].title, "kept");
+        assert_eq!(st.chats[0].msgs, vec![user("hello")]);
+        assert_eq!(st.active, Some(st.chats[0].id));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn adding_a_message_to_a_missing_chat_is_an_error() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.add_message(999, &user("x")).is_err());
+    }
+}
