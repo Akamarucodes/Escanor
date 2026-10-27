@@ -184,3 +184,57 @@ mod openai_thought_tests {
         assert_eq!(openai_text_delta(line), None);
     }
 }
+
+/// Turns raw bytes of an OpenAI-format SSE body into the answer text pieces they contain.
+#[derive(Default)]
+pub struct StreamDecoder {
+    lines: LineBuffer,
+}
+
+impl StreamDecoder {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        self.lines
+            .push(chunk)
+            .iter()
+            .filter_map(|line| openai_text_delta(line))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod stream_decoder_tests {
+    use super::*;
+
+    const THOUGHT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"<thought>planning\",\"extra_content\":{\"google\":{\"thought\":true}},\"role\":\"assistant\"},\"index\":0}]}\n\n";
+    const ANSWER: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"</thought>Hello, how\",\"role\":\"assistant\"},\"index\":0}]}\n\n";
+    const MORE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\" are you?\",\"role\":\"assistant\"},\"index\":0}]}\n\n";
+    const LAST: &str = "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\"},\"finish_reason\":\"stop\",\"index\":0}]}\n\ndata: [DONE]\n\n";
+
+    #[test]
+    fn returns_only_answer_text_from_a_whole_stream_in_one_push() {
+        let all = format!("{THOUGHT}{ANSWER}{MORE}{LAST}");
+        let mut d = StreamDecoder::new();
+        assert_eq!(d.push(all.as_bytes()), vec!["Hello, how".to_string(), " are you?".to_string()]);
+    }
+
+    #[test]
+    fn gives_the_same_text_when_the_stream_arrives_in_tiny_pieces() {
+        let all = format!("{THOUGHT}{ANSWER}{MORE}{LAST}");
+        let mut d = StreamDecoder::new();
+        let mut out: Vec<String> = Vec::new();
+        for piece in all.as_bytes().chunks(7) {
+            out.extend(d.push(piece));
+        }
+        assert_eq!(out, vec!["Hello, how".to_string(), " are you?".to_string()]);
+    }
+
+    #[test]
+    fn returns_nothing_for_a_partial_line() {
+        let mut d = StreamDecoder::new();
+        assert_eq!(d.push(b"data: {\"choices\":[{\"delta\":{\"con"), Vec::<String>::new());
+    }
+}
