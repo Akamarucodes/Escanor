@@ -82,3 +82,72 @@ mod openai_tests {
         assert_eq!(openai_text_delta("data: not json"), None);
     }
 }
+
+/// Collects raw bytes from a streaming HTTP body and yields only complete lines.
+/// A network chunk can end mid-line or mid-character; the tail is kept until its newline arrives.
+#[derive(Default)]
+pub struct LineBuffer {
+    buf: Vec<u8>,
+}
+
+impl LineBuffer {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        self.buf.extend_from_slice(chunk);
+        let mut lines = Vec::new();
+        while let Some(pos) = self.buf.iter().position(|&b| b == b'\n') {
+            let mut line: Vec<u8> = self.buf.drain(..=pos).collect();
+            line.pop(); // the '\n'
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            lines.push(String::from_utf8_lossy(&line).into_owned());
+        }
+        lines
+    }
+}
+
+#[cfg(test)]
+mod line_buffer_tests {
+    use super::*;
+
+    #[test]
+    fn returns_a_complete_line_without_the_newline() {
+        let mut b = LineBuffer::new();
+        assert_eq!(b.push(b"data: one\n"), vec!["data: one".to_string()]);
+    }
+
+    #[test]
+    fn joins_a_line_split_across_two_chunks() {
+        let mut b = LineBuffer::new();
+        assert_eq!(b.push(b"data: {\"a\":"), Vec::<String>::new());
+        assert_eq!(b.push(b"1}\n"), vec!["data: {\"a\":1}".to_string()]);
+    }
+
+    #[test]
+    fn returns_several_lines_from_one_chunk_and_keeps_the_tail() {
+        let mut b = LineBuffer::new();
+        assert_eq!(
+            b.push(b"data: a\n\ndata: b\ndata: par"),
+            vec!["data: a".to_string(), "".to_string(), "data: b".to_string()]
+        );
+        assert_eq!(b.push(b"tial\n"), vec!["data: partial".to_string()]);
+    }
+
+    #[test]
+    fn strips_carriage_returns() {
+        let mut b = LineBuffer::new();
+        assert_eq!(b.push(b"data: x\r\n"), vec!["data: x".to_string()]);
+    }
+
+    #[test]
+    fn keeps_a_multibyte_character_split_across_chunks_intact() {
+        let bytes = "data: é\n".as_bytes(); // 'é' is two bytes
+        let mut b = LineBuffer::new();
+        assert_eq!(b.push(&bytes[..7]), Vec::<String>::new());
+        assert_eq!(b.push(&bytes[7..]), vec!["data: é".to_string()]);
+    }
+}
