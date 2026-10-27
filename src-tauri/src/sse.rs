@@ -18,12 +18,22 @@ pub fn text_delta(line: &str) -> Option<String> {
 pub fn openai_text_delta(line: &str) -> Option<String> {
     let json = line.strip_prefix("data:")?.trim();
     let chunk: serde_json::Value = serde_json::from_str(json).ok()?;
-    let text = chunk
-        .get("choices")?
-        .get(0)?
-        .get("delta")?
-        .get("content")?
-        .as_str()?;
+    let delta = chunk.get("choices")?.get(0)?.get("delta")?;
+    // Gemma/Gemini stream their reasoning as normal content, flagged as a thought.
+    let is_thought = delta
+        .get("extra_content")
+        .and_then(|e| e.get("google"))
+        .and_then(|g| g.get("thought"))
+        .and_then(|t| t.as_bool())
+        .unwrap_or(false);
+    if is_thought {
+        return None;
+    }
+    let mut text = delta.get("content")?.as_str()?;
+    // The closing tag arrives glued to the first answer text; keep only what follows it.
+    if let Some(pos) = text.find("</thought>") {
+        text = &text[pos + "</thought>".len()..];
+    }
     if text.is_empty() {
         None
     } else {
@@ -149,5 +159,28 @@ mod line_buffer_tests {
         let mut b = LineBuffer::new();
         assert_eq!(b.push(&bytes[..7]), Vec::<String>::new());
         assert_eq!(b.push(&bytes[7..]), vec!["data: é".to_string()]);
+    }
+}
+
+#[cfg(test)]
+mod openai_thought_tests {
+    use super::*;
+
+    #[test]
+    fn skips_chunks_flagged_as_thought() {
+        let line = r#"data: {"choices":[{"delta":{"content":"<thought>*   Goal: Say hello.","extra_content":{"google":{"thought":true}},"role":"assistant"},"index":0}],"model":"gemma-4-31b-it","object":"chat.completion.chunk"}"#;
+        assert_eq!(openai_text_delta(line), None);
+    }
+
+    #[test]
+    fn keeps_only_the_answer_after_the_closing_thought_tag() {
+        let line = r#"data: {"choices":[{"delta":{"content":"</thought>Hello, how are you today?","role":"assistant"},"index":0}],"model":"gemma-4-31b-it","object":"chat.completion.chunk"}"#;
+        assert_eq!(openai_text_delta(line), Some("Hello, how are you today?".to_string()));
+    }
+
+    #[test]
+    fn returns_none_when_nothing_follows_the_closing_thought_tag() {
+        let line = r#"data: {"choices":[{"delta":{"content":"</thought>","role":"assistant"},"index":0}],"object":"chat.completion.chunk"}"#;
+        assert_eq!(openai_text_delta(line), None);
     }
 }
