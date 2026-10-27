@@ -171,17 +171,10 @@
     { tool: "write_implementation", status: "WRITING A SIMILAR MODULE...", label: "write_implementation · search.ts" },
     { tool: "run_tests", status: "RUNNING TESTS...", label: "run_tests · 12 passed" }
   ];
-  var chats = [
-    { id: 1, title: "Rebuild Notes search", msgs: [
-      { r: "u", t: "Understand how search works in the Notes app, show me the evidence, and build a similar feature for my project." },
-      { r: "b", steps: STEPS_RE.map(function (s) { return s.label; }), ev: EVID, t: "Notes builds a token index when a note is saved, then ranks matches by recency and title hits. I wrote a first version for your project and its 12 tests pass." }
-    ] },
-    { id: 2, title: "How Notion copies to clipboard", msgs: [] },
-    { id: 3, title: "JARVIS voice upgrade ideas", msgs: [] },
-    { id: 4, title: "What does updater.exe do?", msgs: [] },
-    { id: 5, title: "New chat", msgs: [] }
-  ];
-  var open = [1, 5], active = 5, nextId = 6, busy = false, view = "chat";
+  var chats = [];
+  var open = [], active = null, busy = false, view = "chat";
+  var T = window.__TAURI__.core;
+  function persistTabs() { T.invoke("set_tabs", { open: open, active: active }).catch(function (e) { console.error("set_tabs failed", e); }); }
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
 
   function renderRail() {
@@ -259,18 +252,21 @@
     if (v === "map") mapReveal = performance.now();
     renderRail(); renderTabs();
   }
-  function openChat(id) { if (busy) return; if (open.indexOf(id) < 0) open.push(id); active = id; setView("chat"); renderMsgs(); }
+  function openChat(id) { if (busy) return; if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); setView("chat"); renderMsgs(); }
   function closeTab(id) {
     if (busy) return;
     var i = open.indexOf(id); open.splice(i, 1);
     if (!open.length) { newChat(); return; }
     if (active === id) active = open[Math.max(0, i - 1)];
-    refresh();
+    refresh(); persistTabs();
   }
   function newChat() {
     if (busy) return;
-    var c = { id: nextId++, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
-    setView("chat"); renderMsgs(); $("input").focus();
+    busy = true;
+    return T.invoke("create_chat", { title: "New chat" }).then(function (id) {
+      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
+      busy = false; persistTabs(); setView("chat"); renderMsgs(); $("input").focus();
+    }).catch(function (e) { busy = false; console.error("create_chat failed", e); });
   }
 
   function planFor(q) {
@@ -283,8 +279,9 @@
     text = (text || "").trim(); if (!text || busy) return;
     if (view !== "chat") setView("chat");
     var c = byId(active); busy = true; stopPreview();
-    if (c.title === "New chat") { c.title = text.length > 30 ? text.slice(0, 30) + "…" : text; renderRail(); renderTabs(); }
+    if (c.title === "New chat") { c.title = text.length > 30 ? text.slice(0, 30) + "…" : text; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text }); renderMsgs();
+    T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
     $("input").value = ""; $("input").style.height = "auto";
     var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
@@ -292,7 +289,10 @@
     var scr = $("scroll"), reply = "";
     world.mode = "processing"; setStatus("THINKING...");
     function finish(failed) {
-      if (!failed && reply) c.msgs.push({ r: "b", steps: [], ev: null, t: reply });
+      if (!failed && reply) {
+        c.msgs.push({ r: "b", steps: [], ev: null, t: reply });
+        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
+      }
       world.mode = "idle"; setStatus(""); busy = false;
     }
     var channel = new window.__TAURI__.core.Channel();
@@ -504,7 +504,15 @@
     requestAnimationFrame(loop);
   }
   setStatus("");
-  refresh();
   showDetail(0);
   requestAnimationFrame(loop);
+  T.invoke("load_state").then(function (st) {
+    chats = st.chats;
+    open = st.open.filter(function (id) { return !!byId(id); });
+    active = st.active;
+    if (!byId(active)) active = open.length ? open[open.length - 1] : null;
+    if (!chats.length) return newChat();
+    if (!open.length) { open.push(chats[0].id); active = chats[0].id; }
+    persistTabs(); refresh();
+  }).catch(function (e) { console.error("load_state failed", e); });
 })();
