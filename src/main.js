@@ -286,30 +286,23 @@
     if (c.title === "New chat") { c.title = text.length > 30 ? text.slice(0, 30) + "…" : text; renderRail(); renderTabs(); }
     c.msgs.push({ r: "u", t: text }); renderMsgs();
     $("input").value = ""; $("input").style.height = "auto";
-    var pl = planFor(text), el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
-    world.mode = "processing";
-    var n = 0, scr = $("scroll");
-    function step() {
-      if (n < pl.steps.length) {
-        var st = pl.steps[n], chip = chipEl(st.label, false); el.appendChild(chip); scr.scrollTop = scr.scrollHeight;
-        orb.setTool(st.tool, performance.now()); setStatus(st.status);
-        n++; setTimeout(function () { chip.classList.add("done"); step(); }, 1500);
-      } else {
-        orb.clearTool(performance.now()); setStatus("");
-        world.mode = "speaking";
-        var p = document.createElement("p"); el.appendChild(p); var i = 0;
-        var iv = setInterval(function () {
-          i += 3; p.textContent = pl.reply.slice(0, i); scr.scrollTop = scr.scrollHeight;
-          if (i >= pl.reply.length) {
-            clearInterval(iv);
-            if (pl.ev) { el.appendChild(evidenceEl(pl.ev)); scr.scrollTop = scr.scrollHeight; }
-            c.msgs.push({ r: "b", steps: pl.steps.map(function (s) { return s.label; }), ev: pl.ev, t: pl.reply });
-            world.mode = "idle"; busy = false;
-          }
-        }, 24);
-      }
+    var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
+    var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
+    var p = document.createElement("p"); el.appendChild(p);
+    var scr = $("scroll"), reply = "";
+    world.mode = "processing"; setStatus("THINKING...");
+    function finish(failed) {
+      if (!failed && reply) c.msgs.push({ r: "b", steps: [], ev: null, t: reply });
+      world.mode = "idle"; setStatus(""); busy = false;
     }
-    setTimeout(step, 500);
+    var channel = new window.__TAURI__.core.Channel();
+    channel.onmessage = function (piece) {
+      if (!reply) { world.mode = "speaking"; setStatus(""); }
+      reply += piece; p.textContent = reply; scr.scrollTop = scr.scrollHeight;
+    };
+    window.__TAURI__.core.invoke("chat_stream", { messages: history, onText: channel })
+      .then(function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); })
+      .catch(function (err) { p.textContent = "Error: " + err; finish(true); });
   }
 
   /* orb state preview buttons */

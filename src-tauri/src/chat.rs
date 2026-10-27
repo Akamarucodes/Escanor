@@ -50,3 +50,39 @@ mod tests {
         assert_eq!(body["messages"], serde_json::json!([]));
     }
 }
+
+use futures_util::StreamExt;
+use tauri::ipc::Channel;
+
+const KEYCHAIN_SERVICE: &str = "com.vivekkumar.escanor";
+const GEMINI_ACCOUNT: &str = "gemini-api-key";
+const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const GEMINI_MODEL: &str = "gemini-flash-lite-latest";
+
+/// Streams the model's answer to the UI: each answer text piece is sent through `on_text`.
+#[tauri::command]
+pub async fn chat_stream(messages: Vec<ChatMessage>, on_text: Channel<String>) -> Result<(), String> {
+    let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)?;
+    let body = build_chat_body(GEMINI_MODEL, &messages);
+    let response = reqwest::Client::new()
+        .post(GEMINI_URL)
+        .bearer_auth(key)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.text().await.unwrap_or_default();
+        return Err(format!("HTTP {status}: {text}"));
+    }
+    let mut decoder = crate::sse::StreamDecoder::new();
+    let mut stream = response.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let bytes = chunk.map_err(|e| e.to_string())?;
+        for piece in decoder.push(&bytes) {
+            on_text.send(piece).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
