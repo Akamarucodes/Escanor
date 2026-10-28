@@ -1,5 +1,6 @@
 mod keystore;
 mod rea;
+mod agent;
 mod approval;
 mod chat;
 mod sse;

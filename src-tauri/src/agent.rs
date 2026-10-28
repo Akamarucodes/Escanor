@@ -1,0 +1,361 @@
+use crate::chat::{assistant_tool_calls_message, tool_result_message};
+use crate::rea::{parse_tool_path, Progress};
+use serde::Serialize;
+use serde_json::Value;
+
+pub const TOOL_NAME: &str = "analyze_javascript_application";
+
+/// Everything the UI needs to see while the agent works (sent to the frontend as JSON with a `type` field).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AgentEvent {
+    Text { text: String },
+    ToolRequest { id: String, name: String, path: String },
+    ToolStart { id: String },
+    ToolProgress { id: String, progress: Progress },
+    ToolDone { id: String, summary: Value },
+    ToolDenied { id: String },
+    ToolFailed { id: String, error: String },
+}
+
+/// The outside world the loop talks to: the model, the user, and the REA runner.
+pub trait Backend {
+    /// Calls the model with the messages so far, streams answer text to `on_text`, returns the tool calls it asked for (empty = final answer).
+    fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String>;
+    /// Asks the user whether this tool call may run.
+    fn approve(&mut self, id: &str, name: &str, path: &str) -> bool;
+    /// Runs the tool and returns its condensed result.
+    fn run_tool(&mut self, id: &str, path: &str, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String>;
+}
+
+/// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
+/// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
+/// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
+pub fn run_agent(
+    backend: &mut dyn Backend,
+    messages: Vec<Value>,
+    max_steps: usize,
+    emit: &mut dyn FnMut(AgentEvent),
+) -> Result<(), String> {
+    let mut messages = messages;
+    for _ in 0..max_steps {
+        let calls = backend.complete(&messages, &mut |t: &str| emit(AgentEvent::Text { text: t.to_string() }))?;
+        if calls.is_empty() {
+            return Ok(());
+        }
+        messages.push(assistant_tool_calls_message(&calls));
+        for call in &calls {
+            let id = call["id"].as_str().unwrap_or("").to_string();
+            let name = call["function"]["name"].as_str().unwrap_or("").to_string();
+            let arguments = call["function"]["arguments"].as_str().unwrap_or("").to_string();
+            let result = handle_call(backend, &id, &name, &arguments, emit);
+            messages.push(tool_result_message(&id, &result));
+        }
+    }
+    Err(format!(
+        "the model kept calling tools after {max_steps} steps, so the run was stopped"
+    ))
+}
+
+/// Handles one tool call and returns the text of the tool message to send back to the model.
+fn handle_call(
+    backend: &mut dyn Backend,
+    id: &str,
+    name: &str,
+    arguments: &str,
+    emit: &mut dyn FnMut(AgentEvent),
+) -> String {
+    if name != TOOL_NAME {
+        let error = format!("unknown tool {name}");
+        emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
+        return format!("error: {error}");
+    }
+    let path = match parse_tool_path(arguments) {
+        Ok(p) => p,
+        Err(error) => {
+            emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
+            return format!("error: {error}");
+        }
+    };
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path: path.clone() });
+    if !backend.approve(id, name, &path) {
+        emit(AgentEvent::ToolDenied { id: id.to_string() });
+        return "The user denied permission to run this tool.".to_string();
+    }
+    emit(AgentEvent::ToolStart { id: id.to_string() });
+    let result = {
+        let mut on_progress = |p: Progress| emit(AgentEvent::ToolProgress { id: id.to_string(), progress: p });
+        backend.run_tool(id, &path, &mut on_progress)
+    };
+    match result {
+        Ok(summary) => {
+            emit(AgentEvent::ToolDone { id: id.to_string(), summary: summary.clone() });
+            summary.to_string()
+        }
+        Err(error) => {
+            emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
+            format!("error: {error}")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    struct Fake {
+        script: Vec<(Vec<String>, Vec<Value>)>,
+        seen: Vec<Vec<Value>>,
+        approve_answer: bool,
+        approvals: Vec<String>,
+        run_result: Result<Value, String>,
+        ran: Vec<String>,
+        progress: Vec<Progress>,
+    }
+
+    impl Fake {
+        fn new(script: Vec<(Vec<&str>, Vec<Value>)>) -> Fake {
+            Fake {
+                script: script
+                    .into_iter()
+                    .map(|(t, c)| (t.into_iter().map(String::from).collect(), c))
+                    .collect(),
+                seen: vec![],
+                approve_answer: true,
+                approvals: vec![],
+                run_result: Ok(json!({"statistics": {"relevant_files": 6}})),
+                ran: vec![],
+                progress: vec![],
+            }
+        }
+    }
+
+    impl Backend for Fake {
+        fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
+            self.seen.push(messages.to_vec());
+            if self.script.is_empty() {
+                return Err("script exhausted".to_string());
+            }
+            let (texts, calls) = self.script.remove(0);
+            for t in &texts {
+                on_text(t);
+            }
+            Ok(calls)
+        }
+        fn approve(&mut self, id: &str, _name: &str, path: &str) -> bool {
+            self.approvals.push(format!("{id}:{path}"));
+            self.approve_answer
+        }
+        fn run_tool(&mut self, _id: &str, path: &str, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+            self.ran.push(path.to_string());
+            for p in self.progress.clone() {
+                on_progress(p);
+            }
+            self.run_result.clone()
+        }
+    }
+
+    fn call(id: &str, name: &str, args: &str) -> Value {
+        json!({
+            "id": id,
+            "type": "function",
+            "function": {"name": name, "arguments": args},
+            "extra_content": {"google": {"thought_signature": "SIG"}}
+        })
+    }
+
+    fn prog() -> Progress {
+        Progress { phase: "p".into(), completed: 0, total: 1, message: "m".into(), sequence: 3, terminal: false }
+    }
+
+    fn run(fake: &mut Fake, max: usize) -> (Result<(), String>, Vec<AgentEvent>) {
+        let mut events = Vec::new();
+        let r = run_agent(
+            fake,
+            vec![json!({"role": "user", "content": "analyse it"})],
+            max,
+            &mut |e| events.push(e),
+        );
+        (r, events)
+    }
+
+    fn req(id: &str, path: &str) -> AgentEvent {
+        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into() }
+    }
+
+    fn text(t: &str) -> AgentEvent {
+        AgentEvent::Text { text: t.into() }
+    }
+
+    #[test]
+    fn answers_without_tools_in_one_model_call() {
+        let mut f = Fake::new(vec![(vec!["Hello"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(events, vec![text("Hello")]);
+        assert_eq!(f.seen.len(), 1);
+    }
+
+    #[test]
+    fn runs_an_approved_tool_and_feeds_the_result_back() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c.clone()]), (vec!["Done"], vec![])]);
+        f.progress = vec![prog()];
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events,
+            vec![
+                req("c1", "/x"),
+                AgentEvent::ToolStart { id: "c1".into() },
+                AgentEvent::ToolProgress { id: "c1".into(), progress: prog() },
+                AgentEvent::ToolDone { id: "c1".into(), summary: json!({"statistics": {"relevant_files": 6}}) },
+                text("Done"),
+            ]
+        );
+        assert_eq!(f.ran, vec!["/x".to_string()]);
+        assert_eq!(f.seen.len(), 2);
+        let second = &f.seen[1];
+        let n = second.len();
+        assert_eq!(second[n - 2]["role"], "assistant");
+        assert_eq!(second[n - 2]["tool_calls"], json!([c]));
+        assert_eq!(second[n - 1]["role"], "tool");
+        assert_eq!(second[n - 1]["tool_call_id"], "c1");
+        assert!(second[n - 1]["content"].as_str().unwrap_or("").contains("relevant_files"));
+    }
+
+    #[test]
+    fn a_denied_call_never_runs_and_the_model_is_told() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        f.approve_answer = false;
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(events, vec![req("c1", "/x"), AgentEvent::ToolDenied { id: "c1".into() }, text("ok")]);
+        assert!(f.ran.is_empty());
+        let second = &f.seen[1];
+        assert!(second[second.len() - 1]["content"].as_str().unwrap_or("").contains("denied"));
+    }
+
+    #[test]
+    fn an_invalid_path_is_rejected_without_asking() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"relative/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["sorry"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::ToolFailed { id: "c1".into(), error: "path must be an absolute path".into() },
+                text("sorry"),
+            ]
+        );
+        assert!(f.approvals.is_empty());
+        assert!(f.ran.is_empty());
+        let second = &f.seen[1];
+        assert_eq!(second[second.len() - 1]["content"], "error: path must be an absolute path");
+    }
+
+    #[test]
+    fn an_unknown_tool_is_rejected_without_asking() {
+        let c = call("c1", "delete_everything", r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["no"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::ToolFailed { id: "c1".into(), error: "unknown tool delete_everything".into() },
+                text("no"),
+            ]
+        );
+        assert!(f.approvals.is_empty());
+        assert!(f.ran.is_empty());
+    }
+
+    #[test]
+    fn a_failing_tool_is_reported_and_the_loop_continues() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["failed"], vec![])]);
+        let msg = "REA error provider_timeout (timeout): deadline hit [retryable: true]";
+        f.run_result = Err(msg.to_string());
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events,
+            vec![
+                req("c1", "/x"),
+                AgentEvent::ToolStart { id: "c1".into() },
+                AgentEvent::ToolFailed { id: "c1".into(), error: msg.into() },
+                text("failed"),
+            ]
+        );
+        let second = &f.seen[1];
+        assert_eq!(second[second.len() - 1]["content"], format!("error: {msg}"));
+    }
+
+    #[test]
+    fn stops_a_model_that_keeps_calling_tools() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![
+            (vec![], vec![c.clone()]),
+            (vec![], vec![c.clone()]),
+            (vec![], vec![c]),
+        ]);
+        let (r, _events) = run(&mut f, 2);
+        let err = r.unwrap_err();
+        assert!(err.contains("steps"), "{err}");
+        assert_eq!(f.seen.len(), 2);
+    }
+
+    #[test]
+    fn passes_a_model_error_up() {
+        let mut f = Fake::new(vec![]);
+        let (r, events) = run(&mut f, 5);
+        let err = r.unwrap_err();
+        assert!(err.contains("script exhausted"), "{err}");
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn handles_two_tool_calls_in_one_turn_in_order() {
+        let c1 = call("c1", TOOL_NAME, r#"{"path":"/a"}"#);
+        let c2 = call("c2", TOOL_NAME, r#"{"path":"/b"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c1.clone(), c2.clone()]), (vec!["Done"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        let summary = json!({"statistics": {"relevant_files": 6}});
+        assert_eq!(
+            events,
+            vec![
+                req("c1", "/a"),
+                AgentEvent::ToolStart { id: "c1".into() },
+                AgentEvent::ToolDone { id: "c1".into(), summary: summary.clone() },
+                req("c2", "/b"),
+                AgentEvent::ToolStart { id: "c2".into() },
+                AgentEvent::ToolDone { id: "c2".into(), summary },
+                text("Done"),
+            ]
+        );
+        assert_eq!(f.ran, vec!["/a".to_string(), "/b".to_string()]);
+        let second = &f.seen[1];
+        let n = second.len();
+        assert_eq!(second[n - 3]["role"], "assistant");
+        assert_eq!(second[n - 3]["tool_calls"], json!([c1, c2]));
+        assert_eq!(second[n - 2]["tool_call_id"], "c1");
+        assert_eq!(second[n - 1]["tool_call_id"], "c2");
+    }
+
+    #[test]
+    fn events_have_the_json_shape_the_ui_will_read() {
+        assert_eq!(
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into() }).unwrap(),
+            json!({"type": "toolRequest", "id": "c1", "name": "n", "path": "/x"})
+        );
+        assert_eq!(
+            serde_json::to_value(AgentEvent::Text { text: "hi".into() }).unwrap(),
+            json!({"type": "text", "text": "hi"})
+        );
+    }
+}
