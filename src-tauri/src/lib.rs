@@ -1,4 +1,5 @@
 mod keystore;
+mod rea;
 mod chat;
 mod sse;
 mod store;
