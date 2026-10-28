@@ -123,3 +123,97 @@ mod retry_tests {
         assert!(!is_retryable(404));
     }
 }
+
+/// Builds the `role: "tool"` message that returns a tool's output to the model.
+pub fn tool_result_message(tool_call_id: &str, content: &str) -> serde_json::Value {
+    serde_json::json!({"role": "tool", "tool_call_id": tool_call_id, "content": content})
+}
+
+/// Builds the assistant message that asked for tools. The calls are kept exactly as received,
+/// because gemini-flash-lite-latest rejects them (HTTP 400) when extra_content/thought_signature is missing.
+pub fn assistant_tool_calls_message(tool_calls: &[serde_json::Value]) -> serde_json::Value {
+    serde_json::json!({"role": "assistant", "tool_calls": tool_calls})
+}
+
+/// Like build_chat_body, but messages are raw JSON (so tool messages pass through untouched)
+/// and the `tools` key is only present when there are tools.
+pub fn build_agent_body(
+    model: &str,
+    messages: &[serde_json::Value],
+    tools: &[serde_json::Value],
+) -> serde_json::Value {
+    let mut body = serde_json::json!({"model": model, "stream": true, "messages": messages});
+    if !tools.is_empty() {
+        body["tools"] = serde_json::json!(tools);
+    }
+    body
+}
+
+#[cfg(test)]
+mod agent_body_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn sample_call() -> serde_json::Value {
+        json!({
+            "id": "call_1",
+            "type": "function",
+            "function": {"name": "get_time", "arguments": "{\"timezone\":\"Asia/Tokyo\"}"},
+            "extra_content": {"google": {"thought_signature": "SIG"}}
+        })
+    }
+
+    fn sample_tool() -> serde_json::Value {
+        json!({"type": "function", "function": {"name": "get_time", "description": "d",
+               "parameters": {"type": "object", "properties": {}}}})
+    }
+
+    #[test]
+    fn builds_a_tool_result_message() {
+        assert_eq!(
+            tool_result_message("call_1", "22:30"),
+            json!({"role": "tool", "tool_call_id": "call_1", "content": "22:30"})
+        );
+    }
+
+    #[test]
+    fn builds_an_assistant_message_that_keeps_tool_calls_verbatim() {
+        let calls = vec![sample_call()];
+        let m = assistant_tool_calls_message(&calls);
+        assert_eq!(m["role"], "assistant");
+        assert_eq!(m["tool_calls"], json!(calls));
+        assert_eq!(m["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "SIG");
+    }
+
+    #[test]
+    fn agent_body_includes_model_stream_messages_and_tools() {
+        let msgs = vec![json!({"role": "user", "content": "hi"})];
+        let body = build_agent_body("m", &msgs, &[sample_tool()]);
+        assert_eq!(body["model"], "m");
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["messages"], json!(msgs));
+        assert_eq!(body["tools"], json!([sample_tool()]));
+    }
+
+    #[test]
+    fn agent_body_leaves_out_tools_when_there_are_none() {
+        let body = build_agent_body("m", &[json!({"role": "user", "content": "hi"})], &[]);
+        assert_eq!(body["stream"], true);
+        assert!(body.get("tools").is_none());
+    }
+
+    #[test]
+    fn agent_body_keeps_tool_messages_in_order_and_untouched() {
+        let msgs = vec![
+            json!({"role": "user", "content": "time in Tokyo?"}),
+            assistant_tool_calls_message(&[sample_call()]),
+            tool_result_message("call_1", "22:30"),
+        ];
+        let body = build_agent_body("m", &msgs, &[sample_tool()]);
+        let arr = body["messages"].as_array().expect("messages must be an array");
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[1]["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "SIG");
+        assert_eq!(arr[2]["role"], "tool");
+        assert_eq!(arr[2]["tool_call_id"], "call_1");
+    }
+}
