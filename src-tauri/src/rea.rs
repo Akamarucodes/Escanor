@@ -133,3 +133,171 @@ mod tests {
         assert!(err.contains("summary"), "{err}");
     }
 }
+
+use serde::{Deserialize, Serialize};
+
+/// One progress event REA prints on stderr while it works (a JSON line with a `rea_progress` object).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Progress {
+    pub phase: String,
+    pub completed: u64,
+    pub total: u64,
+    pub message: String,
+    pub sequence: u64,
+    #[serde(default)]
+    pub terminal: bool,
+}
+
+/// The tool definition sent to the model (OpenAI function format).
+pub fn rea_tool_definition() -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": "analyze_javascript_application",
+            "description": "Statically analyse a local JavaScript/Electron application folder or .asar file with REA and return a summary (file counts, Electron windows, preload scripts, IPC) together with REA's stated limitations. The complete evidence is saved to disk. Only use this on software the user owns or is authorized to analyse.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Absolute path to an extracted JavaScript/Electron application folder or an .asar file"
+                    }
+                },
+                "required": ["path"]
+            }
+        }
+    })
+}
+
+/// Reads and validates the `path` argument the model chose. Model output is untrusted input.
+pub fn parse_tool_path(arguments: &str) -> Result<String, String> {
+    let v: Value = serde_json::from_str(arguments)
+        .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+    let path = v
+        .get("path")
+        .and_then(Value::as_str)
+        .ok_or_else(|| "tool arguments need a string \"path\"".to_string())?;
+    if path.chars().any(|c| c.is_control()) {
+        return Err("path contains control characters".to_string());
+    }
+    if !path.starts_with('/') {
+        return Err("path must be an absolute path".to_string());
+    }
+    if path.split('/').any(|part| part == "..") {
+        return Err("path must not contain '..'".to_string());
+    }
+    Ok(path.to_string())
+}
+
+/// Parses one stderr line from REA; returns None for anything that is not a `rea_progress` event.
+pub fn parse_progress(line: &str) -> Option<Progress> {
+    let v: Value = serde_json::from_str(line.trim()).ok()?;
+    serde_json::from_value(v.get("rea_progress")?.clone()).ok()
+}
+
+/// A fresh file name for each analysis's complete Evidence (REA never overwrites an existing file).
+pub fn evidence_path(analyses_dir: &std::path::Path, unix_millis: u128) -> std::path::PathBuf {
+    analyses_dir.join(format!("analysis-{unix_millis}.json"))
+}
+
+#[cfg(test)]
+mod tool_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn tool_definition_names_the_tool_and_requires_a_path() {
+        let t = rea_tool_definition();
+        assert_eq!(t["type"], "function");
+        assert_eq!(t["function"]["name"], "analyze_javascript_application");
+        assert_eq!(t["function"]["parameters"]["required"], json!(["path"]));
+        assert_eq!(t["function"]["parameters"]["properties"]["path"]["type"], "string");
+    }
+
+    #[test]
+    fn tool_definition_states_the_authorization_rule() {
+        let d = rea_tool_definition()["function"]["description"]
+            .as_str()
+            .unwrap_or("")
+            .to_lowercase();
+        assert!(d.contains("authorized"), "{d}");
+        assert!(d.contains("own"), "{d}");
+    }
+
+    #[test]
+    fn accepts_an_absolute_path_from_tool_arguments() {
+        let args = r#"{"path":"/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/media-preview"}"#;
+        assert_eq!(
+            parse_tool_path(args),
+            Ok("/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/media-preview".to_string())
+        );
+    }
+
+    #[test]
+    fn rejects_a_relative_path() {
+        let err = parse_tool_path(r#"{"path":"Applications/foo"}"#).unwrap_err();
+        assert!(err.contains("absolute"), "{err}");
+        let err = parse_tool_path(r#"{"path":""}"#).unwrap_err();
+        assert!(err.contains("absolute"), "{err}");
+    }
+
+    #[test]
+    fn rejects_parent_directory_components() {
+        let err = parse_tool_path(r#"{"path":"/Applications/../etc"}"#).unwrap_err();
+        assert!(err.contains(".."), "{err}");
+    }
+
+    #[test]
+    fn rejects_missing_or_non_string_path() {
+        let err = parse_tool_path(r#"{"folder":"/x"}"#).unwrap_err();
+        assert!(err.contains("path"), "{err}");
+        let err = parse_tool_path(r#"{"path":42}"#).unwrap_err();
+        assert!(err.contains("path"), "{err}");
+    }
+
+    #[test]
+    fn rejects_invalid_json_arguments() {
+        let err = parse_tool_path("not json").unwrap_err();
+        assert!(err.contains("not valid JSON"), "{err}");
+    }
+
+    #[test]
+    fn reads_a_real_progress_line_and_ignores_other_stderr_lines() {
+        let line = r#"{"rea_progress":{"phase":"parse_javascript_sources","completed":0,"total":1,"message":"Processing 6191 selected application files","sequence":3}}"#;
+        assert_eq!(
+            parse_progress(line),
+            Some(Progress {
+                phase: "parse_javascript_sources".to_string(),
+                completed: 0,
+                total: 1,
+                message: "Processing 6191 selected application files".to_string(),
+                sequence: 3,
+                terminal: false,
+            })
+        );
+        assert_eq!(parse_progress("npm warn EBADENGINE Unsupported engine {"), None);
+        assert_eq!(parse_progress(""), None);
+        assert_eq!(parse_progress(r#"{"other":1}"#), None);
+    }
+
+    #[test]
+    fn reads_the_terminal_progress_line() {
+        let line = r#"{"rea_progress":{"phase":"analyze_javascript_application","completed":1,"total":1,"message":"Application graph and Electron boundaries reconstructed","terminal":true,"sequence":39}}"#;
+        let p = parse_progress(line).expect("a real terminal line must parse");
+        assert!(p.terminal);
+        assert_eq!(p.sequence, 39);
+        assert_eq!(p.completed, 1);
+    }
+
+    #[test]
+    fn evidence_path_uses_the_timestamp_in_the_analyses_folder() {
+        assert_eq!(
+            evidence_path(Path::new("/data/analyses"), 1793170831000),
+            PathBuf::from("/data/analyses/analysis-1793170831000.json")
+        );
+        assert_ne!(
+            evidence_path(Path::new("/data/analyses"), 1),
+            evidence_path(Path::new("/data/analyses"), 2)
+        );
+    }
+}
