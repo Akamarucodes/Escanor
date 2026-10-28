@@ -2,6 +2,7 @@ mod keystore;
 mod rea;
 mod agent;
 mod approval;
+mod backend;
 mod chat;
 mod sse;
 mod store;

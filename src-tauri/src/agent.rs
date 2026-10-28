@@ -22,6 +22,9 @@ pub enum AgentEvent {
 pub trait Backend {
     /// Calls the model with the messages so far, streams answer text to `on_text`, returns the tool calls it asked for (empty = final answer).
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String>;
+    /// Called once a tool call has passed validation and just before it is announced to the user,
+    /// so an implementation can register the pending approval before the user can answer.
+    fn prepare(&mut self, _id: &str) {}
     /// Asks the user whether this tool call may run.
     fn approve(&mut self, id: &str, name: &str, path: &str) -> bool;
     /// Runs the tool and returns its condensed result.
@@ -77,6 +80,7 @@ fn handle_call(
             return format!("error: {error}");
         }
     };
+    backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path: path.clone() });
     if !backend.approve(id, name, &path) {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -112,6 +116,7 @@ mod tests {
         run_result: Result<Value, String>,
         ran: Vec<String>,
         progress: Vec<Progress>,
+        prepared: Vec<String>,
     }
 
     impl Fake {
@@ -127,6 +132,7 @@ mod tests {
                 run_result: Ok(json!({"statistics": {"relevant_files": 6}})),
                 ran: vec![],
                 progress: vec![],
+                prepared: vec![],
             }
         }
     }
@@ -142,6 +148,9 @@ mod tests {
                 on_text(t);
             }
             Ok(calls)
+        }
+        fn prepare(&mut self, id: &str) {
+            self.prepared.push(id.to_string());
         }
         fn approve(&mut self, id: &str, _name: &str, path: &str) -> bool {
             self.approvals.push(format!("{id}:{path}"));
@@ -345,6 +354,17 @@ mod tests {
         assert_eq!(second[n - 3]["tool_calls"], json!([c1, c2]));
         assert_eq!(second[n - 2]["tool_call_id"], "c1");
         assert_eq!(second[n - 1]["tool_call_id"], "c2");
+    }
+
+    #[test]
+    fn prepare_is_called_only_for_valid_calls() {
+        let ok = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let bad_path = call("c2", TOOL_NAME, r#"{"path":"relative"}"#);
+        let bad_tool = call("c3", "delete_everything", r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![ok, bad_path, bad_tool]), (vec![], vec![])]);
+        let (r, _events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(f.prepared, vec!["c1".to_string()]);
     }
 
     #[test]

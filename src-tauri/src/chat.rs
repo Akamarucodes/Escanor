@@ -54,11 +54,11 @@ mod tests {
 use futures_util::StreamExt;
 use tauri::ipc::Channel;
 
-const KEYCHAIN_SERVICE: &str = "com.vivekkumar.escanor";
-const GEMINI_ACCOUNT: &str = "gemini-api-key";
-const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+pub const KEYCHAIN_SERVICE: &str = "com.vivekkumar.escanor";
+pub const GEMINI_ACCOUNT: &str = "gemini-api-key";
+pub const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 /// Tried in order; the next one is used when a request fails with a retryable error.
-const GEMINI_MODELS: [&str; 2] = ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it"];
+pub const GEMINI_MODELS: [&str; 2] = ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it"];
 
 /// Streams the model's answer to the UI: each answer text piece is sent through `on_text`.
 /// If a model fails with a retryable error before any text arrives, the next model is tried.
