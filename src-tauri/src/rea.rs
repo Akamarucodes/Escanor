@@ -28,7 +28,7 @@ pub fn condense_summary(stdout: &str) -> Result<Value, String> {
         let category = d.get("category").and_then(Value::as_str).unwrap_or("unknown");
         let message = d.get("message").and_then(Value::as_str).unwrap_or("no message");
         let retryable = d.get("retryable").and_then(Value::as_bool).unwrap_or(false);
-        return Err(format!("REA error {code} ({category}): {message} [retryable: {retryable}]"));
+        return Err(rea_error_text(code, category, message, retryable));
     }
     let s = d.get("summary").ok_or_else(|| "REA output has no summary object".to_string())?;
     let nr = s
@@ -299,5 +299,246 @@ mod tool_tests {
             evidence_path(Path::new("/data/analyses"), 1),
             evidence_path(Path::new("/data/analyses"), 2)
         );
+    }
+}
+
+/// One readable line for a REA error object.
+fn rea_error_text(code: &str, category: &str, message: &str, retryable: bool) -> String {
+    format!("REA error {code} ({category}): {message} [retryable: {retryable}]")
+}
+
+const MAX_SMALL_OUTPUT: u64 = 2 * 1024 * 1024;
+
+/// Reads REA's saved stdout. Small files go through condense_summary. Larger files can only be REA errors
+/// (their `details` can hold hundreds of MB of partial results), so they are streamed past without loading them.
+pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| format!("cannot read REA output {}: {e}", path.display()))?
+        .len();
+    if len <= MAX_SMALL_OUTPUT {
+        let text = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read REA output {}: {e}", path.display()))?;
+        return condense_summary(&text);
+    }
+    #[derive(Deserialize)]
+    struct Probe {
+        error: Option<String>,
+        code: Option<String>,
+        category: Option<String>,
+        message: Option<String>,
+        retryable: Option<bool>,
+    }
+    let file = std::fs::File::open(path)
+        .map_err(|e| format!("cannot read REA output {}: {e}", path.display()))?;
+    let probe: Probe = serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|e| format!("REA output of {len} bytes is not a readable summary or error: {e}"))?;
+    if probe.error.is_some() {
+        Err(rea_error_text(
+            probe.code.as_deref().unwrap_or("unknown"),
+            probe.category.as_deref().unwrap_or("unknown"),
+            probe.message.as_deref().unwrap_or("no message"),
+            probe.retryable.unwrap_or(false),
+        ))
+    } else {
+        Err(format!("REA output is too large ({len} bytes) to be a summary"))
+    }
+}
+
+/// Runs REA on `path` in summary mode and returns the condensed result.
+/// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json).
+/// `on_progress` receives every `rea_progress` event as it arrives. After `timeout` the whole process group is killed.
+pub fn run_analysis(
+    path: &str,
+    evidence_out: &std::path::Path,
+    timeout: std::time::Duration,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Value, String> {
+    use std::collections::VecDeque;
+    use std::io::{BufRead, BufReader};
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    if let Some(dir) = evidence_out.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
+    let stdout_path = evidence_out.with_extension("stdout.json");
+    let stdout_file = std::fs::File::create(&stdout_path)
+        .map_err(|e| format!("cannot create {}: {e}", stdout_path.display()))?;
+    let out_str = evidence_out
+        .to_str()
+        .ok_or_else(|| "the evidence path is not valid UTF-8".to_string())?;
+
+    let mut child = Command::new("npx")
+        .args(rea_args(path, out_str))
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::from(stdout_file))
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start npx (is Node installed and on PATH?): {e}"))?;
+    let stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
+
+    let (tx, rx) = mpsc::channel::<String>();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stderr).lines() {
+            match line {
+                Ok(l) => {
+                    if tx.send(l).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+
+    let mut tail: VecDeque<String> = VecDeque::new();
+    let mut take_lines = |rx: &mpsc::Receiver<String>, on_progress: &mut dyn FnMut(Progress)| {
+        while let Ok(line) = rx.try_recv() {
+            match parse_progress(&line) {
+                Some(p) => on_progress(p),
+                None => {
+                    tail.push_back(line);
+                    if tail.len() > 12 {
+                        tail.pop_front();
+                    }
+                }
+            }
+        }
+    };
+
+    let started = Instant::now();
+    let status = loop {
+        take_lines(&rx, on_progress);
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(e) => return Err(format!("cannot check the REA process: {e}")),
+        }
+        if started.elapsed() > timeout {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+
+    let Some(status) = status else {
+        // Stop the whole process group (npx and the node process it started), then the direct child.
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .status();
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(format!(
+            "REA analysis timed out after {}s and was stopped",
+            timeout.as_secs()
+        ));
+    };
+
+    let _ = reader.join();
+    take_lines(&rx, on_progress);
+
+    match condense_output_file(&stdout_path) {
+        Ok(v) => Ok(v),
+        Err(e) => {
+            let t: Vec<String> = tail.iter().cloned().collect();
+            if !status.success() && !e.starts_with("REA error") && !t.is_empty() {
+                Err(format!("{e}; stderr tail: {}", t.join(" | ")))
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn condenses_a_small_real_output_file() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rea_summary_media_preview.json");
+        let v = condense_output_file(&fixture).expect("the real fixture must condense");
+        assert_eq!(v["subject"]["name"], "media-preview");
+        assert_eq!(v["statistics"]["relevant_files"], 6);
+    }
+
+    #[test]
+    fn reports_a_large_error_file_without_loading_it() {
+        let path = std::env::temp_dir().join(format!("escanor-big-error-{}.json", std::process::id()));
+        let big = json!({
+            "error": "JavaScript application analysis failed",
+            "code": "provider_timeout",
+            "category": "timeout",
+            "message": "deadline hit",
+            "retryable": true,
+            "details": {"blob": "a".repeat(3_000_000)}
+        });
+        std::fs::write(&path, big.to_string()).expect("write temp file");
+        let err = condense_output_file(&path).unwrap_err();
+        let _ = std::fs::remove_file(&path);
+        assert!(err.contains("provider_timeout"), "{err}");
+        assert!(err.contains("deadline hit"), "{err}");
+        assert!(err.contains("retryable: true"), "{err}");
+    }
+
+    #[test]
+    fn reports_a_missing_file() {
+        let err = condense_output_file(Path::new("/nonexistent/escanor.json")).unwrap_err();
+        assert!(err.contains("cannot read"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod real_tests {
+    use super::*;
+    use std::path::Path;
+    use std::time::Duration;
+
+    const TARGET: &str = "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/media-preview";
+
+    fn scratch_dir(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-rea-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("scratch dir");
+        dir
+    }
+
+    // Needs Node/npm, network access to npm, and VS Code installed.
+    // Run with: cargo test --lib rea::real_tests -- --ignored --test-threads=1
+    #[test]
+    #[ignore]
+    fn real_analysis_of_a_small_extension() {
+        assert!(Path::new(TARGET).exists(), "VS Code's media-preview extension must exist for this test");
+        let dir = scratch_dir("ok");
+        let out = evidence_path(&dir, 1);
+        let mut events: Vec<Progress> = Vec::new();
+        let result = run_analysis(TARGET, &out, Duration::from_secs(180), &mut |p| events.push(p))
+            .expect("the real analysis must succeed");
+        assert_eq!(result["subject"]["name"], "media-preview");
+        assert_eq!(result["statistics"]["relevant_files"], 6);
+        assert!(events.iter().any(|p| p.terminal), "no terminal progress event was seen");
+        let size = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
+        assert!(size > 1_000_000, "complete Evidence file missing or too small: {size} bytes");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    #[ignore]
+    fn real_timeout_kills_the_whole_process_tree() {
+        assert!(Path::new(TARGET).exists(), "VS Code's media-preview extension must exist for this test");
+        let dir = scratch_dir("kill");
+        let out = evidence_path(&dir, 2);
+        let err = run_analysis(TARGET, &out, Duration::from_secs(3), &mut |_| {}).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        std::thread::sleep(Duration::from_secs(2));
+        let alive = std::process::Command::new("pgrep")
+            .args(["-f", &out.display().to_string()])
+            .output()
+            .expect("pgrep must run");
+        let left = String::from_utf8_lossy(&alive.stdout).to_string();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(left.trim().is_empty(), "REA processes are still running after the timeout: {left}");
     }
 }
