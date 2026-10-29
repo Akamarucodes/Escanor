@@ -95,6 +95,34 @@ async fn complete_async(
     Err(last_error)
 }
 
+/// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
+#[tauri::command]
+pub async fn chat_agent(
+    app: tauri::AppHandle,
+    approvals: tauri::State<'_, std::sync::Arc<Approvals>>,
+    messages: Vec<crate::chat::ChatMessage>,
+    on_event: tauri::ipc::Channel<crate::agent::AgentEvent>,
+) -> Result<(), String> {
+    use tauri::Manager;
+    let analyses_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("analyses");
+    let approvals = approvals.inner().clone();
+    let values = crate::chat::messages_to_values(&messages);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut backend = RealBackend::new(&approvals, analyses_dir);
+        crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
+            let _ = on_event.send(event);
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The user's Allow/Deny answer for a pending tool call. Returns false if nothing was waiting under `id`.
+#[tauri::command]
+pub fn approve_tool(approvals: tauri::State<'_, std::sync::Arc<Approvals>>, id: String, allow: bool) -> bool {
+    approvals.resolve(&id, allow)
+}
+
 #[cfg(test)]
 mod real_tests {
     use super::*;
