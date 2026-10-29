@@ -82,6 +82,126 @@ pub fn write_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Resu
     Ok(WriteOutcome { path, bytes: content.len(), overwrote })
 }
 
+/// Result of running the sandbox's tests with `node --test`.
+#[derive(Debug, Clone)]
+pub struct TestRun {
+    pub passed: bool,
+    pub exit_code: Option<i32>,
+    pub output: String,
+    pub truncated: bool,
+}
+
+/// Keeps reading a pipe until it closes, storing at most `cap` bytes in total.
+/// It keeps draining after the cap so the child never blocks on a full pipe.
+fn drain_capped<R: std::io::Read + Send + 'static>(
+    mut reader: R,
+    shared: std::sync::Arc<std::sync::Mutex<(Vec<u8>, bool)>>,
+    cap: usize,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            match reader.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let mut guard = match shared.lock() {
+                        Ok(g) => g,
+                        Err(_) => break,
+                    };
+                    let room = cap.saturating_sub(guard.0.len());
+                    let take = n.min(room);
+                    guard.0.extend_from_slice(&chunk[..take]);
+                    if take < n {
+                        guard.1 = true;
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// Runs `node --test` inside the sandbox folder with node's permission model
+/// limited to that folder, a cleared environment (only PATH), a timeout that
+/// kills the whole process group, and a cap on how much output is kept.
+pub fn run_node_tests(
+    root: &Path,
+    timeout: std::time::Duration,
+    max_output_bytes: usize,
+) -> Result<TestRun, String> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
+
+    let root_str = root
+        .to_str()
+        .ok_or_else(|| "the sandbox path is not valid UTF-8".to_string())?;
+
+    let mut child = Command::new("node")
+        .arg("--permission")
+        .arg(format!("--allow-fs-read={root_str}"))
+        .arg(format!("--allow-fs-write={root_str}"))
+        .arg("--test-isolation=none")
+        .arg("--test")
+        .current_dir(root)
+        .env_clear()
+        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("cannot start node (is Node installed and on PATH?): {e}"))?;
+
+    let shared = Arc::new(Mutex::new((Vec::<u8>::new(), false)));
+    let out = child.stdout.take().ok_or_else(|| "no stdout pipe".to_string())?;
+    let err = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
+    let t_out = drain_capped(out, Arc::clone(&shared), max_output_bytes);
+    let t_err = drain_capped(err, Arc::clone(&shared), max_output_bytes);
+
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => {}
+            Err(e) => return Err(format!("cannot check the test process: {e}")),
+        }
+        if started.elapsed() > timeout {
+            break None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+
+    let Some(status) = status else {
+        let _ = Command::new("kill")
+            .args(["-KILL", "--", &format!("-{}", child.id())])
+            .status();
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = t_out.join();
+        let _ = t_err.join();
+        return Err(format!(
+            "tests timed out after {}s and were stopped",
+            timeout.as_secs()
+        ));
+    };
+
+    let _ = t_out.join();
+    let _ = t_err.join();
+    let guard = shared.lock().map_err(|_| "output buffer was poisoned".to_string())?;
+    let mut output = String::from_utf8_lossy(&guard.0).into_owned();
+    let truncated = guard.1;
+    if truncated {
+        output.push_str(&format!("\n[output truncated at {max_output_bytes} bytes]"));
+    }
+    Ok(TestRun {
+        passed: status.success(),
+        exit_code: status.code(),
+        output,
+        truncated,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +323,98 @@ mod write_tests {
         std::fs::create_dir_all(root.join("src")).unwrap();
         assert!(write_file_in_sandbox(&root, "src", "x").is_err());
         assert!(root.join("src").is_dir());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod run_tests_tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    const T: Duration = Duration::from_secs(20);
+
+    fn fresh_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-run-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    const HEAD: &str = "const test = require(\"node:test\"); const assert = require(\"node:assert\"); const fs = require(\"node:fs\");\n";
+
+    fn put(root: &PathBuf, name: &str, body: &str) {
+        std::fs::write(root.join(name), format!("{HEAD}{body}\n")).unwrap();
+    }
+
+    #[test]
+    fn a_passing_test_file_passes() {
+        let root = fresh_dir("pass");
+        put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(run.passed, "output: {}", run.output);
+        assert_eq!(run.exit_code, Some(0));
+        assert!(run.output.contains("pass 1"), "output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_failing_test_file_fails_and_shows_the_assertion() {
+        let root = fresh_dir("fail");
+        put(&root, "bad.test.js", "test(\"breaks\", () => { assert.strictEqual(1 + 1, 3); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(!run.passed);
+        assert_eq!(run.exit_code, Some(1));
+        assert!(run.output.contains("2 !== 3"), "output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reading_outside_the_sandbox_is_blocked() {
+        let root = fresh_dir("read");
+        put(&root, "evil.test.js", "test(\"read\", () => { fs.readFileSync(\"/etc/hosts\"); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(!run.passed);
+        assert!(run.output.contains("ERR_ACCESS_DENIED"), "output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_child_gets_a_cleared_environment() {
+        let root = fresh_dir("env");
+        put(&root, "env.test.js", "test(\"env\", () => { assert.strictEqual(process.env.HOME, undefined); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(run.passed, "HOME leaked into the child. output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn output_is_capped_and_marked_truncated() {
+        let root = fresh_dir("cap");
+        put(&root, "loud.test.js", "test(\"loud\", () => { console.log(\"x\".repeat(1000000)); });");
+        let run = run_node_tests(&root, T, 10_000).unwrap();
+        assert!(run.truncated);
+        assert!(run.output.len() <= 10_000 + 200, "output length: {}", run.output.len());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_hanging_test_is_killed_at_the_timeout() {
+        let root = fresh_dir("hang");
+        put(
+            &root,
+            "hang.test.js",
+            "test(\"hang\", () => { fs.writeFileSync(\"pid.txt\", String(process.pid)); setInterval(() => {}, 1000); return new Promise(() => {}); });",
+        );
+        let started = std::time::Instant::now();
+        let err = run_node_tests(&root, Duration::from_millis(1500), 50_000).unwrap_err();
+        assert!(err.contains("timed out"), "error: {err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(300));
+        let pid = std::fs::read_to_string(root.join("pid.txt")).expect("the test must have started");
+        let alive = std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success();
+        assert!(!alive, "the hung node process {pid} is still running");
         let _ = std::fs::remove_dir_all(&root);
     }
 }
