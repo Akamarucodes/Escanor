@@ -227,22 +227,35 @@
   }
   function evidenceEl(ev) {
     var box = document.createElement("div"); box.className = "evidence";
-    var h = document.createElement("header"); var a = document.createElement("span"); a.textContent = "Evidence"; var b = document.createElement("span"); b.textContent = "3 findings"; h.appendChild(a); h.appendChild(b); box.appendChild(h);
-    ev.rows.forEach(function (r) {
+    var h = document.createElement("header");
+    var a = document.createElement("span"); a.textContent = "Evidence" + (ev.subject && ev.subject.name ? " · " + ev.subject.name : "");
+    var b = document.createElement("span"); b.textContent = "REA" + (ev.confidence ? " · " + ev.confidence : "");
+    h.appendChild(a); h.appendChild(b); box.appendChild(h);
+    (ev.rows || []).forEach(function (r) {
       var row = document.createElement("div"); row.className = "ev-row";
       var k = document.createElement("span"); k.className = "k"; k.textContent = r[0];
       var v = document.createElement("span"); v.className = "v"; v.textContent = r[1];
-      var p = document.createElement("span"); p.className = "pill " + (r[2] === "High" ? "high" : "med"); p.textContent = r[2];
-      row.appendChild(k); row.appendChild(v); row.appendChild(p); box.appendChild(row);
+      row.appendChild(k); row.appendChild(v); box.appendChild(row);
     });
-    var f = document.createElement("footer");
-    ["Build a similar feature", "Open in Skills map", "Export report"].forEach(function (lbl) {
-      var btn = document.createElement("button"); btn.type = "button"; btn.textContent = lbl;
-      btn.addEventListener("click", function () { if (lbl === "Open in Skills map") setView("map"); else if (lbl === "Build a similar feature") send("Build a similar feature"); });
-      f.appendChild(btn);
+    var parts = [];
+    if (ev.coverage) parts.push("Coverage: " + ev.coverage);
+    if (ev.authority) parts.push("Authority: " + ev.authority);
+    if (parts.length) { var meta = document.createElement("div"); meta.className = "ev-meta"; meta.textContent = parts.join(" · "); box.appendChild(meta); }
+    [["Limitations", ev.limitations], ["Unknowns", ev.unknowns]].forEach(function (g) {
+      var list = g[1]; if (!list || !list.length) return;
+      var d = document.createElement("details"); d.className = "ev-details";
+      var sm = document.createElement("summary"); sm.textContent = g[0] + " (" + list.length + ")"; d.appendChild(sm);
+      var ul = document.createElement("ul");
+      list.forEach(function (t) { var li = document.createElement("li"); li.textContent = String(t); ul.appendChild(li); });
+      d.appendChild(ul); box.appendChild(d);
     });
-    var note = document.createElement("span"); note.style.cssText = "flex-basis:100%;font-size:12px;color:var(--ink-dim)"; note.textContent = ev.note; f.appendChild(note);
-    box.appendChild(f); return box;
+    if (ev.bundle && ev.bundle.path) {
+      var f = document.createElement("footer"); var note = document.createElement("span");
+      note.style.cssText = "flex-basis:100%;font-size:12px;color:var(--ink-dim);word-break:break-all";
+      note.textContent = "Full evidence file: " + ev.bundle.path + (ev.bundle.bytes ? " (" + (ev.bundle.bytes / 1048576).toFixed(1) + " MB)" : "");
+      f.appendChild(note); box.appendChild(f);
+    }
+    return box;
   }
   function renderMsgs() {
     var c = byId(active), box = $("msgs"); box.textContent = "";
@@ -296,12 +309,12 @@
     var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
     var p = document.createElement("p"); el.appendChild(p);
-    var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false;
+    var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null;
     world.mode = "processing"; setStatus("THINKING...");
     function finish(failed) {
       if (!failed && reply) {
-        c.msgs.push({ r: "b", steps: steps, ev: null, t: reply });
-        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: null } }).catch(function (e) { console.error("add_message failed", e); });
+        c.msgs.push({ r: "b", steps: steps, ev: evidence, t: reply });
+        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: evidence } }).catch(function (e) { console.error("add_message failed", e); });
       }
       orb.clearTool(performance.now());
       world.mode = "idle"; setStatus(""); busy = false;
@@ -330,6 +343,7 @@
       } else if (ev.type === "toolDone") {
         var dn = items[ev.id];
         if (dn && dn.chip) { dn.chip.className = "tool done"; steps.push(toolLabel(dn.path)); }
+        if (ev.summary && ev.summary.rows) { if (evEl) evEl.remove(); evidence = ev.summary; evEl = evidenceEl(evidence); el.appendChild(evEl); }
         orb.clearTool(performance.now()); setStatus("THINKING...");
       } else if (ev.type === "toolDenied") {
         var dd = items[ev.id];
