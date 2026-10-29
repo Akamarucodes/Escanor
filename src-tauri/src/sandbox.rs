@@ -202,6 +202,46 @@ pub fn run_node_tests(
     })
 }
 
+/// Tool definition the model sees for writing a file into the sandbox.
+pub fn write_file_tool_definition() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "write_file",
+            "description": "Write a text file inside the Escanor sandbox project folder (creating parent folders). The path must be relative to the sandbox, for example \"src/add.js\" or \"add.test.js\". Absolute paths, \"..\" and symlinks are refused. The user sees the full content and must approve every write. Writing to an existing file replaces it.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path relative to the sandbox folder, for example src/add.js"
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "The complete new content of the file"
+                    }
+                },
+                "required": ["path", "content"]
+            }
+        }
+    })
+}
+
+/// Tool definition the model sees for running the sandbox's tests.
+pub fn run_tests_tool_definition() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "run_tests",
+            "description": "Run the tests in the sandbox project folder with `node --test`. Test files are named *.test.js and use the built-in node:test and node:assert modules (no npm packages are available). The user must approve each run. Returns whether the tests passed, the exit code and the test output. The tests can only read and write inside the sandbox, have no environment variables and are stopped after a time limit.",
+            "parameters": {
+                "type": "object",
+                "properties": {}
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +456,46 @@ mod run_tests_tests {
         let alive = std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success();
         assert!(!alive, "the hung node process {pid} is still running");
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod tool_definition_tests {
+    use super::*;
+    use crate::agent::{RUN_TESTS, WRITE_FILE};
+
+    #[test]
+    fn write_file_definition_names_the_tool_and_requires_path_and_content() {
+        let d = write_file_tool_definition();
+        assert_eq!(d["type"], "function");
+        assert_eq!(d["function"]["name"], WRITE_FILE);
+        assert_eq!(d["function"]["parameters"]["properties"]["path"]["type"], "string");
+        assert_eq!(d["function"]["parameters"]["properties"]["content"]["type"], "string");
+        assert_eq!(d["function"]["parameters"]["required"], serde_json::json!(["path", "content"]));
+    }
+
+    #[test]
+    fn write_file_description_says_relative_and_sandbox() {
+        let d = write_file_tool_definition();
+        let text = d["function"]["description"].as_str().unwrap().to_lowercase();
+        assert!(text.contains("relative"), "{text}");
+        assert!(text.contains("sandbox"), "{text}");
+    }
+
+    #[test]
+    fn run_tests_definition_takes_no_arguments() {
+        let d = run_tests_tool_definition();
+        assert_eq!(d["type"], "function");
+        assert_eq!(d["function"]["name"], RUN_TESTS);
+        assert_eq!(d["function"]["parameters"]["type"], "object");
+        assert_eq!(d["function"]["parameters"]["properties"], serde_json::json!({}));
+    }
+
+    #[test]
+    fn run_tests_description_names_the_test_file_convention() {
+        let d = run_tests_tool_definition();
+        let text = d["function"]["description"].as_str().unwrap();
+        assert!(text.contains("*.test.js"), "{text}");
+        assert!(text.contains("node:test"), "{text}");
     }
 }
