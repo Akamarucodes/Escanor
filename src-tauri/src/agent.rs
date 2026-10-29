@@ -103,6 +103,15 @@ fn handle_call(
     }
 }
 
+/// What the UI is shown for an event: a finished tool run is shown as the evidence card built from REA's summary.
+/// The model still gets the condensed summary itself (see `handle_call`).
+pub fn ui_event(event: AgentEvent) -> AgentEvent {
+    match event {
+        AgentEvent::ToolDone { id, summary } => AgentEvent::ToolDone { id, summary: crate::rea::evidence_card(&summary) },
+        other => other,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +386,33 @@ mod tests {
             serde_json::to_value(AgentEvent::Text { text: "hi".into() }).unwrap(),
             json!({"type": "text", "text": "hi"})
         );
+    }
+}
+
+#[cfg(test)]
+mod ui_event_tests {
+    use super::*;
+    use crate::rea::{condense_summary, evidence_card};
+
+    const REAL: &str = include_str!("../tests/fixtures/rea_summary_media_preview.json");
+
+    #[test]
+    fn tool_done_reaches_the_ui_as_the_evidence_card() {
+        let summary = condense_summary(REAL).unwrap();
+        let shown = ui_event(AgentEvent::ToolDone { id: "c1".into(), summary: summary.clone() });
+        assert_eq!(shown, AgentEvent::ToolDone { id: "c1".into(), summary: evidence_card(&summary) });
+    }
+
+    #[test]
+    fn other_events_pass_through_unchanged() {
+        let events = vec![
+            AgentEvent::Text { text: "hi".into() },
+            AgentEvent::ToolStart { id: "c1".into() },
+            AgentEvent::ToolDenied { id: "c1".into() },
+            AgentEvent::ToolFailed { id: "c1".into(), error: "boom".into() },
+        ];
+        for e in events {
+            assert_eq!(ui_event(e.clone()), e);
+        }
     }
 }

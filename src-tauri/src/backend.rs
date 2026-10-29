@@ -110,7 +110,7 @@ pub async fn chat_agent(
     tauri::async_runtime::spawn_blocking(move || {
         let mut backend = RealBackend::new(&approvals, analyses_dir);
         crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
-            let _ = on_event.send(event);
+            let _ = on_event.send(crate::agent::ui_event(event));
         })
     })
     .await
