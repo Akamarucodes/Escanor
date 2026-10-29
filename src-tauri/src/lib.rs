@@ -6,6 +6,7 @@ mod backend;
 mod chat;
 mod sse;
 mod store;
+mod sandbox;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
