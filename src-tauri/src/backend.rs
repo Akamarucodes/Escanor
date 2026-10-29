@@ -1,4 +1,4 @@
-use crate::agent::Backend;
+use crate::agent::{Backend, ToolCall};
 use crate::approval::Approvals;
 use crate::chat::{build_agent_body, is_retryable, GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, KEYCHAIN_SERVICE};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
@@ -35,19 +35,29 @@ impl Backend for RealBackend<'_> {
         tauri::async_runtime::block_on(complete_async(&key, messages, &tools, on_text))
     }
 
+    fn check(&mut self, call: &ToolCall) -> Result<(), String> {
+        match call {
+            ToolCall::Analyze { .. } => Ok(()),
+            _ => Err("this tool is not enabled yet".to_string()),
+        }
+    }
+
     fn prepare(&mut self, id: &str) {
         let rx = self.approvals.request(id);
         self.waiting.insert(id.to_string(), rx);
     }
 
-    fn approve(&mut self, id: &str, _name: &str, _path: &str) -> bool {
+    fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
         match self.waiting.remove(id) {
             Some(rx) => rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false),
             None => false,
         }
     }
 
-    fn run_tool(&mut self, _id: &str, path: &str, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+    fn run_tool(&mut self, _id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+        let ToolCall::Analyze { path } = call else {
+            return Err("this tool is not available yet".to_string());
+        };
         let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
         let out = evidence_path(&self.analyses_dir, millis);
         run_analysis(path, &out, ANALYSIS_TIMEOUT, on_progress)

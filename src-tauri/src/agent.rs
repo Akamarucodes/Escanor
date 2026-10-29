@@ -10,7 +10,13 @@ pub const TOOL_NAME: &str = "analyze_javascript_application";
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AgentEvent {
     Text { text: String },
-    ToolRequest { id: String, name: String, path: String },
+    ToolRequest {
+        id: String,
+        name: String,
+        path: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        content: Option<String>,
+    },
     ToolStart { id: String },
     ToolProgress { id: String, progress: Progress },
     ToolDone { id: String, summary: Value },
@@ -25,10 +31,15 @@ pub trait Backend {
     /// Called once a tool call has passed validation and just before it is announced to the user,
     /// so an implementation can register the pending approval before the user can answer.
     fn prepare(&mut self, _id: &str) {}
+    /// Checks a parsed tool call before the user is asked (for example that a path stays inside the sandbox).
+    /// An Err is reported to the model as a failed call and the user is never asked.
+    fn check(&mut self, _call: &ToolCall) -> Result<(), String> {
+        Ok(())
+    }
     /// Asks the user whether this tool call may run.
-    fn approve(&mut self, id: &str, name: &str, path: &str) -> bool;
+    fn approve(&mut self, id: &str, call: &ToolCall) -> bool;
     /// Runs the tool and returns its condensed result.
-    fn run_tool(&mut self, id: &str, path: &str, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String>;
+    fn run_tool(&mut self, id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String>;
 }
 
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
@@ -68,28 +79,29 @@ fn handle_call(
     arguments: &str,
     emit: &mut dyn FnMut(AgentEvent),
 ) -> String {
-    if name != TOOL_NAME {
-        let error = format!("unknown tool {name}");
-        emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
-        return format!("error: {error}");
-    }
-    let path = match parse_tool_path(arguments) {
-        Ok(p) => p,
+    let parsed = parse_tool_call(name, arguments).and_then(|call| backend.check(&call).map(|_| call));
+    let call = match parsed {
+        Ok(c) => c,
         Err(error) => {
             emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
             return format!("error: {error}");
         }
     };
+    let (path, content) = match &call {
+        ToolCall::Analyze { path } => (path.clone(), None),
+        ToolCall::WriteFile { path, content } => (path.clone(), Some(content.clone())),
+        ToolCall::RunTests => (String::new(), None),
+    };
     backend.prepare(id);
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path: path.clone() });
-    if !backend.approve(id, name, &path) {
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
+    if !backend.approve(id, &call) {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
     }
     emit(AgentEvent::ToolStart { id: id.to_string() });
     let result = {
         let mut on_progress = |p: Progress| emit(AgentEvent::ToolProgress { id: id.to_string(), progress: p });
-        backend.run_tool(id, &path, &mut on_progress)
+        backend.run_tool(id, &call, &mut on_progress)
     };
     match result {
         Ok(summary) => {
@@ -160,6 +172,7 @@ mod tests {
         ran: Vec<String>,
         progress: Vec<Progress>,
         prepared: Vec<String>,
+        check_error: Option<String>,
     }
 
     impl Fake {
@@ -176,6 +189,7 @@ mod tests {
                 ran: vec![],
                 progress: vec![],
                 prepared: vec![],
+                check_error: None,
             }
         }
     }
@@ -195,12 +209,23 @@ mod tests {
         fn prepare(&mut self, id: &str) {
             self.prepared.push(id.to_string());
         }
-        fn approve(&mut self, id: &str, _name: &str, path: &str) -> bool {
-            self.approvals.push(format!("{id}:{path}"));
+        fn check(&mut self, _call: &ToolCall) -> Result<(), String> {
+            match &self.check_error {
+                Some(e) => Err(e.clone()),
+                None => Ok(()),
+            }
+        }
+        fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
+            self.approvals.push(id.to_string());
             self.approve_answer
         }
-        fn run_tool(&mut self, _id: &str, path: &str, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
-            self.ran.push(path.to_string());
+        fn run_tool(&mut self, _id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+            let label = match call {
+                ToolCall::Analyze { path } => path.clone(),
+                ToolCall::WriteFile { path, .. } => path.clone(),
+                ToolCall::RunTests => "run_tests".to_string(),
+            };
+            self.ran.push(label);
             for p in self.progress.clone() {
                 on_progress(p);
             }
@@ -233,7 +258,7 @@ mod tests {
     }
 
     fn req(id: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into() }
+        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None }
     }
 
     fn text(t: &str) -> AgentEvent {
@@ -411,9 +436,76 @@ mod tests {
     }
 
     #[test]
+    fn write_file_asks_with_the_full_content_then_runs() {
+        let c = call("c1", "write_file", r#"{"path":"src/a.js","content":"let a = 1;\n"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "write_file".into(),
+                path: "src/a.js".into(),
+                content: Some("let a = 1;\n".into())
+            }
+        );
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert_eq!(f.ran, vec!["src/a.js".to_string()]);
+    }
+
+    #[test]
+    fn run_tests_is_announced_with_no_path_and_runs() {
+        let c = call("c1", "run_tests", "{}");
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None }
+        );
+        assert_eq!(f.ran, vec!["run_tests".to_string()]);
+    }
+
+    #[test]
+    fn a_call_that_fails_the_backend_check_is_not_prepared_asked_or_run() {
+        let c = call("c1", "write_file", r#"{"path":"a.js","content":"x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["no"], vec![])]);
+        f.check_error = Some("path leaves the sandbox".to_string());
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events,
+            vec![
+                AgentEvent::ToolFailed { id: "c1".into(), error: "path leaves the sandbox".into() },
+                text("no"),
+            ]
+        );
+        assert!(f.prepared.is_empty());
+        assert!(f.approvals.is_empty());
+        assert!(f.ran.is_empty());
+        let second = &f.seen[1];
+        assert_eq!(second[second.len() - 1]["content"], "error: path leaves the sandbox");
+    }
+
+    #[test]
+    fn a_request_with_content_carries_it_in_the_json() {
+        assert_eq!(
+            serde_json::to_value(AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "write_file".into(),
+                path: "a.js".into(),
+                content: Some("x".into())
+            })
+            .unwrap(),
+            json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x"})
+        );
+    }
+
+    #[test]
     fn events_have_the_json_shape_the_ui_will_read() {
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into() }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "n", "path": "/x"})
         );
         assert_eq!(
