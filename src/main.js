@@ -160,17 +160,6 @@
   function setStatus(txt) { status.text = txt || ""; status.t0 = performance.now(); if (!txt) $("status").textContent = ""; }
 
   /* ================= Chats ================= */
-  var EVID = {
-    rows: [["Entry point", "NotesSearchIndex.rebuild()", "High"], ["Ranking", "recency x title match, then body hits", "High"], ["Storage", "token index in a local SQLite file", "Med"]],
-    note: "Sample output. Real results come from REA with their evidence and limits."
-  };
-  var STEPS_RE = [
-    { tool: "inspect_desktop_application", status: "INSPECTING Notes.app BUNDLE...", label: "inspect_desktop_application · Notes.app" },
-    { tool: "trace_native_symbols", status: "TRACING NotesSearchIndex...", label: "trace_native_symbols · NotesSearchIndex" },
-    { tool: "trace_references", status: "FOLLOWING THE RANKING CALL...", label: "trace_references · ranking" },
-    { tool: "write_implementation", status: "WRITING A SIMILAR MODULE...", label: "write_implementation · search.ts" },
-    { tool: "run_tests", status: "RUNNING TESTS...", label: "run_tests · 12 passed" }
-  ];
   var chats = [];
   var open = [], active = null, busy = false, view = "chat";
   var T = window.__TAURI__.core;
@@ -296,12 +285,6 @@
     }).catch(function (e) { busy = false; console.error("create_chat failed", e); });
   }
 
-  function planFor(q) {
-    var s = q.toLowerCase();
-    if (/reverse|binary|exe|apk|analy|study|take apart|explain|inspect|notes|notion|updater/.test(s)) return { steps: STEPS_RE, ev: EVID, reply: "I inspected the app, traced the search entry point and followed the ranking call. The evidence is below, with how sure I am of each finding. I also wrote a similar module for your project and the tests pass." };
-    if (/build|make|create|similar|feature|code/.test(s)) return { steps: [STEPS_RE[3], STEPS_RE[4]], ev: null, reply: "Done. I wrote the module and ran its tests. Tell me which file in your project it should go in." };
-    return { steps: [], ev: null, reply: "Tell me which app or file to study and what you want built from it." };
-  }
   function send(text) {
     text = (text || "").trim(); if (!text || busy) return;
     if (view !== "chat") setView("chat");
