@@ -112,6 +112,40 @@ pub fn ui_event(event: AgentEvent) -> AgentEvent {
     }
 }
 
+pub const WRITE_FILE: &str = "write_file";
+pub const RUN_TESTS: &str = "run_tests";
+
+/// A tool call the model asked for, after its name and arguments have been checked for shape.
+/// (Sandbox path checks happen later, before the user is asked.)
+#[derive(Debug, Clone, PartialEq)]
+pub enum ToolCall {
+    Analyze { path: String },
+    WriteFile { path: String, content: String },
+    RunTests,
+}
+
+/// Turns the tool name and the raw JSON arguments from the model into a typed call, or a readable error.
+pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
+    match name {
+        TOOL_NAME => parse_tool_path(arguments).map(|path| ToolCall::Analyze { path }),
+        WRITE_FILE => {
+            let v: Value = serde_json::from_str(arguments)
+                .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+            let path = v
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "tool arguments need a string \"path\"".to_string())?;
+            let content = v
+                .get("content")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "tool arguments need a string \"content\"".to_string())?;
+            Ok(ToolCall::WriteFile { path: path.to_string(), content: content.to_string() })
+        }
+        RUN_TESTS => Ok(ToolCall::RunTests),
+        other => Err(format!("unknown tool {other}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -414,5 +448,66 @@ mod ui_event_tests {
         for e in events {
             assert_eq!(ui_event(e.clone()), e);
         }
+    }
+}
+
+#[cfg(test)]
+mod tool_call_tests {
+    use super::*;
+
+    #[test]
+    fn analyze_takes_an_absolute_path() {
+        assert_eq!(
+            parse_tool_call("analyze_javascript_application", r#"{"path":"/x"}"#),
+            Ok(ToolCall::Analyze { path: "/x".to_string() })
+        );
+    }
+
+    #[test]
+    fn analyze_keeps_the_existing_path_error() {
+        assert_eq!(
+            parse_tool_call("analyze_javascript_application", r#"{"path":"relative/x"}"#),
+            Err("path must be an absolute path".to_string())
+        );
+    }
+
+    #[test]
+    fn an_unknown_tool_is_named_in_the_error() {
+        assert_eq!(
+            parse_tool_call("delete_everything", r#"{"path":"/x"}"#),
+            Err("unknown tool delete_everything".to_string())
+        );
+    }
+
+    #[test]
+    fn write_file_needs_a_path_and_content() {
+        assert_eq!(
+            parse_tool_call("write_file", r#"{"path":"src/a.js","content":"let a = 1;\n"}"#),
+            Ok(ToolCall::WriteFile { path: "src/a.js".to_string(), content: "let a = 1;\n".to_string() })
+        );
+    }
+
+    #[test]
+    fn write_file_without_content_is_rejected() {
+        let err = parse_tool_call("write_file", r#"{"path":"a.js"}"#).unwrap_err();
+        assert!(err.contains("content"), "{err}");
+    }
+
+    #[test]
+    fn write_file_with_non_string_content_is_rejected() {
+        let err = parse_tool_call("write_file", r#"{"path":"a.js","content":5}"#).unwrap_err();
+        assert!(err.contains("content"), "{err}");
+    }
+
+    #[test]
+    fn write_file_without_a_path_is_rejected() {
+        let err = parse_tool_call("write_file", r#"{"content":"x"}"#).unwrap_err();
+        assert!(err.contains("path"), "{err}");
+    }
+
+    #[test]
+    fn run_tests_takes_no_arguments_and_accepts_empty_forms() {
+        assert_eq!(parse_tool_call("run_tests", "{}"), Ok(ToolCall::RunTests));
+        assert_eq!(parse_tool_call("run_tests", ""), Ok(ToolCall::RunTests));
     }
 }
