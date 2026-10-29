@@ -154,3 +154,14 @@ button { cursor: pointer; }
   .ev-row .k { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .orbzone, .rail { transition: none; } .tool .dot { animation: none; } }
+
+/* approval card for tool calls */
+.approval { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
+.approval-title { font-size: 13px; color: var(--ink); }
+.approval-path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--ink-dim); word-break: break-all; }
+.approval-note { font-size: 12px; color: var(--ink-dim); }
+.approval-actions { display: flex; gap: 8px; align-items: center; }
+.approval-actions button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
+.approval-actions button:hover:not(:disabled) { border-color: var(--glow); }
+.approval-actions button:disabled { opacity: 0.5; cursor: default; }
+.approval-state { font-size: 12px; color: var(--ink-dim); }

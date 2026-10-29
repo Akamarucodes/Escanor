@@ -209,6 +209,33 @@
     var dot = document.createElement("span"); dot.className = "dot"; var b = document.createElement("b"); b.textContent = label;
     d.appendChild(dot); d.appendChild(b); return d;
   }
+  var TOOL = "analyze_javascript_application";
+  function toolLabel(path) {
+    var parts = String(path || "").split("/").filter(Boolean);
+    return TOOL + " · " + (parts[parts.length - 1] || path);
+  }
+  function approvalEl(req) {
+    var d = document.createElement("div"); d.className = "approval";
+    var t = document.createElement("div"); t.className = "approval-title"; t.textContent = "Escanor wants to analyse this folder with REA";
+    var pa = document.createElement("code"); pa.className = "approval-path"; pa.textContent = req.path;
+    var n = document.createElement("div"); n.className = "approval-note"; n.textContent = "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes.";
+    var row = document.createElement("div"); row.className = "approval-actions";
+    var allow = document.createElement("button"); allow.type = "button"; allow.className = "approval-allow"; allow.textContent = "Allow";
+    var deny = document.createElement("button"); deny.type = "button"; deny.className = "approval-deny"; deny.textContent = "Deny";
+    var state = document.createElement("span"); state.className = "approval-state";
+    function answer(ok) {
+      allow.disabled = true; deny.disabled = true;
+      state.textContent = ok ? "Allowed." : "Denied.";
+      T.invoke("approve_tool", { id: req.id, allow: ok }).then(function (found) {
+        if (!found) state.textContent = "Nothing is waiting for this answer any more (it may have timed out).";
+      }).catch(function (e) { state.textContent = "Could not send your answer: " + e; });
+    }
+    allow.addEventListener("click", function () { answer(true); });
+    deny.addEventListener("click", function () { answer(false); });
+    row.appendChild(allow); row.appendChild(deny); row.appendChild(state);
+    d.appendChild(t); d.appendChild(pa); d.appendChild(n); d.appendChild(row);
+    return d;
+  }
   function evidenceEl(ev) {
     var box = document.createElement("div"); box.className = "evidence";
     var h = document.createElement("header"); var a = document.createElement("span"); a.textContent = "Evidence"; var b = document.createElement("span"); b.textContent = "3 findings"; h.appendChild(a); h.appendChild(b); box.appendChild(h);
@@ -286,21 +313,58 @@
     var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
     var p = document.createElement("p"); el.appendChild(p);
-    var scr = $("scroll"), reply = "";
+    var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false;
     world.mode = "processing"; setStatus("THINKING...");
     function finish(failed) {
       if (!failed && reply) {
-        c.msgs.push({ r: "b", steps: [], ev: null, t: reply });
-        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
+        c.msgs.push({ r: "b", steps: steps, ev: null, t: reply });
+        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: null } }).catch(function (e) { console.error("add_message failed", e); });
       }
+      orb.clearTool(performance.now());
       world.mode = "idle"; setStatus(""); busy = false;
     }
     var channel = new window.__TAURI__.core.Channel();
-    channel.onmessage = function (piece) {
-      if (!reply) { world.mode = "speaking"; setStatus(""); }
-      reply += piece; p.textContent = reply; scr.scrollTop = scr.scrollHeight;
+    channel.onmessage = function (ev) {
+      if (ev.type === "text") {
+        if (afterTool && reply) reply += "\n\n";
+        afterTool = false;
+        if (world.mode !== "speaking") { world.mode = "speaking"; setStatus(""); }
+        reply += ev.text; p.textContent = reply;
+      } else if (ev.type === "toolRequest") {
+        items[ev.id] = { path: ev.path, card: approvalEl(ev), chip: null };
+        el.insertBefore(items[ev.id].card, p); afterTool = true;
+        world.mode = "processing"; setStatus("WAITING FOR YOUR APPROVAL...");
+      } else if (ev.type === "toolStart") {
+        var st = items[ev.id]; if (!st) return;
+        if (st.card) { st.card.remove(); st.card = null; }
+        st.chip = chipEl(toolLabel(st.path), false); el.insertBefore(st.chip, p);
+        world.mode = "processing"; orb.setTool(TOOL, performance.now()); setStatus("ANALYZING...");
+      } else if (ev.type === "toolProgress") {
+        var pr = ev.progress || {}, line = "ANALYZING";
+        if (pr.total) line += " " + (pr.completed || 0) + "/" + pr.total;
+        if (pr.message) line += " " + String(pr.message).slice(0, 48);
+        setStatus(line.toUpperCase());
+      } else if (ev.type === "toolDone") {
+        var dn = items[ev.id];
+        if (dn && dn.chip) { dn.chip.className = "tool done"; steps.push(toolLabel(dn.path)); }
+        orb.clearTool(performance.now()); setStatus("THINKING...");
+      } else if (ev.type === "toolDenied") {
+        var dd = items[ev.id];
+        if (dd) {
+          if (dd.card) { dd.card.remove(); dd.card = null; }
+          dd.chip = chipEl(toolLabel(dd.path) + " · denied", false); el.insertBefore(dd.chip, p);
+        }
+        setStatus("THINKING...");
+      } else if (ev.type === "toolFailed") {
+        var ff = items[ev.id] || (items[ev.id] = { path: "", card: null, chip: null });
+        if (ff.card) { ff.card.remove(); ff.card = null; }
+        if (!ff.chip) { ff.chip = chipEl("", false); el.insertBefore(ff.chip, p); }
+        ff.chip.lastChild.textContent = (ff.path ? toolLabel(ff.path) : TOOL) + " · failed: " + String(ev.error).slice(0, 200);
+        orb.clearTool(performance.now()); setStatus("THINKING..."); afterTool = true;
+      }
+      scr.scrollTop = scr.scrollHeight;
     };
-    window.__TAURI__.core.invoke("chat_stream", { messages: history, onText: channel })
+    window.__TAURI__.core.invoke("chat_agent", { messages: history, onEvent: channel })
       .then(function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); })
       .catch(function (err) { p.textContent = "Error: " + err; finish(true); });
   }
