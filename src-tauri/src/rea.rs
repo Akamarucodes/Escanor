@@ -56,6 +56,63 @@ pub fn condense_summary(stdout: &str) -> Result<Value, String> {
     }))
 }
 
+/// Builds the evidence card shown in the chat from `condense_summary` output.
+/// Only REA's own numbers and wording are shown (no invented ratings); Electron counts appear only when above zero.
+pub fn evidence_card(summary: &Value) -> Value {
+    fn text(v: &Value) -> Option<String> {
+        match v {
+            Value::Number(n) => Some(n.to_string()),
+            Value::String(s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    for (key, label) in [
+        ("relevant_files", "Relevant files"),
+        ("parsed_javascript_files", "Parsed JavaScript files"),
+        ("findings", "Findings"),
+        ("modules", "Modules"),
+        ("parse_failures", "Parse failures"),
+    ] {
+        if let Some(t) = text(&summary["statistics"][key]) {
+            rows.push(json!([label, t]));
+        }
+    }
+    let electron = &summary["electron"];
+    for (value, label) in [
+        (&electron["browser_windows"], "Electron browser windows"),
+        (&electron["preload_entrypoints"], "Electron preload entrypoints"),
+        (&electron["context_bridge_apis"], "Electron context bridge APIs"),
+        (&electron["exposed_api_members"], "Electron exposed API members"),
+        (&electron["utility_processes"], "Electron utility processes"),
+        (&electron["native_addon_bindings"], "Electron native addon bindings"),
+        (&electron["ipc"]["operations"], "Electron IPC operations"),
+    ] {
+        if value.as_u64().unwrap_or(0) > 0 {
+            if let Some(t) = text(value) {
+                rows.push(json!([label, t]));
+            }
+        }
+    }
+    let cov = &summary["coverage"];
+    let coverage = format!(
+        "{}: {} of {} examined",
+        cov["status"].as_str().unwrap_or("unknown"),
+        text(&cov["examined"]).unwrap_or_else(|| "?".to_string()),
+        text(&cov["total"]).unwrap_or_else(|| "?".to_string())
+    );
+    json!({
+        "subject": summary["subject"],
+        "rows": rows,
+        "confidence": summary["confidence"],
+        "authority": summary["authority"],
+        "coverage": coverage,
+        "limitations": summary["limitations"],
+        "unknowns": summary["unknowns"],
+        "bundle": summary["evidence_bundle"],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,5 +597,52 @@ mod real_tests {
         let left = String::from_utf8_lossy(&alive.stdout).to_string();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(left.trim().is_empty(), "REA processes are still running after the timeout: {left}");
+    }
+}
+
+#[cfg(test)]
+mod card_tests {
+    use super::*;
+    use serde_json::json;
+
+    const REAL: &str = include_str!("../tests/fixtures/rea_summary_media_preview.json");
+
+    fn row(card: &Value, label: &str) -> Option<String> {
+        card["rows"]
+            .as_array()?
+            .iter()
+            .find(|r| r[0] == label)
+            .map(|r| r[1].as_str().unwrap_or("").to_string())
+    }
+
+    #[test]
+    fn card_shows_rea_numbers_wording_and_evidence_file() {
+        let card = evidence_card(&condense_summary(REAL).unwrap());
+        assert_eq!(row(&card, "Relevant files").as_deref(), Some("6"));
+        assert_eq!(row(&card, "Parsed JavaScript files").as_deref(), Some("4"));
+        assert_eq!(row(&card, "Findings").as_deref(), Some("23"));
+        assert_eq!(row(&card, "Modules").as_deref(), Some("1"));
+        assert_eq!(row(&card, "Parse failures").as_deref(), Some("0"));
+        assert_eq!(card["confidence"], "derived");
+        assert_eq!(card["authority"], "shipped-artifact");
+        assert_eq!(card["coverage"], "complete-within-view: 12 of 12 examined");
+        assert_eq!(card["limitations"].as_array().unwrap().len(), 16);
+        assert_eq!(card["unknowns"].as_array().unwrap().len(), 18);
+        assert_eq!(card["bundle"]["path"], "/tmp/rea_bundle_1793170831.json");
+        assert_eq!(card["bundle"]["bytes"], 11674136);
+        assert_eq!(card["subject"]["name"], "media-preview");
+    }
+
+    #[test]
+    fn electron_rows_appear_only_when_the_count_is_above_zero() {
+        let mut summary = condense_summary(REAL).unwrap();
+        let card = evidence_card(&summary);
+        assert!(
+            card["rows"].as_array().unwrap().iter().all(|r| !r[0].as_str().unwrap().starts_with("Electron")),
+            "all Electron counts are 0 in the real fixture, so no Electron row should be shown"
+        );
+        summary["electron"]["browser_windows"] = json!(2);
+        let card = evidence_card(&summary);
+        assert_eq!(row(&card, "Electron browser windows").as_deref(), Some("2"));
     }
 }
