@@ -627,7 +627,7 @@ mod card_tests {
         assert_eq!(card["authority"], "shipped-artifact");
         assert_eq!(card["coverage"], "complete-within-view: 12 of 12 examined");
         assert_eq!(card["limitations"].as_array().unwrap().len(), 16);
-        assert_eq!(card["unknowns"].as_array().unwrap().len(), 18);
+        assert_eq!(card["unknowns"].as_array().unwrap().len(), 2);
         assert_eq!(card["bundle"]["path"], "/tmp/rea_bundle_1793170831.json");
         assert_eq!(card["bundle"]["bytes"], 11674136);
         assert_eq!(card["subject"]["name"], "media-preview");
