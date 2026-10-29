@@ -217,3 +217,27 @@ mod agent_body_tests {
         assert_eq!(arr[2]["tool_call_id"], "call_1");
     }
 }
+
+/// Turns the chat history from the UI into the plain JSON messages the agent loop works with.
+pub fn messages_to_values(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
+    messages
+        .iter()
+        .map(|m| serde_json::json!({"role": m.role, "content": m.content}))
+        .collect()
+}
+
+#[cfg(test)]
+mod agent_input_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn chat_messages_become_plain_role_content_json() {
+        let messages: Vec<ChatMessage> =
+            serde_json::from_str(r#"[{"role":"user","content":"hi"},{"role":"assistant","content":"hello"}]"#).unwrap();
+        assert_eq!(
+            messages_to_values(&messages),
+            vec![json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "hello"})]
+        );
+    }
+}
