@@ -19,7 +19,7 @@ pub enum AgentEvent {
     },
     ToolStart { id: String },
     ToolProgress { id: String, progress: Progress },
-    ToolDone { id: String, summary: Value },
+    ToolDone { id: String, name: String, summary: Value },
     ToolDenied { id: String },
     ToolFailed { id: String, error: String },
 }
@@ -105,7 +105,7 @@ fn handle_call(
     };
     match result {
         Ok(summary) => {
-            emit(AgentEvent::ToolDone { id: id.to_string(), summary: summary.clone() });
+            emit(AgentEvent::ToolDone { id: id.to_string(), name: name.to_string(), summary: summary.clone() });
             summary.to_string()
         }
         Err(error) => {
@@ -119,7 +119,9 @@ fn handle_call(
 /// The model still gets the condensed summary itself (see `handle_call`).
 pub fn ui_event(event: AgentEvent) -> AgentEvent {
     match event {
-        AgentEvent::ToolDone { id, summary } => AgentEvent::ToolDone { id, summary: crate::rea::evidence_card(&summary) },
+        AgentEvent::ToolDone { id, name, summary } if name == TOOL_NAME => {
+            AgentEvent::ToolDone { id, summary: crate::rea::evidence_card(&summary), name }
+        }
         other => other,
     }
 }
@@ -287,7 +289,7 @@ mod tests {
                 req("c1", "/x"),
                 AgentEvent::ToolStart { id: "c1".into() },
                 AgentEvent::ToolProgress { id: "c1".into(), progress: prog() },
-                AgentEvent::ToolDone { id: "c1".into(), summary: json!({"statistics": {"relevant_files": 6}}) },
+                AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: json!({"statistics": {"relevant_files": 6}}) },
                 text("Done"),
             ]
         );
@@ -408,10 +410,10 @@ mod tests {
             vec![
                 req("c1", "/a"),
                 AgentEvent::ToolStart { id: "c1".into() },
-                AgentEvent::ToolDone { id: "c1".into(), summary: summary.clone() },
+                AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: summary.clone() },
                 req("c2", "/b"),
                 AgentEvent::ToolStart { id: "c2".into() },
-                AgentEvent::ToolDone { id: "c2".into(), summary },
+                AgentEvent::ToolDone { id: "c2".into(), name: TOOL_NAME.into(), summary },
                 text("Done"),
             ]
         );
@@ -525,8 +527,8 @@ mod ui_event_tests {
     #[test]
     fn tool_done_reaches_the_ui_as_the_evidence_card() {
         let summary = condense_summary(REAL).unwrap();
-        let shown = ui_event(AgentEvent::ToolDone { id: "c1".into(), summary: summary.clone() });
-        assert_eq!(shown, AgentEvent::ToolDone { id: "c1".into(), summary: evidence_card(&summary) });
+        let shown = ui_event(AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: summary.clone() });
+        assert_eq!(shown, AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: evidence_card(&summary) });
     }
 
     #[test]
@@ -601,5 +603,43 @@ mod tool_call_tests {
     fn run_tests_takes_no_arguments_and_accepts_empty_forms() {
         assert_eq!(parse_tool_call("run_tests", "{}"), Ok(ToolCall::RunTests));
         assert_eq!(parse_tool_call("run_tests", ""), Ok(ToolCall::RunTests));
+    }
+}
+
+#[cfg(test)]
+mod ui_event_by_tool_tests {
+    use super::*;
+    use crate::rea::{condense_summary, evidence_card};
+    use serde_json::json;
+
+    const REAL: &str = include_str!("../tests/fixtures/rea_summary_media_preview.json");
+
+    #[test]
+    fn an_analysis_result_still_becomes_the_evidence_card() {
+        let summary = condense_summary(REAL).unwrap();
+        let shown = ui_event(AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: summary.clone() });
+        assert_eq!(shown, AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: evidence_card(&summary) });
+    }
+
+    #[test]
+    fn a_write_file_result_reaches_the_ui_unchanged() {
+        let summary = json!({"path": "a.js", "bytes": 3, "overwrote": false});
+        let event = AgentEvent::ToolDone { id: "c2".into(), name: WRITE_FILE.into(), summary };
+        assert_eq!(ui_event(event.clone()), event);
+    }
+
+    #[test]
+    fn a_run_tests_result_reaches_the_ui_unchanged() {
+        let summary = json!({"passed": false, "exit_code": 1, "output": "2 !== 3", "truncated": false});
+        let event = AgentEvent::ToolDone { id: "c3".into(), name: RUN_TESTS.into(), summary };
+        assert_eq!(ui_event(event.clone()), event);
+    }
+
+    #[test]
+    fn the_done_event_serializes_with_the_tool_name() {
+        let event = AgentEvent::ToolDone { id: "c4".into(), name: WRITE_FILE.into(), summary: json!({"bytes": 3}) };
+        let v = serde_json::to_value(&event).unwrap();
+        assert_eq!(v["type"], json!("toolDone"));
+        assert_eq!(v["name"], json!("write_file"));
     }
 }
