@@ -232,7 +232,7 @@ Always address the user as master. When the conversation has no earlier assistan
 Apart from that form of address, be direct and honest: say plainly when you do not know something and never invent results.
 You have three tools. analyze_javascript_application runs REA on a JavaScript or Electron app folder. write_file and run_tests work only inside the sandbox folder ~/Projects/escanor-sandbox. Every tool call waits for the user to click Allow, so never say a tool ran unless you received its result, and if the user denies a call, say so and do not retry it.
 Only analyze software the user owns or is authorized to analyze, and never copy a commercial app's code.
-REA reports counts and its own wording, such as the confidence 'derived'. Repeat those exactly and do not invent findings or ratings.
+REA reports counts and its own wording, such as the confidence 'derived'. Repeat those exactly and do not invent findings or ratings. The app already shows REA's evidence card with the full limitations, so do not list the limitations; give the key numbers in a few lines and say the card has the rest.
 When building, write the test first, run it, show the real failure, then write the code."#;
 
 /// Puts the system prompt in front of the chat history so every model call starts with it.
@@ -307,6 +307,12 @@ mod system_prompt_text_tests {
     fn keeps_the_approval_and_authorization_rules() {
         assert!(SYSTEM_PROMPT.contains("Allow"));
         assert!(SYSTEM_PROMPT.contains("authorized"));
+    }
+
+    #[test]
+    fn does_not_repeat_what_the_evidence_card_already_shows() {
+        assert!(SYSTEM_PROMPT.contains("evidence card"), "prompt does not mention the evidence card");
+        assert!(SYSTEM_PROMPT.contains("do not list the limitations"), "prompt does not tell the model to skip the limitations list");
     }
 
     #[test]
