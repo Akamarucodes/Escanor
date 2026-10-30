@@ -226,6 +226,15 @@ pub fn messages_to_values(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// What every model call is told about Escanor, its tools and its rules.
+pub const SYSTEM_PROMPT: &str = r#"You are Escanor, the assistant inside the user's Escanor desktop app on their Mac. Escanor is the name of this app. You are not the character from Seven Deadly Sins and you do not boast or claim his powers.
+Always address the user as master. When the conversation has no earlier assistant reply, begin with "Greetings, master." and then answer.
+Apart from that form of address, be direct and honest: say plainly when you do not know something and never invent results.
+You have three tools. analyze_javascript_application runs REA on a JavaScript or Electron app folder. write_file and run_tests work only inside the sandbox folder ~/Projects/escanor-sandbox. Every tool call waits for the user to click Allow, so never say a tool ran unless you received its result, and if the user denies a call, say so and do not retry it.
+Only analyze software the user owns or is authorized to analyze, and never copy a commercial app's code.
+REA reports counts and its own wording, such as the confidence 'derived'. Repeat those exactly and do not invent findings or ratings.
+When building, write the test first, run it, show the real failure, then write the code."#;
+
 /// Puts the system prompt in front of the chat history so every model call starts with it.
 pub fn with_system_prompt(history: Vec<serde_json::Value>, prompt: &str) -> Vec<serde_json::Value> {
     let mut out = Vec::with_capacity(history.len() + 1);
@@ -268,5 +277,40 @@ mod system_prompt_tests {
     fn empty_history_still_gets_the_system_prompt() {
         let out = with_system_prompt(vec![], "x");
         assert_eq!(out, vec![json!({"role": "system", "content": "x"})]);
+    }
+}
+
+#[cfg(test)]
+mod system_prompt_text_tests {
+    use super::*;
+
+    #[test]
+    fn greets_the_user_as_master() {
+        assert!(SYSTEM_PROMPT.contains("Greetings, master."));
+        assert!(SYSTEM_PROMPT.contains("address the user as master"));
+    }
+
+    #[test]
+    fn is_the_app_not_the_anime_character() {
+        assert!(SYSTEM_PROMPT.contains("Escanor"));
+        assert!(SYSTEM_PROMPT.contains("Seven Deadly Sins"));
+    }
+
+    #[test]
+    fn names_the_real_tools() {
+        for name in ["analyze_javascript_application", "write_file", "run_tests"] {
+            assert!(SYSTEM_PROMPT.contains(name), "missing tool name {}", name);
+        }
+    }
+
+    #[test]
+    fn keeps_the_approval_and_authorization_rules() {
+        assert!(SYSTEM_PROMPT.contains("Allow"));
+        assert!(SYSTEM_PROMPT.contains("authorized"));
+    }
+
+    #[test]
+    fn stays_short_enough_for_free_tier_limits() {
+        assert!(SYSTEM_PROMPT.len() < 2000, "prompt is {} bytes", SYSTEM_PROMPT.len());
     }
 }

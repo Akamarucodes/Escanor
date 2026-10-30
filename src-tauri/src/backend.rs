@@ -154,7 +154,7 @@ pub async fn chat_agent(
     let sandbox_root = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
     std::fs::create_dir_all(&sandbox_root).map_err(|e| e.to_string())?;
     let approvals = approvals.inner().clone();
-    let values = crate::chat::messages_to_values(&messages);
+    let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), crate::chat::SYSTEM_PROMPT);
     tauri::async_runtime::spawn_blocking(move || {
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root);
         let store = app.state::<Mutex<Store>>();
