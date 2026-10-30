@@ -63,12 +63,19 @@ export function mapTree(analyses, limit) {
 }
 
 /* Detail panel for a saved analysis: only what REA's saved card says, in REA's own wording. */
-export function analysisDetail(a) {
+function savedAt(ms) {
+  var d = new Date(ms);
+  function p(n) { return (n < 10 ? "0" : "") + n; }
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+export function analysisDetail(a, label) {
   var card = (a && a.card) || {};
   var lines = [];
   (card.rows || []).forEach(function (r) { if (r && r.length >= 2) lines.push(r[0] + ": " + r[1]); });
   if (card.confidence) lines.push("REA confidence: " + card.confidence);
   if (card.coverage) lines.push("Coverage: " + card.coverage);
+  if (a && typeof a.created_ms === "number" && isFinite(a.created_ms)) lines.push("Saved: " + savedAt(a.created_ms));
   if (a && a.folder) lines.push("Folder: " + a.folder);
-  return { kind: "Saved analysis", title: a && a.name ? a.name : "analysis", lines: lines };
+  return { kind: "Saved analysis", title: label || (a && a.name ? a.name : "analysis"), lines: lines };
 }

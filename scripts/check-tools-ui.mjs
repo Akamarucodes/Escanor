@@ -81,6 +81,17 @@ const checks = [
   ['main.js: the map loads saved analyses', main.includes('load_analyses')],
   ['main.js: map nodes come from mapTree', main.includes('mapTree(')],
   ['main.js: node details come from analysisDetail', main.includes('analysisDetail(')],
+  ['analysisDetail: the title uses the node label when one is given', t(() => m.analysisDetail({ id: 2, name: 'x', folder: '/f' }, 'x #2').title === 'x #2')],
+  ['analysisDetail: a saved time shows as Saved: YYYY-MM-DD HH:MM', t(() => {
+    const d = m.analysisDetail({ id: 1, name: 'x', folder: '/f', created_ms: 1793347671466 });
+    return d.lines.some((l) => /^Saved: \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(l));
+  })],
+  ['analysisDetail: the Saved line comes right before the Folder line', t(() => {
+    const d = m.analysisDetail({ id: 1, name: 'x', folder: '/f', created_ms: 1793347671466 });
+    const n = d.lines.length;
+    return n >= 2 && d.lines[n - 1] === 'Folder: /f' && /^Saved: /.test(d.lines[n - 2]);
+  })],
+  ['main.js: the detail panel passes the node label', main.includes('analysisDetail(nd.a, nd.label)')],
 ];
 
 let failed = 0;

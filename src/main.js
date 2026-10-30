@@ -512,7 +512,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analy
       core.textContent = "The orb. It speeds up while Escanor works and shows which tool is running." + (G.nodes.length === 1 ? " No analyses are saved yet. Finish one in a chat and it appears here." : "");
       d.appendChild(core); return;
     }
-    var v = analysisDetail(nd.a);
+    var v = analysisDetail(nd.a, nd.label);
     k.textContent = v.kind; h.textContent = v.title;
     v.lines.forEach(function (t) { var p = document.createElement("p"); p.textContent = t; d.appendChild(p); });
   }
