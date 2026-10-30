@@ -126,6 +126,50 @@ pub fn ui_event(event: AgentEvent) -> AgentEvent {
     }
 }
 
+/// A finished analysis, ready to be saved for the Skills map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewAnalysis {
+    pub name: String,
+    pub folder: String,
+    pub card: Value,
+}
+
+/// Watches the events that go to the UI and reports a finished analysis exactly once.
+/// The folder only appears in the ToolRequest, so it is remembered per call id until the call finishes.
+pub struct AnalysisRecorder {
+    pending: std::collections::HashMap<String, String>,
+}
+
+impl AnalysisRecorder {
+    pub fn new() -> Self {
+        AnalysisRecorder { pending: std::collections::HashMap::new() }
+    }
+
+    pub fn observe(&mut self, event: &AgentEvent) -> Option<NewAnalysis> {
+        match event {
+            AgentEvent::ToolRequest { id, name, path, .. } if name == TOOL_NAME => {
+                self.pending.insert(id.clone(), path.clone());
+                None
+            }
+            AgentEvent::ToolDenied { id } | AgentEvent::ToolFailed { id, .. } => {
+                self.pending.remove(id);
+                None
+            }
+            AgentEvent::ToolDone { id, name, summary } if name == TOOL_NAME => {
+                let folder = self.pending.remove(id)?;
+                let from_card = summary["subject"]["name"].as_str().map(str::trim).unwrap_or("");
+                let name = if !from_card.is_empty() {
+                    from_card.to_string()
+                } else {
+                    folder.split('/').filter(|part| !part.is_empty()).last().unwrap_or("analysis").to_string()
+                };
+                Some(NewAnalysis { name, folder, card: summary.clone() })
+            }
+            _ => None,
+        }
+    }
+}
+
 pub const WRITE_FILE: &str = "write_file";
 pub const RUN_TESTS: &str = "run_tests";
 
@@ -641,5 +685,83 @@ mod ui_event_by_tool_tests {
         let v = serde_json::to_value(&event).unwrap();
         assert_eq!(v["type"], json!("toolDone"));
         assert_eq!(v["name"], json!("write_file"));
+    }
+}
+
+#[cfg(test)]
+mod analysis_recorder_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request(id: &str, name: &str, path: &str) -> AgentEvent {
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+    }
+
+    fn done(id: &str, name: &str, summary: Value) -> AgentEvent {
+        AgentEvent::ToolDone { id: id.into(), name: name.into(), summary }
+    }
+
+    fn card() -> Value {
+        json!({"subject": {"name": "media-preview"}, "rows": [["Relevant files", "6"]], "confidence": "derived"})
+    }
+
+    #[test]
+    fn a_finished_analysis_becomes_a_record_with_the_folder_from_its_request() {
+        let mut r = AnalysisRecorder::new();
+        assert_eq!(r.observe(&request("c1", TOOL_NAME, "/Apps/X/media-preview")), None);
+        let got = r.observe(&done("c1", TOOL_NAME, card())).expect("a record");
+        assert_eq!(got.name, "media-preview");
+        assert_eq!(got.folder, "/Apps/X/media-preview");
+        assert_eq!(got.card, card());
+    }
+
+    #[test]
+    fn the_name_falls_back_to_the_folder_name_when_the_card_has_none() {
+        let mut r = AnalysisRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/Apps/X/some-folder"));
+        let got = r.observe(&done("c1", TOOL_NAME, json!({"rows": []}))).unwrap();
+        assert_eq!(got.name, "some-folder");
+    }
+
+    #[test]
+    fn a_trailing_slash_does_not_give_an_empty_name() {
+        let mut r = AnalysisRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/Apps/X/some-folder/"));
+        let got = r.observe(&done("c1", TOOL_NAME, json!({"subject": {"name": ""}}))).unwrap();
+        assert_eq!(got.name, "some-folder");
+    }
+
+    #[test]
+    fn other_tools_are_never_recorded() {
+        let mut r = AnalysisRecorder::new();
+        r.observe(&request("c1", WRITE_FILE, "a.js"));
+        assert_eq!(r.observe(&done("c1", WRITE_FILE, json!({"bytes": 3}))), None);
+        r.observe(&request("c2", RUN_TESTS, ""));
+        assert_eq!(r.observe(&done("c2", RUN_TESTS, json!({"passed": true}))), None);
+    }
+
+    #[test]
+    fn a_done_event_without_a_request_is_ignored() {
+        let mut r = AnalysisRecorder::new();
+        assert_eq!(r.observe(&done("ghost", TOOL_NAME, card())), None);
+    }
+
+    #[test]
+    fn denied_or_failed_analyses_are_not_recorded() {
+        let mut r = AnalysisRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/a"));
+        assert_eq!(r.observe(&AgentEvent::ToolDenied { id: "c1".into() }), None);
+        assert_eq!(r.observe(&done("c1", TOOL_NAME, card())), None);
+        r.observe(&request("c2", TOOL_NAME, "/b"));
+        assert_eq!(r.observe(&AgentEvent::ToolFailed { id: "c2".into(), error: "boom".into() }), None);
+        assert_eq!(r.observe(&done("c2", TOOL_NAME, card())), None);
+    }
+
+    #[test]
+    fn the_same_analysis_is_recorded_only_once() {
+        let mut r = AnalysisRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/a/b"));
+        assert!(r.observe(&done("c1", TOOL_NAME, card())).is_some());
+        assert_eq!(r.observe(&done("c1", TOOL_NAME, card())), None);
     }
 }
