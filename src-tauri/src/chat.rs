@@ -226,6 +226,14 @@ pub fn messages_to_values(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// Puts the system prompt in front of the chat history so every model call starts with it.
+pub fn with_system_prompt(history: Vec<serde_json::Value>, prompt: &str) -> Vec<serde_json::Value> {
+    let mut out = Vec::with_capacity(history.len() + 1);
+    out.push(serde_json::json!({"role": "system", "content": prompt}));
+    out.extend(history);
+    out
+}
+
 #[cfg(test)]
 mod agent_input_tests {
     use super::*;
@@ -239,5 +247,26 @@ mod agent_input_tests {
             messages_to_values(&messages),
             vec![json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "hello"})]
         );
+    }
+}
+
+#[cfg(test)]
+mod system_prompt_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn system_prompt_goes_first_and_history_is_kept_in_order() {
+        let history = vec![json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "hello"})];
+        let out = with_system_prompt(history.clone(), "You are Escanor.");
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0], json!({"role": "system", "content": "You are Escanor."}));
+        assert_eq!(&out[1..], &history[..]);
+    }
+
+    #[test]
+    fn empty_history_still_gets_the_system_prompt() {
+        let out = with_system_prompt(vec![], "x");
+        assert_eq!(out, vec![json!({"role": "system", "content": "x"})]);
     }
 }
