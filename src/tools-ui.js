@@ -50,3 +50,25 @@ export function testView(summary) {
   if (!ok && s.exit_code !== null && s.exit_code !== undefined) headline += " (exit code " + s.exit_code + ")";
   return { ok: ok, headline: headline, output: String(s.output || ""), note: s.truncated ? "Output was cut off." : "" };
 }
+
+/* Skills map: one "Saved analysis" node per saved analysis (newest first, as the database lists them). */
+export function mapTree(analyses, limit) {
+  var max = limit || 12;
+  var list = Array.isArray(analyses) ? analyses.slice(0, max) : [];
+  var counts = {};
+  list.forEach(function (a) { counts[a.name] = (counts[a.name] || 0) + 1; });
+  return list.map(function (a) {
+    return { n: counts[a.name] > 1 ? a.name + " #" + a.id : a.name, k: "pkg", a: a };
+  });
+}
+
+/* Detail panel for a saved analysis: only what REA's saved card says, in REA's own wording. */
+export function analysisDetail(a) {
+  var card = (a && a.card) || {};
+  var lines = [];
+  (card.rows || []).forEach(function (r) { if (r && r.length >= 2) lines.push(r[0] + ": " + r[1]); });
+  if (card.confidence) lines.push("REA confidence: " + card.confidence);
+  if (card.coverage) lines.push("Coverage: " + card.coverage);
+  if (a && a.folder) lines.push("Folder: " + a.folder);
+  return { kind: "Saved analysis", title: a && a.name ? a.name : "analysis", lines: lines };
+}

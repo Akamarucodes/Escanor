@@ -10,6 +10,7 @@ try {
 }
 
 const A = 'analyze_javascript_application';
+const t = (f) => { try { return f(); } catch (e) { return false; } };
 const sum = (o) => o;
 const checks = [
   ['label: analyze shows the folder name', m.toolLabel(A, '/Applications/X/media-preview') === A + ' · media-preview'],
@@ -48,6 +49,32 @@ const checks = [
     return v.ok === true && /passed/i.test(v.headline);
   })()],
   ['testView: truncated output is flagged', /cut off/.test(m.testView({ passed: true, exit_code: 0, output: 'x', truncated: true }).note)],
+  ['mapTree: no analyses gives no nodes', t(() => m.mapTree([]).length === 0 && m.mapTree(undefined).length === 0)],
+  ['mapTree: each analysis becomes a saved-analysis node, in order, carrying its record', t(() => {
+    const a1 = { id: 2, name: 'new', folder: '/n' }, a2 = { id: 1, name: 'old', folder: '/o' };
+    const r = m.mapTree([a1, a2]);
+    return r.length === 2 && r[0].n === 'new' && r[1].n === 'old' && r[0].k === 'pkg' && r[0].a === a1;
+  })],
+  ['mapTree: duplicate names get the id so labels differ', t(() => {
+    const r = m.mapTree([{ id: 5, name: 'x' }, { id: 3, name: 'x' }, { id: 2, name: 'y' }]);
+    return r[0].n === 'x #5' && r[1].n === 'x #3' && r[2].n === 'y';
+  })],
+  ['mapTree: only the newest 12 are kept by default', t(() => {
+    const list = Array.from({ length: 15 }, (_, i) => ({ id: 15 - i, name: 'a' + (15 - i) }));
+    const r = m.mapTree(list);
+    return r.length === 12 && r[0].n === 'a15' && r[11].n === 'a4';
+  })],
+  ['analysisDetail: REA rows, confidence, coverage and folder in REA wording', t(() => {
+    const d = m.analysisDetail({ id: 1, name: 'media-preview', folder: '/x/media-preview', card: {
+      rows: [['Relevant files', '6'], ['Findings', '23']], confidence: 'derived', coverage: 'complete-within-view: 12 of 12 examined' } });
+    return d.kind === 'Saved analysis' && d.title === 'media-preview' && JSON.stringify(d.lines) === JSON.stringify([
+      'Relevant files: 6', 'Findings: 23', 'REA confidence: derived', 'Coverage: complete-within-view: 12 of 12 examined', 'Folder: /x/media-preview']);
+  })],
+  ['analysisDetail: a record without a card still shows its folder', t(() => {
+    const d = m.analysisDetail({ id: 1, name: 'n', folder: '/f', card: null });
+    return d.kind === 'Saved analysis' && d.title === 'n' && JSON.stringify(d.lines) === JSON.stringify(['Folder: /f']);
+  })],
+  ['analysisDetail: no record does not crash', t(() => { const d = m.analysisDetail(null); return d.title === 'analysis' && d.lines.length === 0; })],
 ];
 
 let failed = 0;
