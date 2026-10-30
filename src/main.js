@@ -1,4 +1,4 @@
-import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools-ui.js";
+import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -285,7 +285,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools
     view = v;
     $("viewChat").classList.toggle("on", v === "chat"); $("viewMap").classList.toggle("on", v === "map");
     $("navChat").setAttribute("aria-current", v === "chat" ? "page" : "false"); $("navMap").setAttribute("aria-current", v === "map" ? "page" : "false");
-    if (v === "map") mapReveal = performance.now();
+    if (v === "map") { mapReveal = performance.now(); loadMap(); }
     renderRail(); renderTabs();
   }
   function openChat(id) { if (busy) return; if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); setView("chat"); renderMsgs(); }
@@ -407,34 +407,15 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools
   var COLORS = { pkg: [207, 233, 255], skill: [180, 186, 196], proj: [242, 184, 75], file: [201, 149, 79], int: [255, 255, 255], tool: [122, 162, 247], leaf: [160, 200, 235] };
   var KIND_R = { pkg: 11, proj: 11, int: 11, skill: 7, file: 5, tool: 5.5, leaf: 5.5 };
   var KIND_LABEL = { pkg: "Saved analysis", skill: "Skill", proj: "Project", file: "Project file", int: "Connection", tool: "Tool", leaf: "Finding" };
-  var DESC = {
-    pkg: "A saved analysis. Click Open in a chat to continue it. Sample.",
-    skill: "Something Escanor can do on its own. It can be switched on or off. Sample.",
-    proj: "A project folder Escanor can read and edit. Sample.",
-    file: "A file in the project that Escanor has worked on. Sample.",
-    int: "A service Escanor is connected to. Sample.",
-    tool: "A single action this connection lets Escanor run. Sample.",
-    leaf: "A finding from the analysis, with its evidence saved. Sample."
-  };
-  var TREE = [
-    { n: "Notes search", k: "pkg", c: [["NotesSearchIndex", "leaf"], ["ranking call", "leaf"]] },
-    { n: "Notion clipboard", k: "pkg", c: [["preload bridge", "leaf"], ["IPC handler", "leaf"], ["rich format", "leaf"]] },
-    { n: "updater.exe", k: "pkg", c: [["network call", "leaf"], ["signature check", "leaf"]] },
-    { n: "Write Swift", k: "skill" }, { n: "Port to Tauri", k: "skill" }, { n: "Run tests", k: "skill" },
-    { n: "jarvis", k: "proj", c: [["VoiceInput.kt", "file"], ["MainActivity.kt", "file"]] },
-    { n: "neet-tracker", k: "proj", c: [["index.html", "file"]] },
-    { n: "REA", k: "int", c: [["inspect_desktop_application", "tool"], ["analyze_javascript", "tool"], ["trace_references", "tool"], ["decompile_native", "tool"]] },
-    { n: "Claude API", k: "int", c: [["chat", "tool"], ["write_code", "tool"]] }
-  ];
   var mapCanvas = $("mapCanvas"), mctx = mapCanvas.getContext("2d");
   var G = null, mapState = coreState(), mapReveal = 0, grabbed = -1, selected = 0, mdpr = 1, mw = 0, mh = 0, dragInfo = null;
 
-  function buildMap() {
+  function buildMap(analyses) {
     var nodes = [{ id: "core", label: "Escanor", k: "core", x: 0, y: 0, hx: 0, hy: 0, vx: 0, vy: 0, r: 22 }], links = [];
-    var R1 = 1, R2 = 0.4, n = TREE.length;
-    TREE.forEach(function (p, i) {
+    var R1 = 1, R2 = 0.4, tree = mapTree(analyses), n = tree.length;
+    tree.forEach(function (p, i) {
       var ang = (i / n) * TAU - Math.PI / 2, hx = Math.cos(ang) * R1, hy = Math.sin(ang) * R1;
-      nodes.push({ id: "p" + i, label: p.n, k: p.k, x: hx, y: hy, hx: hx, hy: hy, vx: 0, vy: 0, r: KIND_R[p.k] });
+      nodes.push({ id: "p" + i, label: p.n, k: p.k, x: hx, y: hy, hx: hx, hy: hy, vx: 0, vy: 0, r: KIND_R[p.k], a: p.a });
       var pi = nodes.length - 1; links.push({ a: 0, b: pi, bend: (0.14 + Math.random() * 0.2) * (i % 2 ? 1 : -1), ph: Math.random() * TAU });
       (p.c || []).forEach(function (ch, j) {
         var sub = ang + (j - ((p.c.length - 1) / 2)) * 0.55, cx = hx + Math.cos(sub) * R2, cy = hy + Math.sin(sub) * R2;
@@ -445,7 +426,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools
     nodes.forEach(function (nd, i) { nd.rev = (i / nodes.length) * 0.5; nd.scale = 0; });
     return { nodes: nodes, links: links };
   }
-  G = buildMap();
+  G = buildMap([]);
   var UNIT = 1; /* px per layout unit, set from canvas size */
   function layoutUnits() {
     var u = Math.min(mw, mh) * 0.30; if (!u) return;
@@ -523,10 +504,23 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools
   }
   function showDetail(i) {
     var nd = G.nodes[i], d = $("detail"); d.textContent = "";
-    var k = document.createElement("div"); k.className = "kind"; k.textContent = i === 0 ? "Core" : KIND_LABEL[nd.k];
-    var h = document.createElement("h3"); h.textContent = nd.label;
-    var p = document.createElement("p"); p.textContent = i === 0 ? "The orb. It speeds up while Escanor works and shows which tool is running." : DESC[nd.k];
-    d.appendChild(k); d.appendChild(h); d.appendChild(p);
+    var k = document.createElement("div"); k.className = "kind";
+    var h = document.createElement("h3"); d.appendChild(k); d.appendChild(h);
+    if (i === 0 || !nd.a) {
+      k.textContent = "Core"; h.textContent = nd.label;
+      var core = document.createElement("p");
+      core.textContent = "The orb. It speeds up while Escanor works and shows which tool is running." + (G.nodes.length === 1 ? " No analyses are saved yet. Finish one in a chat and it appears here." : "");
+      d.appendChild(core); return;
+    }
+    var v = analysisDetail(nd.a);
+    k.textContent = v.kind; h.textContent = v.title;
+    v.lines.forEach(function (t) { var p = document.createElement("p"); p.textContent = t; d.appendChild(p); });
+  }
+  function loadMap() {
+    T.invoke("load_analyses").then(function (list) {
+      G = buildMap(list); UNIT = 1; grabbed = -1; dragInfo = null; mapCanvas.classList.remove("dragging");
+      selected = 0; mapReveal = performance.now(); showDetail(0);
+    }).catch(function (e) { console.error("load_analyses failed", e); });
   }
   function pt(e) { var r = mapCanvas.getBoundingClientRect(); return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; }
   function pick(p) {

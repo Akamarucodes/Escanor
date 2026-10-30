@@ -10,6 +10,7 @@ try {
 }
 
 const A = 'analyze_javascript_application';
+const main = readFileSync('src/main.js', 'utf8');
 const t = (f) => { try { return f(); } catch (e) { return false; } };
 const sum = (o) => o;
 const checks = [
@@ -75,6 +76,11 @@ const checks = [
     return d.kind === 'Saved analysis' && d.title === 'n' && JSON.stringify(d.lines) === JSON.stringify(['Folder: /f']);
   })],
   ['analysisDetail: no record does not crash', t(() => { const d = m.analysisDetail(null); return d.title === 'analysis' && d.lines.length === 0; })],
+  ['main.js: the hardcoded sample TREE is gone', !main.includes('var TREE')],
+  ['main.js: no "Sample." node descriptions are left', !main.includes('Sample.')],
+  ['main.js: the map loads saved analyses', main.includes('load_analyses')],
+  ['main.js: map nodes come from mapTree', main.includes('mapTree(')],
+  ['main.js: node details come from analysisDetail', main.includes('analysisDetail(')],
 ];
 
 let failed = 0;
