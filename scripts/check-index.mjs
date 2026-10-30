@@ -13,6 +13,12 @@ const checks = [
   ['composer note no longer claims only REA waits for Allow', !html.includes('REA analysis only runs after you click Allow')],
   ['composer note says tools only run after Allow', html.includes('Tools only run after you click Allow.')],
   ['sidebar footer says tools need approval', html.includes('Tools: only with approval')],
+  ['map subtitle no longer says Sample data', !html.includes('Sample data.')],
+  ['map subtitle no longer claims everything Escanor can do', !html.includes('Everything Escanor knows how to do')],
+  ['map subtitle describes saved analyses', html.includes('Analyses Escanor has finished and saved.')],
+  ['map legend has no Skills entry', !html.includes('</i>Skills</span>')],
+  ['map legend has no Projects, Connections or Tools entries', !/<\/i>(Projects|Connections|Tools)<\/span>/.test(html)],
+  ['map legend names saved analyses', html.includes('</i>Saved analyses</span>')],
 ];
 
 let failed = 0;
