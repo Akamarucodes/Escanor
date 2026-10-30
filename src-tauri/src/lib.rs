@@ -28,6 +28,7 @@ pub fn run() {
             store::rename_chat,
             store::add_message,
             store::set_tabs,
+            store::load_analyses,
             backend::chat_agent,
             backend::approve_tool
         ])

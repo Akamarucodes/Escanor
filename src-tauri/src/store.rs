@@ -234,6 +234,16 @@ fn locked(s: &Mutex<Store>) -> R<std::sync::MutexGuard<'_, Store>> {
     s.lock().map_err(err)
 }
 
+/// Saves a finished analysis for the Skills map. A failure (for example a poisoned lock) is returned, never a panic.
+pub fn save_analysis(store: &Mutex<Store>, analysis: &crate::agent::NewAnalysis, created_ms: i64) -> R<i64> {
+    locked(store)?.add_analysis(&analysis.name, &analysis.folder, &analysis.card, created_ms)
+}
+
+#[tauri::command]
+pub fn load_analyses(store: tauri::State<'_, Mutex<Store>>) -> R<Vec<StoredAnalysis>> {
+    locked(&store)?.list_analyses()
+}
+
 #[tauri::command]
 pub fn load_state(store: tauri::State<'_, Mutex<Store>>) -> R<AppState> {
     locked(&store)?.load_state()
@@ -441,5 +451,51 @@ mod analyses_tests {
         assert_eq!(analyses, vec![]);
         assert_eq!(chats.len(), 1);
         assert_eq!(chats[0].title, "old chat");
+    }
+}
+
+#[cfg(test)]
+mod save_analysis_tests {
+    use super::*;
+    use crate::agent::NewAnalysis;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn record(name: &str) -> NewAnalysis {
+        NewAnalysis { name: name.into(), folder: format!("/Apps/{name}"), card: json!({"rows": [["Relevant files", "6"]]}) }
+    }
+
+    #[test]
+    fn a_saved_analysis_is_listed_with_its_fields() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let id = save_analysis(&store, &record("media-preview"), 4242).unwrap();
+        let all = store.lock().unwrap().list_analyses().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].id, id);
+        assert_eq!(all[0].name, "media-preview");
+        assert_eq!(all[0].folder, "/Apps/media-preview");
+        assert_eq!(all[0].card, json!({"rows": [["Relevant files", "6"]]}));
+        assert_eq!(all[0].created_ms, 4242);
+    }
+
+    #[test]
+    fn two_saved_analyses_are_both_kept_newest_first() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        save_analysis(&store, &record("first"), 10).unwrap();
+        save_analysis(&store, &record("second"), 20).unwrap();
+        let names: Vec<String> = store.lock().unwrap().list_analyses().unwrap().into_iter().map(|a| a.name).collect();
+        assert_eq!(names, vec!["second", "first"]);
+    }
+
+    #[test]
+    fn a_poisoned_store_gives_an_error_instead_of_a_panic() {
+        let store = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+        let other = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = other.lock().unwrap();
+            panic!("poison the lock on purpose");
+        })
+        .join();
+        assert!(save_analysis(&store, &record("x"), 1).is_err());
     }
 }
