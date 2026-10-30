@@ -1,3 +1,5 @@
+import { toolLabel, doneLabel, statusFor, approvalView, testView } from "./tools-ui.js";
+
 (function () {
   var TAU = Math.PI * 2;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -198,16 +200,21 @@
     var dot = document.createElement("span"); dot.className = "dot"; var b = document.createElement("b"); b.textContent = label;
     d.appendChild(dot); d.appendChild(b); return d;
   }
-  var TOOL = "analyze_javascript_application";
-  function toolLabel(path) {
-    var parts = String(path || "").split("/").filter(Boolean);
-    return TOOL + " · " + (parts[parts.length - 1] || path);
+  function testResultEl(v) {
+    var d = document.createElement("div"); d.className = "test-result " + (v.ok ? "pass" : "fail");
+    var h = document.createElement("div"); h.className = "test-head"; h.textContent = v.headline; d.appendChild(h);
+    if (v.output) { var pre = document.createElement("pre"); pre.className = "test-output"; pre.textContent = v.output; d.appendChild(pre); }
+    if (v.note) { var n = document.createElement("div"); n.className = "test-note"; n.textContent = v.note; d.appendChild(n); }
+    return d;
   }
   function approvalEl(req) {
     var d = document.createElement("div"); d.className = "approval";
-    var t = document.createElement("div"); t.className = "approval-title"; t.textContent = "Escanor wants to analyse this folder with REA";
-    var pa = document.createElement("code"); pa.className = "approval-path"; pa.textContent = req.path;
-    var n = document.createElement("div"); n.className = "approval-note"; n.textContent = "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes.";
+    var view = approvalView(req);
+    var t = document.createElement("div"); t.className = "approval-title"; t.textContent = view.title;
+    var pa = document.createElement("code"); pa.className = "approval-path"; pa.textContent = view.path;
+    var n = document.createElement("div"); n.className = "approval-note"; n.textContent = view.note;
+    var body = null;
+    if (view.content !== null) { body = document.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
     var row = document.createElement("div"); row.className = "approval-actions";
     var allow = document.createElement("button"); allow.type = "button"; allow.className = "approval-allow"; allow.textContent = "Allow";
     var deny = document.createElement("button"); deny.type = "button"; deny.className = "approval-deny"; deny.textContent = "Deny";
@@ -222,7 +229,7 @@
     allow.addEventListener("click", function () { answer(true); });
     deny.addEventListener("click", function () { answer(false); });
     row.appendChild(allow); row.appendChild(deny); row.appendChild(state);
-    d.appendChild(t); d.appendChild(pa); d.appendChild(n); d.appendChild(row);
+    d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (body) d.appendChild(body); d.appendChild(row);
     return d;
   }
   function evidenceEl(ev) {
@@ -327,14 +334,14 @@
         if (world.mode !== "speaking") { world.mode = "speaking"; setStatus(""); }
         reply += ev.text; p.textContent = reply;
       } else if (ev.type === "toolRequest") {
-        items[ev.id] = { path: ev.path, card: approvalEl(ev), chip: null };
+        items[ev.id] = { name: ev.name, path: ev.path, card: approvalEl(ev), chip: null };
         el.insertBefore(items[ev.id].card, p); afterTool = true;
         world.mode = "processing"; setStatus("WAITING FOR YOUR APPROVAL...");
       } else if (ev.type === "toolStart") {
         var st = items[ev.id]; if (!st) return;
         if (st.card) { st.card.remove(); st.card = null; }
-        st.chip = chipEl(toolLabel(st.path), false); el.insertBefore(st.chip, p);
-        world.mode = "processing"; orb.setTool(TOOL, performance.now()); setStatus("ANALYZING...");
+        st.chip = chipEl(toolLabel(st.name, st.path), false); el.insertBefore(st.chip, p);
+        world.mode = "processing"; orb.setTool(st.name, performance.now()); setStatus(statusFor(st.name));
       } else if (ev.type === "toolProgress") {
         var pr = ev.progress || {}, line = "ANALYZING";
         if (pr.total) line += " " + (pr.completed || 0) + "/" + pr.total;
@@ -342,21 +349,22 @@
         setStatus(line.toUpperCase());
       } else if (ev.type === "toolDone") {
         var dn = items[ev.id];
-        if (dn && dn.chip) { dn.chip.className = "tool done"; steps.push(toolLabel(dn.path)); }
+        if (dn && dn.chip) { var lbl = doneLabel(dn.name, dn.path, ev.summary); dn.chip.className = "tool done"; dn.chip.lastChild.textContent = lbl; steps.push(lbl); }
+        if (ev.name === "run_tests") el.insertBefore(testResultEl(testView(ev.summary)), p);
         if (ev.summary && ev.summary.rows) { if (evEl) evEl.remove(); evidence = ev.summary; evEl = evidenceEl(evidence); el.appendChild(evEl); }
         orb.clearTool(performance.now()); setStatus("THINKING...");
       } else if (ev.type === "toolDenied") {
         var dd = items[ev.id];
         if (dd) {
           if (dd.card) { dd.card.remove(); dd.card = null; }
-          dd.chip = chipEl(toolLabel(dd.path) + " · denied", false); el.insertBefore(dd.chip, p);
+          dd.chip = chipEl(toolLabel(dd.name, dd.path) + " · denied", false); el.insertBefore(dd.chip, p);
         }
         setStatus("THINKING...");
       } else if (ev.type === "toolFailed") {
-        var ff = items[ev.id] || (items[ev.id] = { path: "", card: null, chip: null });
+        var ff = items[ev.id] || (items[ev.id] = { name: "", path: "", card: null, chip: null });
         if (ff.card) { ff.card.remove(); ff.card = null; }
         if (!ff.chip) { ff.chip = chipEl("", false); el.insertBefore(ff.chip, p); }
-        ff.chip.lastChild.textContent = (ff.path ? toolLabel(ff.path) : TOOL) + " · failed: " + String(ev.error).slice(0, 200);
+        ff.chip.lastChild.textContent = (ff.name ? toolLabel(ff.name, ff.path) : "tool call") + " · failed: " + String(ev.error).slice(0, 200);
         orb.clearTool(performance.now()); setStatus("THINKING..."); afterTool = true;
       }
       scr.scrollTop = scr.scrollHeight;

@@ -6,7 +6,8 @@
   "scripts": {
     "tauri": "tauri",
     "check:port": "node scripts/check-port.mjs",
-    "check:index": "node scripts/check-index.mjs"
+    "check:index": "node scripts/check-index.mjs",
+    "check:tools": "node scripts/check-tools-ui.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
