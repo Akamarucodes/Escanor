@@ -32,6 +32,16 @@ pub struct AppState {
     pub active: Option<i64>,
 }
 
+/// A finished REA analysis kept for the Skills map: the evidence card exactly as the chat showed it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredAnalysis {
+    pub id: i64,
+    pub name: String,
+    pub folder: String,
+    pub card: serde_json::Value,
+    pub created_ms: i64,
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -63,6 +73,13 @@ impl Store {
              CREATE TABLE IF NOT EXISTS meta (
                  key TEXT PRIMARY KEY,
                  value TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS analyses (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 name TEXT NOT NULL,
+                 folder TEXT NOT NULL,
+                 card TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL
              );",
         )
         .map_err(err)?;
@@ -124,6 +141,42 @@ impl Store {
             Some(row) => Ok(Some(row.get::<_, String>(0).map_err(err)?)),
             None => Ok(None),
         }
+    }
+
+    pub fn add_analysis(&self, name: &str, folder: &str, card: &serde_json::Value, created_ms: i64) -> R<i64> {
+        let text = serde_json::to_string(card).map_err(err)?;
+        self.conn
+            .execute(
+                "INSERT INTO analyses (name, folder, card, created_ms) VALUES (?1, ?2, ?3, ?4)",
+                params![name, folder, text, created_ms],
+            )
+            .map_err(err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_analyses(&self) -> R<Vec<StoredAnalysis>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, name, folder, card, created_ms FROM analyses ORDER BY created_ms DESC, id DESC")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, i64>(4)?,
+                ))
+            })
+            .map_err(err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, name, folder, card, created_ms) = row.map_err(err)?;
+            let card = serde_json::from_str(&card).map_err(err)?;
+            out.push(StoredAnalysis { id, name, folder, card, created_ms });
+        }
+        Ok(out)
     }
 
     pub fn load_state(&self) -> R<AppState> {
@@ -310,5 +363,83 @@ mod tests {
     fn adding_a_message_to_a_missing_chat_is_an_error() {
         let s = Store::open_in_memory().unwrap();
         assert!(s.add_message(999, &user("x")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod analyses_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-analyses-{}-{}.db", std::process::id(), name));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_new_store_has_no_analyses() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.list_analyses().unwrap(), vec![]);
+    }
+
+    #[test]
+    fn an_added_analysis_comes_back_with_all_its_fields() {
+        let store = Store::open_in_memory().unwrap();
+        let card = json!({"subject": {"name": "media-preview"}, "rows": [["Relevant files", "6"]], "confidence": "derived"});
+        let id = store.add_analysis("media-preview", "/Applications/X/media-preview", &card, 1000).unwrap();
+        let all = store.list_analyses().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].id, id);
+        assert_eq!(all[0].name, "media-preview");
+        assert_eq!(all[0].folder, "/Applications/X/media-preview");
+        assert_eq!(all[0].card, card);
+        assert_eq!(all[0].created_ms, 1000);
+    }
+
+    #[test]
+    fn analyses_are_listed_newest_first() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_analysis("old", "/a", &json!({}), 1000).unwrap();
+        store.add_analysis("new", "/b", &json!({}), 2000).unwrap();
+        store.add_analysis("same-time-later-id", "/c", &json!({}), 2000).unwrap();
+        let names: Vec<String> = store.list_analyses().unwrap().into_iter().map(|a| a.name).collect();
+        assert_eq!(names, vec!["same-time-later-id", "new", "old"]);
+    }
+
+    #[test]
+    fn analyses_survive_closing_and_reopening_the_file() {
+        let path = temp_db("reopen");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.add_analysis("kept", "/k", &json!({"rows": []}), 5).unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        let all = again.list_analyses().unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].name, "kept");
+    }
+
+    #[test]
+    fn an_old_database_without_the_table_gets_it_and_keeps_its_chats() {
+        let path = temp_db("old-schema");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO chats (title) VALUES ('old chat');",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        let analyses = store.list_analyses().unwrap();
+        let chats = store.load_state().unwrap().chats;
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(analyses, vec![]);
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].title, "old chat");
     }
 }
