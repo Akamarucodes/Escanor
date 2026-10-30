@@ -1,5 +1,8 @@
 use crate::agent::{Backend, ToolCall};
 use crate::approval::Approvals;
+use crate::agent::{ui_event, AgentEvent, AnalysisRecorder};
+use crate::store::{save_analysis, Store};
+use std::sync::Mutex;
 use crate::chat::{build_agent_body, is_retryable, GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, KEYCHAIN_SERVICE};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox, write_file_tool_definition};
@@ -125,6 +128,19 @@ async fn complete_async(
     Err(last_error)
 }
 
+/// Turns an agent event into what the UI receives and, when it is a finished analysis, saves it for the Skills map.
+/// The recorder sees the converted event, so the saved record holds the same evidence card the chat shows.
+/// A failed save is logged and never stops the event from reaching the UI.
+pub fn forward_event(recorder: &mut AnalysisRecorder, store: &Mutex<Store>, event: AgentEvent, now_ms: i64) -> AgentEvent {
+    let shown = ui_event(event);
+    if let Some(analysis) = recorder.observe(&shown) {
+        if let Err(e) = save_analysis(store, &analysis, now_ms) {
+            eprintln!("could not save the analysis for the Skills map: {e}");
+        }
+    }
+    shown
+}
+
 /// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
 #[tauri::command]
 pub async fn chat_agent(
@@ -141,8 +157,12 @@ pub async fn chat_agent(
     let values = crate::chat::messages_to_values(&messages);
     tauri::async_runtime::spawn_blocking(move || {
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root);
+        let store = app.state::<Mutex<Store>>();
+        let mut recorder = AnalysisRecorder::new();
         crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
-            let _ = on_event.send(crate::agent::ui_event(event));
+            let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+            let shown = forward_event(&mut recorder, store.inner(), event, now_ms);
+            let _ = on_event.send(shown);
         })
     })
     .await
@@ -290,5 +310,85 @@ mod sandbox_backend_tests {
         assert!(backend.run_tool("1", &write("../evil.js", "x"), &mut |_p: Progress| {}).is_err());
         assert!(!root.join("evil.js").exists());
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod forward_event_tests {
+    use super::*;
+    use crate::agent::{AgentEvent, AnalysisRecorder, TOOL_NAME};
+    use crate::store::Store;
+    use serde_json::json;
+    use std::sync::{Arc, Mutex};
+
+    fn request(id: &str, name: &str, path: &str) -> AgentEvent {
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+    }
+
+    fn analysis_summary() -> Value {
+        json!({"subject": {"name": "media-preview"}, "statistics": {"relevant_files": 6}, "confidence": "derived"})
+    }
+
+    #[test]
+    fn a_finished_analysis_is_saved_with_the_card_the_ui_receives() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut recorder = AnalysisRecorder::new();
+        forward_event(&mut recorder, &store, request("c1", TOOL_NAME, "/Apps/X/media-preview"), 100);
+        let shown = forward_event(
+            &mut recorder,
+            &store,
+            AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: analysis_summary() },
+            200,
+        );
+        let AgentEvent::ToolDone { summary: card, .. } = shown else { panic!("expected a ToolDone for the UI") };
+        assert!(card["rows"].is_array(), "the UI must get the evidence card, not the raw summary");
+        let saved = store.lock().unwrap().list_analyses().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].name, "media-preview");
+        assert_eq!(saved[0].folder, "/Apps/X/media-preview");
+        assert_eq!(saved[0].card, card);
+        assert_eq!(saved[0].created_ms, 200);
+    }
+
+    #[test]
+    fn other_events_pass_through_and_nothing_is_saved() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut recorder = AnalysisRecorder::new();
+        let text = AgentEvent::Text { text: "hi".into() };
+        assert_eq!(forward_event(&mut recorder, &store, text.clone(), 1), text);
+        forward_event(&mut recorder, &store, request("c2", "write_file", "a.js"), 2);
+        let done = AgentEvent::ToolDone { id: "c2".into(), name: "write_file".into(), summary: json!({"bytes": 3}) };
+        assert_eq!(forward_event(&mut recorder, &store, done.clone(), 3), done);
+        assert_eq!(store.lock().unwrap().list_analyses().unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_denied_analysis_is_not_saved() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut recorder = AnalysisRecorder::new();
+        forward_event(&mut recorder, &store, request("c3", TOOL_NAME, "/a"), 1);
+        forward_event(&mut recorder, &store, AgentEvent::ToolDenied { id: "c3".into() }, 2);
+        assert_eq!(store.lock().unwrap().list_analyses().unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_failing_save_never_loses_the_event_for_the_ui() {
+        let store = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+        let other = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = other.lock().unwrap();
+            panic!("poison the lock on purpose");
+        })
+        .join();
+        let mut recorder = AnalysisRecorder::new();
+        forward_event(&mut recorder, &store, request("c4", TOOL_NAME, "/a/b"), 1);
+        let shown = forward_event(
+            &mut recorder,
+            &store,
+            AgentEvent::ToolDone { id: "c4".into(), name: TOOL_NAME.into(), summary: analysis_summary() },
+            2,
+        );
+        let AgentEvent::ToolDone { summary: card, .. } = shown else { panic!("the event must still reach the UI") };
+        assert!(card["rows"].is_array());
     }
 }
