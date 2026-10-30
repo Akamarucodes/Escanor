@@ -10,6 +10,9 @@ const checks = [
   ['links styles.css', /href="styles\.css"/.test(html)],
   ['loads main.js as a module', /<script[^>]*type="module"[^>]*src="[^"]*main\.js"/.test(html)],
   ['contains the app root (id="app")', /id="app"/.test(html)],
+  ['composer note no longer claims only REA waits for Allow', !html.includes('REA analysis only runs after you click Allow')],
+  ['composer note says tools only run after Allow', html.includes('Tools only run after you click Allow.')],
+  ['sidebar footer says tools need approval', html.includes('Tools: only with approval')],
 ];
 
 let failed = 0;
