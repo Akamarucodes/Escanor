@@ -1,4 +1,5 @@
 import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
+import { renderMarkdown } from "./markdown.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -272,7 +273,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analy
       else {
         el.className = "msg bot";
         (m.steps || []).forEach(function (s) { el.appendChild(chipEl(s, true)); });
-        var p = document.createElement("p"); p.textContent = m.t; el.appendChild(p);
+        var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);
         if (m.ev) el.appendChild(evidenceEl(m.ev));
       }
       box.appendChild(el);
@@ -315,7 +316,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analy
     $("input").value = ""; $("input").style.height = "auto";
     var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
-    var p = document.createElement("p"); el.appendChild(p);
+    var p = document.createElement("div"); p.className = "md"; el.appendChild(p);
     var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null;
     world.mode = "processing"; setStatus("THINKING...");
     function finish(failed) {
@@ -332,7 +333,7 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analy
         if (afterTool && reply) reply += "\n\n";
         afterTool = false;
         if (world.mode !== "speaking") { world.mode = "speaking"; setStatus(""); }
-        reply += ev.text; p.textContent = reply;
+        reply += ev.text; renderMarkdown(p, reply);
       } else if (ev.type === "toolRequest") {
         items[ev.id] = { name: ev.name, path: ev.path, card: approvalEl(ev), chip: null };
         el.insertBefore(items[ev.id].card, p); afterTool = true;
@@ -373,6 +374,11 @@ import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analy
       .then(function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); })
       .catch(function (err) { p.textContent = "Error: " + err; finish(true); });
   }
+
+  $("msgs").addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a") : null;
+    if (a) e.preventDefault();
+  });
 
   /* orb state preview buttons */
   var previewTimer = null, toolCycle = [["inspect_desktop_application", "INSPECTING Notes.app BUNDLE..."], ["trace_references", "FOLLOWING THE RANKING CALL..."], ["write_implementation", "WRITING A SIMILAR MODULE..."], ["run_tests", "RUNNING TESTS..."], ["fetch_docs", "FETCHING API DOCS..."], ["capture_screenshot", "CAPTURING THE WINDOW..."]], toolIdx = 0;

@@ -9,7 +9,8 @@
     "check:index": "node scripts/check-index.mjs",
     "check:tools": "node scripts/check-tools-ui.mjs",
     "check:markdown": "node scripts/check-markdown.mjs",
-    "check:markdown-dom": "node scripts/check-markdown-dom.mjs"
+    "check:markdown-dom": "node scripts/check-markdown-dom.mjs",
+    "check:markdown-wiring": "node scripts/check-markdown-wiring.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

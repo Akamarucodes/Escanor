@@ -1,0 +1,27 @@
+import { readFileSync } from 'node:fs';
+
+const main = readFileSync('src/main.js', 'utf8');
+const css = readFileSync('src/styles.css', 'utf8');
+
+const checks = [
+  ['main.js: imports renderMarkdown from ./markdown.js', /import\s*\{[^}]*renderMarkdown[^}]*\}\s*from\s*"\.\/markdown\.js"/.test(main)],
+  ['main.js: saved bot messages render into a div.md with renderMarkdown(p, m.t)', main.includes('var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);')],
+  ['main.js: the live reply container is a div.md', main.includes('var p = document.createElement("div"); p.className = "md"; el.appendChild(p);')],
+  ['main.js: streaming re-renders with renderMarkdown(p, reply)', main.includes('reply += ev.text; renderMarkdown(p, reply);')],
+  ['main.js: the old streaming textContent line is gone', !main.includes('reply += ev.text; p.textContent = reply;')],
+  ['main.js: the Error fallback stays plain text', main.includes('p.textContent = "Error: " + err')],
+  ['main.js: no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
+  ['main.js: a click on a link inside #msgs is prevented (the app window cannot navigate)', /\$\("msgs"\)\.addEventListener\("click"[\s\S]{0,300}preventDefault\(\)/.test(main)],
+  ['styles.css: spacing between blocks (.md > * + *)', css.includes('.md > * + * {')],
+  ['styles.css: code blocks (.md pre)', css.includes('.md pre {')],
+  ['styles.css: inline code (.md code)', css.includes('.md code {')],
+  ['styles.css: lists (.md ul, .md ol)', css.includes('.md ul, .md ol {')],
+  ['styles.css: headings (.md h3, .md h4)', css.includes('.md h3, .md h4 {')],
+  ['styles.css: links (.md a)', css.includes('.md a {')],
+  ['styles.css: the old .msg.bot p margin rule is gone', !css.includes('.msg.bot p { margin: 0; }')],
+];
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);
