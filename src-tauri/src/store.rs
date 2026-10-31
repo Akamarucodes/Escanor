@@ -42,6 +42,16 @@ pub struct StoredAnalysis {
     pub created_ms: i64,
 }
 
+/// One thing Escanor was told to remember about the user. Facts go into the system prompt, so they stay short.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredFact {
+    pub id: i64,
+    pub text: String,
+    pub created_ms: i64,
+}
+
+pub const MAX_FACT_CHARS: usize = 300;
+
 pub struct Store {
     conn: Connection,
 }
@@ -79,6 +89,14 @@ impl Store {
                  name TEXT NOT NULL,
                  folder TEXT NOT NULL,
                  card TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL
+             );",
+        )
+        .map_err(err)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS facts (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 text TEXT NOT NULL UNIQUE,
                  created_ms INTEGER NOT NULL
              );",
         )
@@ -175,6 +193,40 @@ impl Store {
             let (id, name, folder, card, created_ms) = row.map_err(err)?;
             let card = serde_json::from_str(&card).map_err(err)?;
             out.push(StoredAnalysis { id, name, folder, card, created_ms });
+        }
+        Ok(out)
+    }
+
+    pub fn add_fact(&self, text: &str, created_ms: i64) -> R<i64> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("a fact cannot be empty".to_string());
+        }
+        if text.chars().count() > MAX_FACT_CHARS {
+            return Err(format!("a fact can be at most {MAX_FACT_CHARS} characters"));
+        }
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO facts (text, created_ms) VALUES (?1, ?2)",
+                params![text, created_ms],
+            )
+            .map_err(err)?;
+        self.conn
+            .query_row("SELECT id FROM facts WHERE text = ?1", params![text], |row| row.get::<_, i64>(0))
+            .map_err(err)
+    }
+
+    pub fn list_facts(&self) -> R<Vec<StoredFact>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, text, created_ms FROM facts ORDER BY created_ms ASC, id ASC")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |row| Ok(StoredFact { id: row.get(0)?, text: row.get(1)?, created_ms: row.get(2)? }))
+            .map_err(err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(err)?);
         }
         Ok(out)
     }
@@ -497,5 +549,114 @@ mod save_analysis_tests {
         })
         .join();
         assert!(save_analysis(&store, &record("x"), 1).is_err());
+    }
+}
+
+#[cfg(test)]
+mod facts_tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-facts-{}-{}.db", std::process::id(), name));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_new_store_has_no_facts() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.list_facts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_added_fact_comes_back_with_all_its_fields() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_fact("Prefers short answers", 1000).unwrap();
+        let all = store.list_facts().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].id, id);
+        assert_eq!(all[0].text, "Prefers short answers");
+        assert_eq!(all[0].created_ms, 1000);
+    }
+
+    #[test]
+    fn facts_are_listed_oldest_first() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("first", 1000).unwrap();
+        store.add_fact("second", 2000).unwrap();
+        store.add_fact("third", 2000).unwrap();
+        let texts: Vec<String> = store.list_facts().unwrap().into_iter().map(|f| f.text).collect();
+        assert_eq!(texts, vec!["first", "second", "third"]);
+    }
+
+    #[test]
+    fn surrounding_whitespace_is_trimmed() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("  likes Rust \n", 1).unwrap();
+        assert_eq!(store.list_facts().unwrap()[0].text, "likes Rust");
+    }
+
+    #[test]
+    fn a_blank_fact_is_an_error_and_nothing_is_stored() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.add_fact("", 1).is_err());
+        assert!(store.add_fact("   \n ", 1).is_err());
+        assert!(store.list_facts().unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_same_fact_twice_is_stored_once() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_fact("Likes Rust", 1).unwrap();
+        let b = store.add_fact("  Likes Rust ", 2).unwrap();
+        assert_eq!(a, b);
+        let all = store.list_facts().unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].created_ms, 1);
+    }
+
+    #[test]
+    fn a_fact_longer_than_300_characters_is_an_error() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.add_fact(&"a".repeat(301), 1).is_err());
+        assert!(store.list_facts().unwrap().is_empty());
+        assert!(store.add_fact(&"a".repeat(300), 1).is_ok());
+        assert_eq!(store.list_facts().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn facts_survive_closing_and_reopening_the_file() {
+        let path = temp_db("reopen");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.add_fact("kept", 5).unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        let all = again.list_facts().unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].text, "kept");
+    }
+
+    #[test]
+    fn an_old_database_without_the_table_gets_it_and_keeps_its_chats() {
+        let path = temp_db("old-schema");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO chats (title) VALUES ('old chat');",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        let facts = store.list_facts().unwrap();
+        let chats = store.load_state().unwrap().chats;
+        let _ = std::fs::remove_file(&path);
+        assert!(facts.is_empty());
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].title, "old chat");
     }
 }
