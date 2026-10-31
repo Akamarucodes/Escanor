@@ -23,6 +23,16 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much test output is kept for the model.
 const TEST_OUTPUT_LIMIT: usize = 8_000;
 
+/// The tools the model is offered on every call.
+pub fn tool_definitions() -> Vec<Value> {
+    vec![
+        rea_tool_definition(),
+        write_file_tool_definition(),
+        run_tests_tool_definition(),
+        crate::agent::remember_tool_definition(),
+    ]
+}
+
 /// The real model, the real user prompt and the real REA runner behind the agent loop.
 pub struct RealBackend<'a> {
     approvals: &'a Approvals,
@@ -47,7 +57,7 @@ impl<'a> RealBackend<'a> {
 impl Backend for RealBackend<'_> {
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
         let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)?;
-        let tools = vec![rea_tool_definition(), write_file_tool_definition(), run_tests_tool_definition()];
+        let tools = tool_definitions();
         tauri::async_runtime::block_on(complete_async(&key, messages, &tools, on_text))
     }
 
@@ -197,8 +207,8 @@ pub async fn chat_agent(
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
     let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), &prompt);
     tauri::async_runtime::spawn_blocking(move || {
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root);
         let store = app.state::<Mutex<Store>>();
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner());
         let mut recorder = AnalysisRecorder::new();
         crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
             let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
@@ -525,5 +535,17 @@ mod remember_backend_tests {
         let approvals = Approvals::new();
         let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
         assert!(backend.run_tool("1", &remember("likes tea"), &mut |_p: Progress| {}).is_err());
+    }
+}
+
+#[cfg(test)]
+mod tool_list_tests {
+    use super::*;
+
+    #[test]
+    fn the_model_is_offered_four_tools_ending_with_remember() {
+        let tools = tool_definitions();
+        assert_eq!(tools.len(), 4);
+        assert_eq!(tools[3], crate::agent::remember_tool_definition());
     }
 }

@@ -95,7 +95,7 @@ fn handle_call(
         ToolCall::Analyze { path } => (path.clone(), None),
         ToolCall::WriteFile { path, content } => (path.clone(), Some(content.clone())),
         ToolCall::RunTests => (String::new(), None),
-        ToolCall::Remember { .. } => (String::new(), None),
+        ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
     };
     backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
@@ -549,6 +549,20 @@ mod tests {
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["src/a.js".to_string()]);
+    }
+
+    #[test]
+    fn remember_is_announced_with_the_exact_text_as_content_and_runs() {
+        let c = call("c1", "remember", r#"{"text":"likes tea"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()) }
+        );
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert_eq!(f.ran, vec!["likes tea".to_string()]);
     }
 
     #[test]

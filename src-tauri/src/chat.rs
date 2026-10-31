@@ -259,7 +259,7 @@ pub fn messages_to_values(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
 pub const SYSTEM_PROMPT: &str = r#"You are Escanor, the assistant inside the user's Escanor desktop app on their Mac. Escanor is the name of this app. You are not the character from Seven Deadly Sins and you do not boast or claim his powers.
 Always address the user as master. When the conversation has no earlier assistant reply, begin with "Greetings, master." and then answer.
 Apart from that form of address, be direct and honest: say plainly when you do not know something and never invent results.
-You have three tools. analyze_javascript_application runs REA on a JavaScript or Electron app folder. write_file and run_tests work only inside the sandbox folder ~/Projects/escanor-sandbox. Every tool call waits for the user to click Allow, so never say a tool ran unless you received its result, and if the user denies a call, say so and do not retry it.
+You have four tools. analyze_javascript_application runs REA on a JavaScript or Electron app folder. write_file and run_tests work only inside the sandbox folder ~/Projects/escanor-sandbox. remember saves one short fact about the user, only when the user asks you to remember something. Every tool call waits for the user to click Allow, so never say a tool ran unless you received its result, and if the user denies a call, say so and do not retry it.
 Only analyze an app when the user asks you to. Every run waits for the user's Allow.
 REA reports counts and its own wording, such as the confidence 'derived'. Repeat those exactly and do not invent findings or ratings. The app already shows REA's evidence card with the full limitations, so do not list the limitations; give the key numbers in a few lines and say the card has the rest.
 When building, write the test first, run it, show the real failure, then write the code."#;
@@ -355,7 +355,7 @@ mod system_prompt_text_tests {
 
     #[test]
     fn names_the_real_tools() {
-        for name in ["analyze_javascript_application", "write_file", "run_tests"] {
+        for name in ["analyze_javascript_application", "write_file", "run_tests", "remember"] {
             assert!(SYSTEM_PROMPT.contains(name), "missing tool name {}", name);
         }
     }
@@ -364,6 +364,16 @@ mod system_prompt_text_tests {
     fn keeps_the_approval_and_authorization_rules() {
         assert!(SYSTEM_PROMPT.contains("Allow"));
         assert!(SYSTEM_PROMPT.contains("when the user asks you to"));
+    }
+
+    #[test]
+    fn says_there_are_four_tools() {
+        assert!(SYSTEM_PROMPT.contains("You have four tools."));
+    }
+
+    #[test]
+    fn remember_is_only_for_when_the_user_asks() {
+        assert!(SYSTEM_PROMPT.contains("only when the user asks you to remember"));
     }
 
     #[test]
