@@ -141,6 +141,22 @@ pub fn forward_event(recorder: &mut AnalysisRecorder, store: &Mutex<Store>, even
     shown
 }
 
+/// The system prompt for one chat turn: the base prompt plus the user's remembered facts.
+/// If the facts cannot be read, the plain prompt is used so a database problem never breaks the chat.
+pub fn system_prompt_for(store: &Mutex<Store>) -> String {
+    let facts = match store.lock() {
+        Ok(guard) => guard.list_facts(),
+        Err(_) => return crate::chat::SYSTEM_PROMPT.to_string(),
+    };
+    match facts {
+        Ok(facts) => crate::chat::prompt_with_facts(crate::chat::SYSTEM_PROMPT, &facts),
+        Err(e) => {
+            eprintln!("could not read the remembered facts: {e}");
+            crate::chat::SYSTEM_PROMPT.to_string()
+        }
+    }
+}
+
 /// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
 #[tauri::command]
 pub async fn chat_agent(
@@ -154,7 +170,8 @@ pub async fn chat_agent(
     let sandbox_root = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
     std::fs::create_dir_all(&sandbox_root).map_err(|e| e.to_string())?;
     let approvals = approvals.inner().clone();
-    let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), crate::chat::SYSTEM_PROMPT);
+    let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
+    let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), &prompt);
     tauri::async_runtime::spawn_blocking(move || {
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root);
         let store = app.state::<Mutex<Store>>();
@@ -390,5 +407,44 @@ mod forward_event_tests {
         );
         let AgentEvent::ToolDone { summary: card, .. } = shown else { panic!("the event must still reach the UI") };
         assert!(card["rows"].is_array());
+    }
+}
+
+#[cfg(test)]
+mod system_prompt_for_tests {
+    use super::*;
+    use crate::store::Store;
+
+    #[test]
+    fn with_no_facts_the_prompt_is_the_plain_system_prompt() {
+        let store = std::sync::Mutex::new(Store::open_in_memory().unwrap());
+        assert_eq!(system_prompt_for(&store), crate::chat::SYSTEM_PROMPT);
+    }
+
+    #[test]
+    fn saved_facts_are_added_after_the_system_prompt() {
+        let store = std::sync::Mutex::new(Store::open_in_memory().unwrap());
+        {
+            let guard = store.lock().unwrap();
+            guard.add_fact("likes tea", 1).unwrap();
+            guard.add_fact("prefers short answers", 2).unwrap();
+        }
+        let out = system_prompt_for(&store);
+        assert!(out.starts_with(crate::chat::SYSTEM_PROMPT));
+        assert!(out.contains("- likes tea"), "first fact missing: {out}");
+        assert!(out.contains("- prefers short answers"), "second fact missing: {out}");
+    }
+
+    #[test]
+    fn a_poisoned_store_lock_falls_back_to_the_plain_system_prompt() {
+        let store = std::sync::Arc::new(std::sync::Mutex::new(Store::open_in_memory().unwrap()));
+        let other = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = other.lock().unwrap();
+            panic!("poison the lock on purpose");
+        })
+        .join();
+        assert!(store.is_poisoned(), "the test setup did not poison the lock");
+        assert_eq!(system_prompt_for(&store), crate::chat::SYSTEM_PROMPT);
     }
 }
