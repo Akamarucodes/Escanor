@@ -8,7 +8,8 @@
     "check:port": "node scripts/check-port.mjs",
     "check:index": "node scripts/check-index.mjs",
     "check:tools": "node scripts/check-tools-ui.mjs",
-    "check:markdown": "node scripts/check-markdown.mjs"
+    "check:markdown": "node scripts/check-markdown.mjs",
+    "check:markdown-dom": "node scripts/check-markdown-dom.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

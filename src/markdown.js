@@ -1,5 +1,5 @@
 // Turns model text into a plain data tree. It never builds HTML, so the caller can render it
-// with createElement and textContent only (no innerHTML on model text, ever).
+// with createElement and textContent only, never by parsing model text as HTML.
 
 export function parseInline(s) {
   var out = [];
@@ -85,4 +85,48 @@ export function parseMarkdown(text) {
   }
   endPara();
   return blocks;
+}
+
+function textWithBreaks(parent, s, d) {
+  String(s).split("\n").forEach(function (part, i) {
+    if (i > 0) parent.appendChild(d.createElement("br"));
+    if (part) parent.appendChild(d.createTextNode(part));
+  });
+}
+
+function inlineInto(parent, nodes, d) {
+  nodes.forEach(function (n) {
+    if (n.t === "b") { var b = d.createElement("strong"); b.textContent = n.v; parent.appendChild(b); }
+    else if (n.t === "code") { var c = d.createElement("code"); c.textContent = n.v; parent.appendChild(c); }
+    else if (n.t === "a") {
+      var a = d.createElement("a");
+      a.setAttribute("href", n.href);
+      a.setAttribute("rel", "noopener noreferrer");
+      a.textContent = n.v;
+      parent.appendChild(a);
+    } else textWithBreaks(parent, n.v, d);
+  });
+}
+
+function blockEl(b, d) {
+  var el;
+  if (b.type === "h") { el = d.createElement(b.level <= 2 ? "h3" : "h4"); inlineInto(el, b.inline, d); }
+  else if (b.type === "ul" || b.type === "ol") {
+    el = d.createElement(b.type);
+    b.items.forEach(function (item) { var li = d.createElement("li"); inlineInto(li, item, d); el.appendChild(li); });
+  } else if (b.type === "code") {
+    el = d.createElement("pre");
+    var code = d.createElement("code");
+    if (b.lang) code.setAttribute("data-lang", b.lang);
+    code.textContent = b.text;
+    el.appendChild(code);
+  } else { el = d.createElement("p"); inlineInto(el, b.inline, d); }
+  return el;
+}
+
+// Rebuilds `container` from the text. Safe to call again on every streamed chunk.
+export function renderMarkdown(container, text, doc) {
+  var d = doc || document;
+  container.textContent = "";
+  parseMarkdown(text).forEach(function (b) { container.appendChild(blockEl(b, d)); });
 }
