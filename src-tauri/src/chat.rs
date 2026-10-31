@@ -135,6 +135,16 @@ pub fn assistant_tool_calls_message(tool_calls: &[serde_json::Value]) -> serde_j
     serde_json::json!({"role": "assistant", "tool_calls": tool_calls})
 }
 
+/// Like assistant_tool_calls_message, but also keeps the text the model said before it asked for tools.
+/// The `content` key is only present when the text is not empty, so an empty text gives the old message.
+pub fn assistant_tool_calls_message_with_text(tool_calls: &[serde_json::Value], text: &str) -> serde_json::Value {
+    let mut message = assistant_tool_calls_message(tool_calls);
+    if !text.is_empty() {
+        message["content"] = serde_json::json!(text);
+    }
+    message
+}
+
 /// Like build_chat_body, but messages are raw JSON (so tool messages pass through untouched)
 /// and the `tools` key is only present when there are tools.
 pub fn build_agent_body(
@@ -183,6 +193,25 @@ mod agent_body_tests {
         assert_eq!(m["role"], "assistant");
         assert_eq!(m["tool_calls"], json!(calls));
         assert_eq!(m["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "SIG");
+    }
+
+    #[test]
+    fn assistant_message_with_text_keeps_the_text_and_the_tool_calls_verbatim() {
+        let calls = vec![sample_call()];
+        let m = assistant_tool_calls_message_with_text(&calls, "Greetings, master.");
+        assert_eq!(m["role"], "assistant");
+        assert_eq!(m["content"], "Greetings, master.");
+        assert_eq!(m["tool_calls"], json!(calls));
+        assert_eq!(m["tool_calls"][0]["extra_content"]["google"]["thought_signature"], "SIG");
+    }
+
+    #[test]
+    fn assistant_message_with_empty_text_is_exactly_the_old_message() {
+        let calls = vec![sample_call()];
+        let m = assistant_tool_calls_message_with_text(&calls, "");
+        assert_eq!(m, json!({"role": "assistant", "tool_calls": calls}));
+        assert!(m.get("content").is_none());
+        assert_eq!(m, assistant_tool_calls_message(&calls));
     }
 
     #[test]

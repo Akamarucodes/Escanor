@@ -1,4 +1,4 @@
-use crate::chat::{assistant_tool_calls_message, tool_result_message};
+use crate::chat::{assistant_tool_calls_message_with_text, tool_result_message};
 use crate::rea::{parse_tool_path, Progress};
 use serde::Serialize;
 use serde_json::Value;
@@ -53,11 +53,15 @@ pub fn run_agent(
 ) -> Result<(), String> {
     let mut messages = messages;
     for _ in 0..max_steps {
-        let calls = backend.complete(&messages, &mut |t: &str| emit(AgentEvent::Text { text: t.to_string() }))?;
+        let mut said = String::new();
+        let calls = backend.complete(&messages, &mut |t: &str| {
+            said.push_str(t);
+            emit(AgentEvent::Text { text: t.to_string() })
+        })?;
         if calls.is_empty() {
             return Ok(());
         }
-        messages.push(assistant_tool_calls_message(&calls));
+        messages.push(assistant_tool_calls_message_with_text(&calls, &said));
         for call in &calls {
             let id = call["id"].as_str().unwrap_or("").to_string();
             let name = call["function"]["name"].as_str().unwrap_or("").to_string();
@@ -309,6 +313,19 @@ mod tests {
 
     fn text(t: &str) -> AgentEvent {
         AgentEvent::Text { text: t.into() }
+    }
+
+    #[test]
+    fn text_said_before_a_tool_call_stays_in_the_history() {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec!["Greetings, ", "master."], vec![c.clone()]), (vec!["Done"], vec![])]);
+        let (r, _events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        let second = &f.seen[1];
+        let n = second.len();
+        assert_eq!(second[n - 2]["role"], "assistant");
+        assert_eq!(second[n - 2]["content"], "Greetings, master.");
+        assert_eq!(second[n - 2]["tool_calls"], json!([c]));
     }
 
     #[test]
