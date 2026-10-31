@@ -231,6 +231,11 @@ impl Store {
         Ok(out)
     }
 
+    pub fn delete_fact(&self, id: i64) -> R<bool> {
+        let changed = self.conn.execute("DELETE FROM facts WHERE id = ?1", params![id]).map_err(err)?;
+        Ok(changed > 0)
+    }
+
     pub fn load_state(&self) -> R<AppState> {
         let open: Vec<i64> = match self.meta_get("open")? {
             Some(s) => serde_json::from_str(&s).map_err(err)?,
@@ -658,5 +663,49 @@ mod facts_tests {
         assert!(facts.is_empty());
         assert_eq!(chats.len(), 1);
         assert_eq!(chats[0].title, "old chat");
+    }
+}
+
+#[cfg(test)]
+mod delete_fact_tests {
+    use super::*;
+
+    fn texts(store: &Store) -> Vec<String> {
+        store.list_facts().unwrap().into_iter().map(|f| f.text).collect()
+    }
+
+    #[test]
+    fn deleting_a_fact_removes_only_that_fact() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("a", 1).unwrap();
+        let b = store.add_fact("b", 2).unwrap();
+        store.add_fact("c", 3).unwrap();
+        assert!(store.delete_fact(b).unwrap());
+        assert_eq!(texts(&store), vec!["a", "c"]);
+    }
+
+    #[test]
+    fn deleting_an_unknown_id_returns_false_and_changes_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("a", 1).unwrap();
+        assert!(!store.delete_fact(9999).unwrap());
+        assert_eq!(texts(&store), vec!["a"]);
+    }
+
+    #[test]
+    fn deleting_the_same_fact_twice_returns_false_the_second_time() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_fact("a", 1).unwrap();
+        assert!(store.delete_fact(id).unwrap());
+        assert!(!store.delete_fact(id).unwrap());
+    }
+
+    #[test]
+    fn a_deleted_text_can_be_added_again() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_fact("a", 1).unwrap();
+        assert!(store.delete_fact(id).unwrap());
+        store.add_fact("a", 2).unwrap();
+        assert_eq!(texts(&store), vec!["a"]);
     }
 }
