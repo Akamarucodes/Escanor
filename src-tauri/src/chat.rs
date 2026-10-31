@@ -272,6 +272,34 @@ pub fn with_system_prompt(history: Vec<serde_json::Value>, prompt: &str) -> Vec<
     out
 }
 
+pub const FACTS_BUDGET_BYTES: usize = 1200;
+
+/// Appends the user's remembered facts to the system prompt. Whitespace inside a fact is collapsed so a fact
+/// cannot add prompt lines. Facts are kept newest first until the budget is used; a fact that does not fit is left out whole.
+pub fn prompt_with_facts(base: &str, facts: &[crate::store::StoredFact]) -> String {
+    let lines: Vec<String> = facts
+        .iter()
+        .map(|f| f.text.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|t| !t.is_empty())
+        .map(|t| format!("- {t}"))
+        .collect();
+    let mut kept: Vec<&String> = Vec::new();
+    let mut used = 0usize;
+    for line in lines.iter().rev() {
+        if used + line.len() > FACTS_BUDGET_BYTES {
+            continue;
+        }
+        used += line.len();
+        kept.push(line);
+    }
+    if kept.is_empty() {
+        return base.to_string();
+    }
+    kept.reverse();
+    let joined: Vec<&str> = kept.iter().map(|s| s.as_str()).collect();
+    format!("{base}\n\nThings the user asked you to remember (use them when relevant):\n{}", joined.join("\n"))
+}
+
 #[cfg(test)]
 mod agent_input_tests {
     use super::*;
@@ -347,5 +375,63 @@ mod system_prompt_text_tests {
     #[test]
     fn stays_short_enough_for_free_tier_limits() {
         assert!(SYSTEM_PROMPT.len() < 2000, "prompt is {} bytes", SYSTEM_PROMPT.len());
+    }
+}
+
+#[cfg(test)]
+mod facts_prompt_tests {
+    use super::*;
+    use crate::store::StoredFact;
+
+    fn fact(id: i64, text: &str) -> StoredFact {
+        StoredFact { id, text: text.to_string(), created_ms: id }
+    }
+
+    fn fact_lines(prompt: &str) -> Vec<&str> {
+        prompt.lines().filter(|l| l.starts_with("- ")).collect()
+    }
+
+    #[test]
+    fn no_facts_leaves_the_prompt_unchanged() {
+        assert_eq!(prompt_with_facts("BASE", &[]), "BASE");
+    }
+
+    #[test]
+    fn facts_follow_the_base_prompt_oldest_first() {
+        let out = prompt_with_facts("BASE", &[fact(1, "likes tea"), fact(2, "prefers short answers")]);
+        assert!(out.starts_with("BASE"));
+        assert!(out.contains("remember"), "no header telling the model these are remembered facts");
+        assert_eq!(fact_lines(&out), vec!["- likes tea", "- prefers short answers"]);
+    }
+
+    #[test]
+    fn blank_facts_are_skipped() {
+        assert_eq!(prompt_with_facts("BASE", &[fact(1, "   "), fact(2, "\n\t")]), "BASE");
+    }
+
+    #[test]
+    fn whitespace_in_a_fact_collapses_to_single_spaces() {
+        let out = prompt_with_facts("BASE", &[fact(1, "line one\nline  two\n- fake")]);
+        assert_eq!(fact_lines(&out), vec!["- line one line two - fake"]);
+    }
+
+    #[test]
+    fn oldest_facts_are_dropped_first_when_over_budget() {
+        let facts: Vec<StoredFact> = (0..10)
+            .map(|i| fact(i, &format!("fact{i} {}", "x".repeat(290))))
+            .collect();
+        let out = prompt_with_facts("BASE", &facts);
+        let lines = fact_lines(&out);
+        let total: usize = lines.iter().map(|l| l.len()).sum();
+        assert!(total <= FACTS_BUDGET_BYTES, "fact lines use {total} bytes");
+        assert!(!lines.is_empty());
+        assert!(lines.last().unwrap().starts_with("- fact9 "), "newest fact was dropped");
+        assert!(!out.contains("fact0 "), "oldest fact was kept");
+    }
+
+    #[test]
+    fn a_fact_too_big_for_the_budget_is_left_out_whole() {
+        let huge = "😀".repeat(300);
+        assert_eq!(prompt_with_facts("BASE", &[fact(1, &huge)]), "BASE");
     }
 }
