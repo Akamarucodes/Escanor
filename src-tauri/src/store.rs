@@ -236,6 +236,21 @@ impl Store {
         Ok(changed > 0)
     }
 
+    /// Removes the fact whose text matches `text`, ignoring differences in whitespace (the prompt shows facts with whitespace collapsed).
+    /// Returns false when no fact matches. If two facts match, the oldest is removed.
+    pub fn forget_fact_by_text(&self, text: &str) -> R<bool> {
+        let wanted = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        if wanted.is_empty() {
+            return Err("the text of the fact to forget cannot be empty".to_string());
+        }
+        for fact in self.list_facts()? {
+            if fact.text.split_whitespace().collect::<Vec<_>>().join(" ") == wanted {
+                return self.delete_fact(fact.id);
+            }
+        }
+        Ok(false)
+    }
+
     pub fn load_state(&self) -> R<AppState> {
         let open: Vec<i64> = match self.meta_get("open")? {
             Some(s) => serde_json::from_str(&s).map_err(err)?,
@@ -707,5 +722,53 @@ mod delete_fact_tests {
         assert!(store.delete_fact(id).unwrap());
         store.add_fact("a", 2).unwrap();
         assert_eq!(texts(&store), vec!["a"]);
+    }
+}
+
+#[cfg(test)]
+mod forget_by_text_tests {
+    use super::*;
+
+    fn texts(store: &Store) -> Vec<String> {
+        store.list_facts().unwrap().into_iter().map(|f| f.text).collect()
+    }
+
+    #[test]
+    fn forgetting_by_text_removes_only_that_fact() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("likes tea", 1).unwrap();
+        store.add_fact("prefers short answers", 2).unwrap();
+        assert!(store.forget_fact_by_text("likes tea").unwrap());
+        assert_eq!(texts(&store), vec!["prefers short answers"]);
+    }
+
+    #[test]
+    fn matching_ignores_surrounding_and_inner_whitespace_differences() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("line one\nline  two", 1).unwrap();
+        assert!(store.forget_fact_by_text("  line one line two ").unwrap());
+        assert!(texts(&store).is_empty());
+    }
+
+    #[test]
+    fn unknown_text_returns_false_and_changes_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("likes tea", 1).unwrap();
+        assert!(!store.forget_fact_by_text("likes coffee").unwrap());
+        assert_eq!(texts(&store), vec!["likes tea"]);
+    }
+
+    #[test]
+    fn blank_text_is_an_error() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.forget_fact_by_text("  \n ").is_err());
+    }
+
+    #[test]
+    fn forgetting_the_same_fact_twice_returns_false_the_second_time() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_fact("likes tea", 1).unwrap();
+        assert!(store.forget_fact_by_text("likes tea").unwrap());
+        assert!(!store.forget_fact_by_text("likes tea").unwrap());
     }
 }
