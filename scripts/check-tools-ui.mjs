@@ -92,6 +92,14 @@ const checks = [
     return n >= 2 && d.lines[n - 1] === 'Folder: /f' && /^Saved: /.test(d.lines[n - 2]);
   })],
   ['main.js: the detail panel passes the node label', main.includes('analysisDetail(nd.a, nd.label)')],
+  ['remember: the label is just the tool name', m.toolLabel('remember', '') === 'remember'],
+  ['remember: status', m.statusFor('remember') === 'SAVING TO MEMORY...'],
+  ['remember: the approval card shows the exact text and says nothing is saved before Allow', t(() => {
+    const v = m.approvalView({ name: 'remember', path: '', content: 'likes tea' });
+    return v.content === 'likes tea' && v.path === '' && /remember/i.test(v.title) && /future chats/.test(v.note) && /until you allow/.test(v.note);
+  })],
+  ['remember: a missing text still gets a content box', t(() => m.approvalView({ name: 'remember', path: '' }).content === '')],
+  ['remember: done label says saved', m.doneLabel('remember', '', sum({ saved: true })) === 'remember · saved'],
 ];
 
 let failed = 0;

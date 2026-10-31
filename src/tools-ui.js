@@ -1,6 +1,7 @@
 export const ANALYZE = "analyze_javascript_application";
 export const WRITE_FILE = "write_file";
 export const RUN_TESTS = "run_tests";
+export const REMEMBER = "remember";
 
 export function toolLabel(name, path) {
   if (name === RUN_TESTS) return RUN_TESTS;
@@ -14,6 +15,7 @@ export function statusFor(name) {
   if (name === ANALYZE) return "ANALYZING...";
   if (name === WRITE_FILE) return "WRITING FILE...";
   if (name === RUN_TESTS) return "RUNNING TESTS...";
+  if (name === REMEMBER) return "SAVING TO MEMORY...";
   return "WORKING...";
 }
 
@@ -33,6 +35,11 @@ export function approvalView(req) {
     return { title: "Escanor wants to run the tests in its sandbox folder", path: "", content: null,
       note: "Runs node --test on the files in the sandbox. Test files can read and write only inside the sandbox, but they can still use the network." };
   }
+  if (name === REMEMBER) {
+    return { title: "Escanor wants to remember this", path: "",
+      content: typeof req.content === "string" ? req.content : "",
+      note: "This exact text is saved so Escanor can use it in future chats. Nothing is saved until you allow it." };
+  }
   return { title: "Escanor wants to run " + String(name || "a tool"), path: path, content: null, note: "" };
 }
 
@@ -40,6 +47,7 @@ export function doneLabel(name, path, summary) {
   var base = toolLabel(name, path);
   if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created");
   if (name === RUN_TESTS && summary && typeof summary.passed === "boolean") return base + (summary.passed ? " · passed" : " · failed");
+  if (name === REMEMBER && summary && summary.saved === true) return base + " · saved";
   return base;
 }
 
