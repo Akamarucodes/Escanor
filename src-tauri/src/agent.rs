@@ -95,6 +95,7 @@ fn handle_call(
         ToolCall::Analyze { path } => (path.clone(), None),
         ToolCall::WriteFile { path, content } => (path.clone(), Some(content.clone())),
         ToolCall::RunTests => (String::new(), None),
+        ToolCall::Remember { .. } => (String::new(), None),
     };
     backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
@@ -176,6 +177,28 @@ impl AnalysisRecorder {
 
 pub const WRITE_FILE: &str = "write_file";
 pub const RUN_TESTS: &str = "run_tests";
+pub const REMEMBER: &str = "remember";
+
+/// Tool definition the model sees for saving something the user asked it to remember.
+pub fn remember_tool_definition() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "remember",
+            "description": "Save one short fact about the user so it is available in future chats. Call it only when the user asks you to remember something. The user sees the exact text and must approve every save.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The fact to remember, one short sentence of at most 300 characters"
+                    }
+                },
+                "required": ["text"]
+            }
+        }
+    })
+}
 
 /// A tool call the model asked for, after its name and arguments have been checked for shape.
 /// (Sandbox path checks happen later, before the user is asked.)
@@ -184,6 +207,7 @@ pub enum ToolCall {
     Analyze { path: String },
     WriteFile { path: String, content: String },
     RunTests,
+    Remember { text: String },
 }
 
 /// Turns the tool name and the raw JSON arguments from the model into a typed call, or a readable error.
@@ -204,6 +228,15 @@ pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> 
             Ok(ToolCall::WriteFile { path: path.to_string(), content: content.to_string() })
         }
         RUN_TESTS => Ok(ToolCall::RunTests),
+        REMEMBER => {
+            let v: Value = serde_json::from_str(arguments)
+                .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+            let text = v
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "tool arguments need a string \"text\"".to_string())?;
+            Ok(ToolCall::Remember { text: text.to_string() })
+        }
         other => Err(format!("unknown tool {other}")),
     }
 }
@@ -274,6 +307,7 @@ mod tests {
                 ToolCall::Analyze { path } => path.clone(),
                 ToolCall::WriteFile { path, .. } => path.clone(),
                 ToolCall::RunTests => "run_tests".to_string(),
+                ToolCall::Remember { text } => text.clone(),
             };
             self.ran.push(label);
             for p in self.progress.clone() {
@@ -780,5 +814,44 @@ mod analysis_recorder_tests {
         r.observe(&request("c1", TOOL_NAME, "/a/b"));
         assert!(r.observe(&done("c1", TOOL_NAME, card())).is_some());
         assert_eq!(r.observe(&done("c1", TOOL_NAME, card())), None);
+    }
+}
+
+#[cfg(test)]
+mod remember_tool_tests {
+    use super::*;
+
+    #[test]
+    fn the_tool_name_is_remember() {
+        assert_eq!(REMEMBER, "remember");
+    }
+
+    #[test]
+    fn parses_the_text_argument() {
+        assert_eq!(
+            parse_tool_call("remember", r#"{"text":"likes tea"}"#),
+            Ok(ToolCall::Remember { text: "likes tea".to_string() })
+        );
+    }
+
+    #[test]
+    fn needs_a_string_text_argument() {
+        let err = parse_tool_call("remember", "{}").unwrap_err();
+        assert!(err.contains("text"), "error does not name the missing argument: {err}");
+        assert!(parse_tool_call("remember", r#"{"text":5}"#).is_err());
+    }
+
+    #[test]
+    fn rejects_arguments_that_are_not_json() {
+        assert!(parse_tool_call("remember", "not json").is_err());
+    }
+
+    #[test]
+    fn the_definition_names_the_tool_and_requires_text() {
+        let def = remember_tool_definition();
+        assert_eq!(def["function"]["name"], "remember");
+        assert_eq!(def["function"]["parameters"]["required"], serde_json::json!(["text"]));
+        let description = def["function"]["description"].as_str().unwrap();
+        assert!(description.contains("approve"), "description does not say the user must approve: {description}");
     }
 }

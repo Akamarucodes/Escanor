@@ -29,11 +29,18 @@ pub struct RealBackend<'a> {
     analyses_dir: PathBuf,
     sandbox_root: PathBuf,
     waiting: HashMap<String, Receiver<bool>>,
+    facts: Option<&'a Mutex<Store>>,
 }
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new() }
+        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None }
+    }
+
+    /// Gives the backend the store that the remember tool saves into.
+    pub fn with_store(mut self, store: &'a Mutex<Store>) -> Self {
+        self.facts = Some(store);
+        self
     }
 }
 
@@ -48,6 +55,16 @@ impl Backend for RealBackend<'_> {
         match call {
             ToolCall::Analyze { .. } | ToolCall::RunTests => Ok(()),
             ToolCall::WriteFile { path, .. } => resolve_in_sandbox(&self.sandbox_root, path).map(|_| ()),
+            ToolCall::Remember { text } => {
+                let text = text.trim();
+                if text.is_empty() {
+                    Err("a fact cannot be empty".to_string())
+                } else if text.chars().count() > crate::store::MAX_FACT_CHARS {
+                    Err(format!("a fact can be at most {} characters", crate::store::MAX_FACT_CHARS))
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 
@@ -73,6 +90,13 @@ impl Backend for RealBackend<'_> {
             ToolCall::WriteFile { path, content } => {
                 let outcome = write_file_in_sandbox(&self.sandbox_root, path, content)?;
                 Ok(serde_json::json!({"path": path, "bytes": outcome.bytes, "overwrote": outcome.overwrote}))
+            }
+            ToolCall::Remember { text } => {
+                let store = self.facts.ok_or_else(|| "memory is not available".to_string())?;
+                let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                let guard = store.lock().map_err(|_| "the memory store is busy".to_string())?;
+                let id = guard.add_fact(text, now_ms)?;
+                Ok(serde_json::json!({"saved": true, "id": id, "text": text.trim()}))
             }
             ToolCall::RunTests => {
                 let run = run_node_tests(&self.sandbox_root, TEST_TIMEOUT, TEST_OUTPUT_LIMIT)?;
@@ -446,5 +470,60 @@ mod system_prompt_for_tests {
         .join();
         assert!(store.is_poisoned(), "the test setup did not poison the lock");
         assert_eq!(system_prompt_for(&store), crate::chat::SYSTEM_PROMPT);
+    }
+}
+
+#[cfg(test)]
+mod remember_backend_tests {
+    use super::*;
+    use crate::store::Store;
+
+    fn remember(text: &str) -> ToolCall {
+        ToolCall::Remember { text: text.to_string() }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("escanor-remember-{tag}-{}", std::process::id()))
+    }
+
+    #[test]
+    fn check_accepts_a_normal_fact() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert_eq!(backend.check(&remember("likes tea")), Ok(()));
+    }
+
+    #[test]
+    fn check_rejects_a_blank_fact() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert!(backend.check(&remember("  \n ")).is_err());
+    }
+
+    #[test]
+    fn check_rejects_a_fact_over_the_length_limit() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        let err = backend.check(&remember(&"x".repeat(301))).unwrap_err();
+        assert!(err.contains("300"), "error does not name the limit: {err}");
+        assert_eq!(backend.check(&remember(&"x".repeat(300))), Ok(()));
+    }
+
+    #[test]
+    fn run_tool_saves_the_trimmed_fact_in_the_store() {
+        let approvals = Approvals::new();
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s")).with_store(&store);
+        let out = backend.run_tool("1", &remember("  likes tea  "), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(out["saved"], true);
+        let texts: Vec<String> = store.lock().unwrap().list_facts().unwrap().into_iter().map(|f| f.text).collect();
+        assert_eq!(texts, vec!["likes tea"]);
+    }
+
+    #[test]
+    fn run_tool_without_a_store_fails() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert!(backend.run_tool("1", &remember("likes tea"), &mut |_p: Progress| {}).is_err());
     }
 }
