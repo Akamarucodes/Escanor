@@ -96,6 +96,7 @@ fn handle_call(
         ToolCall::WriteFile { path, content } => (path.clone(), Some(content.clone())),
         ToolCall::RunTests => (String::new(), None),
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
+        ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
     };
     backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
@@ -178,6 +179,7 @@ impl AnalysisRecorder {
 pub const WRITE_FILE: &str = "write_file";
 pub const RUN_TESTS: &str = "run_tests";
 pub const REMEMBER: &str = "remember";
+pub const FORGET: &str = "forget";
 
 /// Tool definition the model sees for saving something the user asked it to remember.
 pub fn remember_tool_definition() -> serde_json::Value {
@@ -200,6 +202,27 @@ pub fn remember_tool_definition() -> serde_json::Value {
     })
 }
 
+/// Tool definition the model sees for removing a saved fact the user asked it to forget.
+pub fn forget_tool_definition() -> serde_json::Value {
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "forget",
+            "description": "Remove one saved fact about the user so it is no longer used in future chats. Call it only when the user asks you to forget something. Give the text of the fact as it is listed in what you were told to remember. The user sees the exact text and must approve every removal.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The text of the saved fact to remove"
+                    }
+                },
+                "required": ["text"]
+            }
+        }
+    })
+}
+
 /// A tool call the model asked for, after its name and arguments have been checked for shape.
 /// (Sandbox path checks happen later, before the user is asked.)
 #[derive(Debug, Clone, PartialEq)]
@@ -208,6 +231,7 @@ pub enum ToolCall {
     WriteFile { path: String, content: String },
     RunTests,
     Remember { text: String },
+    Forget { text: String },
 }
 
 /// Turns the tool name and the raw JSON arguments from the model into a typed call, or a readable error.
@@ -236,6 +260,15 @@ pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> 
                 .and_then(Value::as_str)
                 .ok_or_else(|| "tool arguments need a string \"text\"".to_string())?;
             Ok(ToolCall::Remember { text: text.to_string() })
+        }
+        FORGET => {
+            let v: Value = serde_json::from_str(arguments)
+                .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+            let text = v
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "tool arguments need a string \"text\"".to_string())?;
+            Ok(ToolCall::Forget { text: text.to_string() })
         }
         other => Err(format!("unknown tool {other}")),
     }
@@ -308,6 +341,7 @@ mod tests {
                 ToolCall::WriteFile { path, .. } => path.clone(),
                 ToolCall::RunTests => "run_tests".to_string(),
                 ToolCall::Remember { text } => text.clone(),
+                ToolCall::Forget { text } => text.clone(),
             };
             self.ran.push(label);
             for p in self.progress.clone() {
@@ -560,6 +594,20 @@ mod tests {
         assert_eq!(
             events[0],
             AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()) }
+        );
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert_eq!(f.ran, vec!["likes tea".to_string()]);
+    }
+
+    #[test]
+    fn forget_is_announced_with_the_exact_text_as_content_and_runs() {
+        let c = call("c1", "forget", r#"{"text":"likes tea"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()) }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -864,6 +912,40 @@ mod remember_tool_tests {
     fn the_definition_names_the_tool_and_requires_text() {
         let def = remember_tool_definition();
         assert_eq!(def["function"]["name"], "remember");
+        assert_eq!(def["function"]["parameters"]["required"], serde_json::json!(["text"]));
+        let description = def["function"]["description"].as_str().unwrap();
+        assert!(description.contains("approve"), "description does not say the user must approve: {description}");
+    }
+}
+
+#[cfg(test)]
+mod forget_tool_tests {
+    use super::*;
+
+    #[test]
+    fn the_tool_name_is_forget() {
+        assert_eq!(FORGET, "forget");
+    }
+
+    #[test]
+    fn parses_the_text_argument() {
+        assert_eq!(
+            parse_tool_call("forget", r#"{"text":"likes tea"}"#),
+            Ok(ToolCall::Forget { text: "likes tea".to_string() })
+        );
+    }
+
+    #[test]
+    fn needs_a_string_text_argument() {
+        let err = parse_tool_call("forget", "{}").unwrap_err();
+        assert!(err.contains("text"), "error does not name the missing argument: {err}");
+        assert!(parse_tool_call("forget", r#"{"text":5}"#).is_err());
+    }
+
+    #[test]
+    fn the_definition_names_the_tool_and_requires_text() {
+        let def = forget_tool_definition();
+        assert_eq!(def["function"]["name"], "forget");
         assert_eq!(def["function"]["parameters"]["required"], serde_json::json!(["text"]));
         let description = def["function"]["description"].as_str().unwrap();
         assert!(description.contains("approve"), "description does not say the user must approve: {description}");

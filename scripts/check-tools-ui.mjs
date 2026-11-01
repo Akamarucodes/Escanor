@@ -100,6 +100,17 @@ const checks = [
   })],
   ['remember: a missing text still gets a content box', t(() => m.approvalView({ name: 'remember', path: '' }).content === '')],
   ['remember: done label says saved', m.doneLabel('remember', '', sum({ saved: true })) === 'remember · saved'],
+  ['forget: the label is just the tool name', m.toolLabel('forget', '') === 'forget'],
+  ['forget: status', m.statusFor('forget') === 'REMOVING FROM MEMORY...'],
+  ['forget: the approval card shows the exact text and says nothing is removed before Allow', t(() => {
+    const v = m.approvalView({ name: 'forget', path: '', content: 'likes tea' });
+    return v.content === 'likes tea' && v.path === '' && /forget/i.test(v.title) && /future chats/.test(v.note) && /until you allow/.test(v.note);
+  })],
+  ['forget: a missing text still gets a content box', t(() => m.approvalView({ name: 'forget', path: '' }).content === '')],
+  ['forget: done label says forgotten when a fact was removed', m.doneLabel('forget', '', sum({ forgotten: true })) === 'forget · forgotten'],
+  ['forget: done label says not found when nothing matched', m.doneLabel('forget', '', sum({ forgotten: false })) === 'forget · not found'],
+  ['forget: the done label stays plain without a summary', m.doneLabel('forget', '', undefined) === 'forget'],
+  ['forget: the tool name constant is exported', m.FORGET === 'forget'],
 ];
 
 let failed = 0;

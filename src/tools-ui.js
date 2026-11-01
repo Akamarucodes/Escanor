@@ -2,6 +2,7 @@ export const ANALYZE = "analyze_javascript_application";
 export const WRITE_FILE = "write_file";
 export const RUN_TESTS = "run_tests";
 export const REMEMBER = "remember";
+export const FORGET = "forget";
 
 export function toolLabel(name, path) {
   if (name === RUN_TESTS) return RUN_TESTS;
@@ -16,6 +17,7 @@ export function statusFor(name) {
   if (name === WRITE_FILE) return "WRITING FILE...";
   if (name === RUN_TESTS) return "RUNNING TESTS...";
   if (name === REMEMBER) return "SAVING TO MEMORY...";
+  if (name === FORGET) return "REMOVING FROM MEMORY...";
   return "WORKING...";
 }
 
@@ -40,6 +42,11 @@ export function approvalView(req) {
       content: typeof req.content === "string" ? req.content : "",
       note: "This exact text is saved so Escanor can use it in future chats. Nothing is saved until you allow it." };
   }
+  if (name === FORGET) {
+    return { title: "Escanor wants to forget this", path: "",
+      content: typeof req.content === "string" ? req.content : "",
+      note: "The saved fact with this text is removed, so Escanor stops using it in future chats. Nothing is removed until you allow it." };
+  }
   return { title: "Escanor wants to run " + String(name || "a tool"), path: path, content: null, note: "" };
 }
 
@@ -48,6 +55,7 @@ export function doneLabel(name, path, summary) {
   if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created");
   if (name === RUN_TESTS && summary && typeof summary.passed === "boolean") return base + (summary.passed ? " · passed" : " · failed");
   if (name === REMEMBER && summary && summary.saved === true) return base + " · saved";
+  if (name === FORGET && summary && typeof summary.forgotten === "boolean") return base + (summary.forgotten ? " · forgotten" : " · not found");
   return base;
 }
 

@@ -30,6 +30,7 @@ pub fn tool_definitions() -> Vec<Value> {
         write_file_tool_definition(),
         run_tests_tool_definition(),
         crate::agent::remember_tool_definition(),
+        crate::agent::forget_tool_definition(),
     ]
 }
 
@@ -75,6 +76,13 @@ impl Backend for RealBackend<'_> {
                     Ok(())
                 }
             }
+            ToolCall::Forget { text } => {
+                if text.trim().is_empty() {
+                    Err("the text of the fact to forget cannot be empty".to_string())
+                } else {
+                    Ok(())
+                }
+            }
         }
     }
 
@@ -107,6 +115,12 @@ impl Backend for RealBackend<'_> {
                 let guard = store.lock().map_err(|_| "the memory store is busy".to_string())?;
                 let id = guard.add_fact(text, now_ms)?;
                 Ok(serde_json::json!({"saved": true, "id": id, "text": text.trim()}))
+            }
+            ToolCall::Forget { text } => {
+                let store = self.facts.ok_or_else(|| "memory is not available".to_string())?;
+                let guard = store.lock().map_err(|_| "the memory store is busy".to_string())?;
+                let forgotten = guard.forget_fact_by_text(text)?;
+                Ok(serde_json::json!({"forgotten": forgotten, "text": text.trim()}))
             }
             ToolCall::RunTests => {
                 let run = run_node_tests(&self.sandbox_root, TEST_TIMEOUT, TEST_OUTPUT_LIMIT)?;
@@ -543,9 +557,72 @@ mod tool_list_tests {
     use super::*;
 
     #[test]
-    fn the_model_is_offered_four_tools_ending_with_remember() {
+    fn the_model_is_offered_five_tools_ending_with_remember_and_forget() {
         let tools = tool_definitions();
-        assert_eq!(tools.len(), 4);
+        assert_eq!(tools.len(), 5);
         assert_eq!(tools[3], crate::agent::remember_tool_definition());
+        assert_eq!(tools[4], crate::agent::forget_tool_definition());
+    }
+}
+
+#[cfg(test)]
+mod forget_backend_tests {
+    use super::*;
+    use crate::store::Store;
+
+    fn forget(text: &str) -> ToolCall {
+        ToolCall::Forget { text: text.to_string() }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("escanor-forget-{tag}-{}", std::process::id()))
+    }
+
+    fn texts(store: &Mutex<Store>) -> Vec<String> {
+        store.lock().unwrap().list_facts().unwrap().into_iter().map(|f| f.text).collect()
+    }
+
+    #[test]
+    fn check_accepts_a_normal_fact_text() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert_eq!(backend.check(&forget("likes tea")), Ok(()));
+    }
+
+    #[test]
+    fn check_rejects_blank_text() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert!(backend.check(&forget("  \n ")).is_err());
+    }
+
+    #[test]
+    fn run_tool_removes_the_matching_fact_and_reports_it() {
+        let approvals = Approvals::new();
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().add_fact("likes tea", 1).unwrap();
+        store.lock().unwrap().add_fact("prefers short answers", 2).unwrap();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s")).with_store(&store);
+        let out = backend.run_tool("1", &forget("likes tea"), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(out["forgotten"], true);
+        assert_eq!(texts(&store), vec!["prefers short answers"]);
+    }
+
+    #[test]
+    fn run_tool_reports_false_when_no_fact_matches() {
+        let approvals = Approvals::new();
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().add_fact("likes tea", 1).unwrap();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s")).with_store(&store);
+        let out = backend.run_tool("1", &forget("likes coffee"), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(out["forgotten"], false);
+        assert_eq!(texts(&store), vec!["likes tea"]);
+    }
+
+    #[test]
+    fn run_tool_without_a_store_fails() {
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
+        assert!(backend.run_tool("1", &forget("likes tea"), &mut |_p: Progress| {}).is_err());
     }
 }
