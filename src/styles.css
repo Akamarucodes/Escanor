@@ -192,3 +192,25 @@ button { cursor: pointer; }
 .test-head { font-size: 13px; color: var(--ink); }
 .test-output { margin: 0; max-height: 260px; overflow: auto; font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--ink-dim); white-space: pre-wrap; word-break: break-word; }
 .test-note { font-size: 12px; color: var(--ink-dim); }
+
+/* REA analysis overlay (src/overlay.js): a live card while an analysis runs, then a success or failure screen */
+.overlay { border: 1px solid var(--line); background: var(--void); border-radius: 10px; padding: 12px 14px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; font-family: var(--font-mono); }
+.overlay.running { border-color: var(--glow-soft); box-shadow: 0 0 18px rgba(143, 216, 255, 0.08); }
+.overlay.ok { border-color: var(--ok); }
+.overlay.fail { border-color: var(--warn); }
+.ov-head { display: flex; justify-content: space-between; gap: 10px; font-size: 11px; letter-spacing: 0.16em; color: var(--ink-dim); }
+.ov-title { color: var(--glow); }
+.overlay.ok .ov-title { color: var(--ok); }
+.overlay.fail .ov-title { color: var(--warn); }
+.ov-time { font-variant-numeric: tabular-nums; }
+.ov-subject { font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-bar { appearance: none; -webkit-appearance: none; width: 100%; height: 3px; border: 0; border-radius: 2px; background: var(--line); overflow: hidden; }
+.ov-bar::-webkit-progress-bar { background: var(--line); }
+.ov-bar::-webkit-progress-value { background: var(--glow); }
+.ov-bar:indeterminate { background: linear-gradient(90deg, var(--line) 0%, var(--glow) 50%, var(--line) 100%); background-size: 40% 100%; background-repeat: no-repeat; animation: ov-scan 1.4s linear infinite; }
+@keyframes ov-scan { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.ov-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.ov-line { font-size: 12px; color: var(--ink-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-line:last-child { color: var(--ink); }
+.ov-note { font-size: 12px; color: var(--ink-dim); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .ov-bar:indeterminate { animation: none; } }

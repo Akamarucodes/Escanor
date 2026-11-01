@@ -1,5 +1,6 @@
-import { toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
+import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
 import { renderMarkdown } from "./markdown.js";
+import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -318,8 +319,12 @@ import { renderMarkdown } from "./markdown.js";
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
     var p = document.createElement("div"); p.className = "md"; el.appendChild(p);
     var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null;
+    var ovState = null, ovEl = null, ovId = null, ovTimer = null;
+    function drawOverlay() { if (ovEl && ovState) renderOverlay(ovEl, ovState, performance.now()); }
     world.mode = "processing"; setStatus("THINKING...");
     function finish(failed) {
+      clearInterval(ovTimer); ovTimer = null;
+      if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", performance.now()); drawOverlay(); }
       if (!failed && reply) {
         c.msgs.push({ r: "b", steps: steps, ev: evidence, t: reply });
         T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: evidence } }).catch(function (e) { console.error("add_message failed", e); });
@@ -342,14 +347,17 @@ import { renderMarkdown } from "./markdown.js";
         var st = items[ev.id]; if (!st) return;
         if (st.card) { st.card.remove(); st.card = null; }
         st.chip = chipEl(toolLabel(st.name, st.path), false); el.insertBefore(st.chip, p);
+        if (st.name === ANALYZE) { clearInterval(ovTimer); ovId = ev.id; ovState = overlayStart(st.path, performance.now()); ovEl = document.createElement("div"); el.insertBefore(ovEl, p); drawOverlay(); ovTimer = setInterval(function () { drawOverlay(); }, 1000); }
         world.mode = "processing"; orb.setTool(st.name, performance.now()); setStatus(statusFor(st.name));
       } else if (ev.type === "toolProgress") {
+        if (ovState && ev.id === ovId) { ovState = overlayProgress(ovState, ev.progress); drawOverlay(); }
         var pr = ev.progress || {}, line = "ANALYZING";
         if (pr.total) line += " " + (pr.completed || 0) + "/" + pr.total;
         if (pr.message) line += " " + String(pr.message).slice(0, 48);
         setStatus(line.toUpperCase());
       } else if (ev.type === "toolDone") {
         var dn = items[ev.id];
+        if (ovState && ev.id === ovId) { clearInterval(ovTimer); ovTimer = null; ovState = overlayDone(ovState, ev.summary, performance.now()); drawOverlay(); }
         if (dn && dn.chip) { var lbl = doneLabel(dn.name, dn.path, ev.summary); dn.chip.className = "tool done"; dn.chip.lastChild.textContent = lbl; steps.push(lbl); }
         if (ev.name === "run_tests") el.insertBefore(testResultEl(testView(ev.summary)), p);
         if (ev.summary && ev.summary.rows) { if (evEl) evEl.remove(); evidence = ev.summary; evEl = evidenceEl(evidence); el.appendChild(evEl); }
@@ -362,6 +370,7 @@ import { renderMarkdown } from "./markdown.js";
         }
         setStatus("THINKING...");
       } else if (ev.type === "toolFailed") {
+        if (ovState && ev.id === ovId) { clearInterval(ovTimer); ovTimer = null; ovState = overlayFail(ovState, ev.error, performance.now()); drawOverlay(); }
         var ff = items[ev.id] || (items[ev.id] = { name: "", path: "", card: null, chip: null });
         if (ff.card) { ff.card.remove(); ff.card = null; }
         if (!ff.chip) { ff.chip = chipEl("", false); el.insertBefore(ff.chip, p); }
