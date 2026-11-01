@@ -3,7 +3,7 @@ use crate::approval::Approvals;
 use crate::agent::{ui_event, AgentEvent, AnalysisRecorder};
 use crate::store::{save_analysis, Store};
 use std::sync::Mutex;
-use crate::chat::{build_agent_body, is_retryable, GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, KEYCHAIN_SERVICE};
+use crate::chat::{build_agent_body, models_for, should_try_next_model, GEMINI_ACCOUNT, GEMINI_URL, KEYCHAIN_SERVICE};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox, write_file_tool_definition};
 use crate::sse::StreamDecoder;
@@ -135,8 +135,9 @@ impl Backend for RealBackend<'_> {
     }
 }
 
-/// One streamed model call with the same retry/fallback rule as chat_stream: the next model is tried
-/// only when a request fails with a retryable error before any answer arrives.
+/// One streamed model call. The models come from `models_for` (a hard task starts with the smart model) and the
+/// next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer arrives.
+/// Each failure and the model that answered are logged to stderr.
 async fn complete_async(
     key: &str,
     messages: &[Value],
@@ -145,12 +146,13 @@ async fn complete_async(
 ) -> Result<Vec<Value>, String> {
     let client = reqwest::Client::new();
     let mut last_error = String::from("no model was tried");
-    for model in GEMINI_MODELS.iter() {
+    for model in models_for(messages) {
         let body = build_agent_body(model, messages, tools);
         let response = match client.post(GEMINI_URL).bearer_auth(key).json(&body).send().await {
             Ok(r) => r,
             Err(e) => {
                 last_error = format!("{model}: {e}");
+                eprintln!("escanor: {}", last_error.chars().take(300).collect::<String>());
                 continue;
             }
         };
@@ -158,7 +160,8 @@ async fn complete_async(
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
             last_error = format!("{model}: HTTP {status}: {text}");
-            if is_retryable(status.as_u16()) {
+            eprintln!("escanor: {}", last_error.chars().take(300).collect::<String>());
+            if should_try_next_model(status.as_u16()) {
                 continue;
             }
             return Err(last_error);
@@ -171,7 +174,9 @@ async fn complete_async(
                 on_text(&piece);
             }
         }
-        return Ok(decoder.take_tool_calls());
+        let calls = decoder.take_tool_calls();
+        eprintln!("escanor: {model} answered ({} tool calls)", calls.len());
+        return Ok(calls);
     }
     Err(last_error)
 }

@@ -104,6 +104,47 @@ pub fn is_retryable(status: u16) -> bool {
     status == 429 || (500..=599).contains(&status)
 }
 
+/// Used first for tasks that need more thinking (see `is_hard_task`). Checked with a real tool-call request on
+/// 2026-11-01: HTTP 200, finish_reason tool_calls, with a thought_signature. Free tier: 5 requests/minute, 20/day,
+/// so a 429 here falls through to the default models.
+pub const SMART_MODEL: &str = "gemini-3.5-flash";
+
+/// A user message this long (in characters) counts as a hard task.
+pub const HARD_TASK_MIN_CHARS: usize = 500;
+
+/// True when a failed agent request should be tried on the next model: everything `is_retryable` covers, plus 400
+/// and 404 (one model can refuse a request or be unavailable to this key while another accepts it).
+/// 401 and 403 stop at once, because a bad key fails on every model.
+pub fn should_try_next_model(status: u16) -> bool {
+    is_retryable(status) || status == 400 || status == 404
+}
+
+/// A task is hard when a tool result is already in the conversation (the model has to read real output)
+/// or the latest user message is long. Only the latest user message counts.
+pub fn is_hard_task(messages: &[serde_json::Value]) -> bool {
+    if messages.iter().any(|m| m["role"] == "tool") {
+        return true;
+    }
+    messages
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .and_then(|m| m["content"].as_str())
+        .map(|text| text.chars().count() >= HARD_TASK_MIN_CHARS)
+        .unwrap_or(false)
+}
+
+/// The models to try, in order: hard tasks start with SMART_MODEL, then the default models.
+pub fn models_for(messages: &[serde_json::Value]) -> Vec<&'static str> {
+    if is_hard_task(messages) {
+        let mut models = vec![SMART_MODEL];
+        models.extend(GEMINI_MODELS.iter().copied());
+        models
+    } else {
+        GEMINI_MODELS.to_vec()
+    }
+}
+
 #[cfg(test)]
 mod retry_tests {
     use super::*;
@@ -448,5 +489,93 @@ mod facts_prompt_tests {
     fn a_fact_too_big_for_the_budget_is_left_out_whole() {
         let huge = "😀".repeat(300);
         assert_eq!(prompt_with_facts("BASE", &[fact(1, &huge)]), "BASE");
+    }
+}
+
+#[cfg(test)]
+mod model_choice_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn user(text: &str) -> serde_json::Value {
+        json!({"role": "user", "content": text})
+    }
+
+    #[test]
+    fn the_smart_model_is_gemini_3_5_flash() {
+        assert_eq!(SMART_MODEL, "gemini-3.5-flash");
+    }
+
+    #[test]
+    fn the_smart_model_is_not_one_of_the_default_models() {
+        assert!(!GEMINI_MODELS.contains(&SMART_MODEL));
+    }
+
+    #[test]
+    fn rate_limits_and_server_errors_move_on_to_the_next_model() {
+        for status in [429u16, 500, 502, 503] {
+            assert!(should_try_next_model(status), "status {status}");
+        }
+    }
+
+    #[test]
+    fn a_400_or_404_moves_on_to_the_next_model() {
+        assert!(should_try_next_model(400));
+        assert!(should_try_next_model(404));
+    }
+
+    #[test]
+    fn success_and_key_errors_do_not_move_on() {
+        for status in [200u16, 401, 403] {
+            assert!(!should_try_next_model(status), "status {status}");
+        }
+    }
+
+    #[test]
+    fn a_short_chat_message_is_not_a_hard_task() {
+        assert!(!is_hard_task(&[json!({"role": "system", "content": "s"}), user("hi")]));
+    }
+
+    #[test]
+    fn a_tool_result_makes_it_a_hard_task() {
+        let messages = vec![user("analyze it"), tool_result_message("c1", "{}")];
+        assert!(is_hard_task(&messages));
+    }
+
+    #[test]
+    fn a_long_user_message_is_a_hard_task() {
+        assert!(is_hard_task(&[user(&"x".repeat(HARD_TASK_MIN_CHARS))]));
+    }
+
+    #[test]
+    fn a_user_message_just_under_the_limit_is_not_a_hard_task() {
+        assert!(!is_hard_task(&[user(&"x".repeat(HARD_TASK_MIN_CHARS - 1))]));
+    }
+
+    #[test]
+    fn only_the_last_user_message_counts() {
+        let messages = vec![
+            user(&"x".repeat(HARD_TASK_MIN_CHARS + 100)),
+            json!({"role": "assistant", "content": "ok"}),
+            user("thanks"),
+        ];
+        assert!(!is_hard_task(&messages));
+    }
+
+    #[test]
+    fn no_messages_is_not_a_hard_task() {
+        assert!(!is_hard_task(&[]));
+    }
+
+    #[test]
+    fn normal_tasks_use_the_default_models_in_order() {
+        assert_eq!(models_for(&[user("hi")]), GEMINI_MODELS.to_vec());
+    }
+
+    #[test]
+    fn hard_tasks_try_the_smart_model_first_then_the_defaults_in_order() {
+        let models = models_for(&[user("analyze it"), tool_result_message("c1", "{}")]);
+        assert_eq!(models[0], SMART_MODEL);
+        assert_eq!(&models[1..], &GEMINI_MODELS[..]);
     }
 }
