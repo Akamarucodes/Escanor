@@ -12,7 +12,8 @@
     "check:markdown-dom": "node scripts/check-markdown-dom.mjs",
     "check:markdown-wiring": "node scripts/check-markdown-wiring.mjs",
     "check:overlay": "node scripts/check-overlay.mjs",
-    "check:overlay-wiring": "node scripts/check-overlay-wiring.mjs"
+    "check:overlay-wiring": "node scripts/check-overlay-wiring.mjs",
+    "check:eta": "node scripts/check-eta.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
