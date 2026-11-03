@@ -133,6 +133,29 @@ impl Store {
         Ok(())
     }
 
+    /// Deletes one chat with all its messages and removes it from the saved open tabs.
+    /// Returns false (and changes nothing) when no chat has this id. Facts and analyses are never touched.
+    pub fn delete_chat(&self, id: i64) -> R<bool> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        tx.execute("DELETE FROM messages WHERE chat_id = ?1", params![id]).map_err(err)?;
+        let removed = tx.execute("DELETE FROM chats WHERE id = ?1", params![id]).map_err(err)?;
+        tx.commit().map_err(err)?;
+        if removed == 0 {
+            return Ok(false);
+        }
+        if let Some(s) = self.meta_get("open")? {
+            let mut open: Vec<i64> = serde_json::from_str(&s).map_err(err)?;
+            open.retain(|t| *t != id);
+            let active: Option<i64> = match self.meta_get("active")? {
+                Some(a) => serde_json::from_str(&a).map_err(err)?,
+                None => None,
+            };
+            let active = if active == Some(id) { None } else { active };
+            self.set_tabs(&open, active)?;
+        }
+        Ok(true)
+    }
+
     pub fn set_tabs(&self, open: &[i64], active: Option<i64>) -> R<()> {
         self.meta_set("open", &serde_json::to_string(open).map_err(err)?)?;
         self.meta_set("active", &serde_json::to_string(&active).map_err(err)?)
@@ -159,6 +182,21 @@ impl Store {
             Some(row) => Ok(Some(row.get::<_, String>(0).map_err(err)?)),
             None => Ok(None),
         }
+    }
+
+    /// The voice id saved by the user, if any (it may be stale: callers use `tts::voice_or_default`).
+    #[allow(dead_code)] // used by the speak command in the next step
+    pub fn saved_voice(&self) -> R<Option<String>> {
+        self.meta_get("voice")
+    }
+
+    /// Saves the chosen voice; only ids listed in `tts::VOICES` are accepted.
+    #[allow(dead_code)] // used by the voice picker command in the next step
+    pub fn set_voice(&self, id: &str) -> R<()> {
+        if crate::tts::find_voice(id).is_none() {
+            return Err(format!("unknown voice: {id}"));
+        }
+        self.meta_set("voice", id)
     }
 
     pub fn add_analysis(&self, name: &str, folder: &str, card: &serde_json::Value, created_ms: i64) -> R<i64> {
@@ -334,6 +372,11 @@ pub fn rename_chat(store: tauri::State<'_, Mutex<Store>>, id: i64, title: String
 #[tauri::command]
 pub fn add_message(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, msg: StoredMessage) -> R<()> {
     locked(&store)?.add_message(chat_id, &msg)
+}
+
+#[tauri::command]
+pub fn delete_chat(store: tauri::State<'_, Mutex<Store>>, id: i64) -> R<bool> {
+    locked(&store)?.delete_chat(id)
 }
 
 #[tauri::command]
@@ -770,5 +813,192 @@ mod forget_by_text_tests {
         store.add_fact("likes tea", 1).unwrap();
         assert!(store.forget_fact_by_text("likes tea").unwrap());
         assert!(!store.forget_fact_by_text("likes tea").unwrap());
+    }
+}
+
+#[cfg(test)]
+mod voice_choice_tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-voice-{}-{}.db", std::process::id(), name));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_new_store_has_no_saved_voice() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.saved_voice().unwrap(), None);
+    }
+
+    #[test]
+    fn a_saved_voice_comes_back() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_voice("en_GB-jenny_dioco-medium").unwrap();
+        assert_eq!(store.saved_voice().unwrap().as_deref(), Some("en_GB-jenny_dioco-medium"));
+    }
+
+    #[test]
+    fn the_latest_choice_wins() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_voice("en_GB-jenny_dioco-medium").unwrap();
+        store.set_voice("en_GB-alba-medium").unwrap();
+        assert_eq!(store.saved_voice().unwrap().as_deref(), Some("en_GB-alba-medium"));
+    }
+
+    #[test]
+    fn an_unlisted_voice_is_refused_and_not_saved() {
+        let store = Store::open_in_memory().unwrap();
+        let err = store.set_voice("en_US-nobody-medium").unwrap_err();
+        assert!(err.contains("unknown voice"), "{err}");
+        assert!(err.contains("en_US-nobody-medium"), "{err}");
+        assert_eq!(store.saved_voice().unwrap(), None);
+    }
+
+    #[test]
+    fn the_choice_survives_closing_and_reopening_the_database() {
+        let path = temp_db("reopen");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.set_voice("en_GB-jenny_dioco-medium").unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        assert_eq!(again.saved_voice().unwrap().as_deref(), Some("en_GB-jenny_dioco-medium"));
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod delete_chat_tests {
+    use super::*;
+
+    fn msg(t: &str) -> StoredMessage {
+        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None }
+    }
+
+    fn titles(store: &Store) -> Vec<String> {
+        store.load_state().unwrap().chats.into_iter().map(|c| c.title).collect()
+    }
+
+    fn message_count(store: &Store, chat_id: i64) -> i64 {
+        store
+            .conn
+            .query_row("SELECT COUNT(*) FROM messages WHERE chat_id = ?1", params![chat_id], |r| r.get(0))
+            .unwrap()
+    }
+
+    #[test]
+    fn deleting_a_chat_removes_it_and_its_messages() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        store.add_message(a, &msg("hello")).unwrap();
+        store.add_message(a, &msg("again")).unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        assert!(titles(&store).is_empty());
+        assert_eq!(message_count(&store, a), 0);
+    }
+
+    #[test]
+    fn other_chats_keep_their_messages() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        let b = store.create_chat("second").unwrap();
+        store.add_message(a, &msg("in a")).unwrap();
+        store.add_message(b, &msg("in b")).unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        assert_eq!(titles(&store), vec!["second".to_string()]);
+        assert_eq!(message_count(&store, b), 1);
+        let st = store.load_state().unwrap();
+        assert_eq!(st.chats[0].msgs, vec![msg("in b")]);
+    }
+
+    #[test]
+    fn an_unknown_id_returns_false_and_changes_nothing() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        store.add_message(a, &msg("hello")).unwrap();
+        assert!(!store.delete_chat(a + 100).unwrap());
+        assert_eq!(titles(&store), vec!["first".to_string()]);
+        assert_eq!(message_count(&store, a), 1);
+    }
+
+    #[test]
+    fn deleting_the_same_chat_twice_returns_false_the_second_time() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        assert!(!store.delete_chat(a).unwrap());
+    }
+
+    #[test]
+    fn a_deleted_chat_leaves_the_saved_open_tabs() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        let b = store.create_chat("second").unwrap();
+        let c = store.create_chat("third").unwrap();
+        store.set_tabs(&[a, b, c], Some(c)).unwrap();
+        assert!(store.delete_chat(b).unwrap());
+        let st = store.load_state().unwrap();
+        assert_eq!(st.open, vec![a, c]);
+        assert_eq!(st.active, Some(c));
+    }
+
+    #[test]
+    fn deleting_the_active_chat_clears_the_saved_active_chat() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        let b = store.create_chat("second").unwrap();
+        store.set_tabs(&[a, b], Some(b)).unwrap();
+        assert!(store.delete_chat(b).unwrap());
+        let st = store.load_state().unwrap();
+        assert_eq!(st.open, vec![a]);
+        assert_eq!(st.active, None);
+    }
+
+    #[test]
+    fn deleting_when_no_tabs_were_ever_saved_works() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        let st = store.load_state().unwrap();
+        assert!(st.open.is_empty());
+        assert_eq!(st.active, None);
+    }
+
+    #[test]
+    fn a_message_cannot_be_added_to_a_deleted_chat() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        assert!(store.add_message(a, &msg("late")).is_err());
+    }
+
+    #[test]
+    fn saved_facts_and_analyses_are_not_touched() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("first").unwrap();
+        store.add_fact("The master likes tea.", 1).unwrap();
+        store.add_analysis("app", "/tmp/app", &serde_json::json!({"rows": []}), 2).unwrap();
+        assert!(store.delete_chat(a).unwrap());
+        assert_eq!(store.list_facts().unwrap().len(), 1);
+        assert_eq!(store.list_analyses().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn the_deletion_survives_closing_and_reopening_the_file() {
+        let path = std::env::temp_dir().join(format!("escanor-delchat-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open_file(&path).unwrap();
+            let a = store.create_chat("gone").unwrap();
+            let b = store.create_chat("kept").unwrap();
+            store.add_message(a, &msg("x")).unwrap();
+            store.set_tabs(&[a, b], Some(a)).unwrap();
+            assert!(store.delete_chat(a).unwrap());
+        }
+        let again = Store::open_file(&path).unwrap();
+        assert_eq!(titles(&again), vec!["kept".to_string()]);
+        let _ = std::fs::remove_file(&path);
     }
 }

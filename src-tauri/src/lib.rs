@@ -7,6 +7,10 @@ mod chat;
 mod sse;
 mod store;
 mod sandbox;
+#[allow(dead_code)] // wired into the app in the next step
+mod tts;
+mod voice;
+mod voice_cmd;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -19,6 +23,7 @@ pub fn run() {
             let store = store::Store::open_file(&dir.join("escanor.db"))?;
             app.manage(std::sync::Mutex::new(store));
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
+            app.manage(tts::Speaker::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -28,9 +33,14 @@ pub fn run() {
             store::rename_chat,
             store::add_message,
             store::set_tabs,
+            store::delete_chat,
             store::load_analyses,
             backend::chat_agent,
-            backend::approve_tool
+            backend::approve_tool,
+            voice_cmd::list_voices,
+            voice_cmd::set_voice_choice,
+            voice_cmd::speak,
+            voice_cmd::stop_speaking
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

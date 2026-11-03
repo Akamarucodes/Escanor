@@ -12,7 +12,11 @@
     "check:markdown-dom": "node scripts/check-markdown-dom.mjs",
     "check:markdown-wiring": "node scripts/check-markdown-wiring.mjs",
     "check:overlay": "node scripts/check-overlay.mjs",
-    "check:overlay-wiring": "node scripts/check-overlay-wiring.mjs"
+    "check:overlay-wiring": "node scripts/check-overlay-wiring.mjs",
+    "check:voice-ui": "node scripts/check-voice-ui.mjs",
+    "check:voice-wiring": "node scripts/check-voice-wiring.mjs",
+    "check:polish": "node scripts/check-polish.mjs",
+    "check:chat-state": "node scripts/check-chat-state.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

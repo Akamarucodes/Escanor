@@ -1,6 +1,8 @@
 import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
+import { panelState, renderVoicePanel } from "./voice-ui.js";
+import { afterDelete } from "./chat-state.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -167,17 +169,79 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
   var chats = [];
   var open = [], active = null, busy = false, view = "chat";
   var T = window.__TAURI__.core;
+
+  /* ================= Voice (P9): Piper speaks replies; the panel in Settings picks the voice ================= */
+  var voiceList = [];
+  var speaking = false; /* stays false until playback is tracked for real (a later step), so the button always says Preview */
+  function readSpeakOn() { try { return localStorage.getItem("escanor.speakReplies") === "1"; } catch (e) { return false; } }
+  var speakOn = readSpeakOn();
+  function saveSpeakOn() { try { localStorage.setItem("escanor.speakReplies", speakOn ? "1" : "0"); } catch (e) { /* the switch still works until the app restarts */ } }
+  function drawVoice() { renderVoicePanel($("voiceBox"), panelState(voiceList, { speakOn: speakOn, speaking: speaking }), document); }
+  function loadVoices() {
+    return T.invoke("list_voices").then(function (list) { voiceList = list; drawVoice(); }).catch(function (e) { console.error("list_voices failed", e); });
+  }
+  function stopSpeech() { T.invoke("stop_speaking").catch(function (e) { console.error("stop_speaking failed", e); }); }
+  function speakReply(text, host) {
+    return T.invoke("speak", { text: text }).then(function (r) {
+      if (r && r.spoken && host) {
+        var note = document.createElement("div"); note.className = "voice-note"; note.textContent = r.credit; host.appendChild(note);
+      }
+    }).catch(function (e) {
+      console.error("speak failed", e);
+      setStatus("VOICE ERROR: " + String(e).slice(0, 80));
+      setTimeout(function () { if (!busy) setStatus(""); }, 5000);
+    });
+  }
+  $("voiceBox").addEventListener("change", function (ev) {
+    var t = ev.target;
+    if (t.className === "vp-select") {
+      T.invoke("set_voice_choice", { id: t.value }).then(function () { return loadVoices(); }).catch(function (e) { console.error("set_voice_choice failed", e); loadVoices(); });
+    } else if (t.className === "vp-auto") {
+      speakOn = t.checked === true; saveSpeakOn();
+      if (!speakOn) stopSpeech();
+      drawVoice();
+    }
+  });
+  $("voiceBox").addEventListener("click", function (ev) {
+    if (ev.target.className !== "vp-preview") return;
+    var sel = voiceList.filter(function (v) { return v.selected; })[0];
+    if (sel) speakReply("Greetings, master. This is " + sel.name + ".", null);
+  });
   function persistTabs() { T.invoke("set_tabs", { open: open, active: active }).catch(function (e) { console.error("set_tabs failed", e); }); }
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
 
+  var confirmingDelete = null; /* id of the chat whose row currently asks "Delete this chat?" */
   function renderRail() {
     var ul = $("history"); ul.textContent = "";
     chats.forEach(function (c) {
-      var li = document.createElement("li"), b = document.createElement("button");
+      var li = document.createElement("li"); li.className = "hist-row";
+      if (confirmingDelete === c.id) {
+        var q = document.createElement("div"); q.className = "hist-confirm";
+        var msg = document.createElement("span"); msg.textContent = "Delete this chat?";
+        var yes = document.createElement("button"); yes.type = "button"; yes.className = "hist-confirm-yes"; yes.textContent = "Delete";
+        var no = document.createElement("button"); no.type = "button"; no.className = "hist-confirm-no"; no.textContent = "Cancel";
+        yes.addEventListener("click", function () { confirmingDelete = null; deleteChat(c.id); });
+        no.addEventListener("click", function () { confirmingDelete = null; renderRail(); });
+        q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
+        return;
+      }
+      var b = document.createElement("button");
       b.type = "button"; b.textContent = c.title; if (c.id === active && view === "chat") b.setAttribute("aria-current", "true");
       b.addEventListener("click", function () { openChat(c.id); $("app").classList.remove("open"); });
-      li.appendChild(b); ul.appendChild(li);
+      var d = document.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
+      d.setAttribute("aria-label", "Delete " + c.title);
+      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (busy) return; confirmingDelete = c.id; renderRail(); });
+      li.appendChild(b); li.appendChild(d); ul.appendChild(li);
     });
+  }
+  function deleteChat(id) {
+    if (busy) return;
+    T.invoke("delete_chat", { id: id }).then(function (found) {
+      var r = afterDelete(chats, open, active, id);
+      chats = r.chats; open = r.open; active = r.active;
+      if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
+      refresh(); persistTabs();
+    }).catch(function (e) { console.error("delete_chat failed", e); renderRail(); });
   }
   function renderTabs() {
     var bar = $("tabbar");
@@ -310,7 +374,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
   function send(text) {
     text = (text || "").trim(); if (!text || busy) return;
     if (view !== "chat") setView("chat");
-    var c = byId(active); busy = true; stopPreview();
+    var c = byId(active); busy = true; stopPreview(); stopSpeech();
     if (c.title === "New chat") { c.title = text.length > 30 ? text.slice(0, 30) + "…" : text; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text }); renderMsgs();
     T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
@@ -329,6 +393,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
         c.msgs.push({ r: "b", steps: steps, ev: evidence, t: reply });
         T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: evidence } }).catch(function (e) { console.error("add_message failed", e); });
       }
+      if (!failed && reply && speakOn) speakReply(reply, el);
       orb.clearTool(performance.now());
       world.mode = "idle"; setStatus(""); busy = false;
     }
@@ -564,6 +629,15 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); }
+  function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
+  $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
+  $("settingsClose").addEventListener("click", function () { closeSettings(); });
+  $("settings").addEventListener("click", function (ev) { if (ev.target === $("settings")) closeSettings(); });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && !$("settings").hidden) { closeSettings(); }
+    else if (ev.key === "Escape" && confirmingDelete !== null) { confirmingDelete = null; renderRail(); }
+  });
   $("newChat").addEventListener("click", function () { newChat(); $("app").classList.remove("open"); });
   $("navChat").addEventListener("click", function () { setView("chat"); $("app").classList.remove("open"); });
   $("navMap").addEventListener("click", function () { setView("map"); $("app").classList.remove("open"); });
@@ -584,6 +658,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
   setStatus("");
   showDetail(0);
   requestAnimationFrame(loop);
+  loadVoices();
   T.invoke("load_state").then(function (st) {
     chats = st.chats;
     open = st.open.filter(function (id) { return !!byId(id); });
