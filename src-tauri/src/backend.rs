@@ -1,7 +1,7 @@
 use crate::agent::{Backend, ToolCall};
 use crate::approval::Approvals;
-use crate::agent::{ui_event, AgentEvent, AnalysisRecorder};
-use crate::store::{save_analysis, Store};
+use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
+use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
 use crate::chat::{build_agent_body, models_for, should_try_next_model, GEMINI_ACCOUNT, GEMINI_URL, KEYCHAIN_SERVICE};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
@@ -194,6 +194,15 @@ pub fn forward_event(recorder: &mut AnalysisRecorder, store: &Mutex<Store>, even
     shown
 }
 
+/// Records a decided tool call (denied, ran or failed) in the action log. A failed save is logged and never stops the run.
+pub fn log_action(recorder: &mut ActionRecorder, store: &Mutex<Store>, event: &AgentEvent, now_ms: i64) {
+    if let Some(action) = recorder.observe(event) {
+        if let Err(e) = save_action(store, &action, now_ms) {
+            eprintln!("could not save the action log entry: {e}");
+        }
+    }
+}
+
 /// The system prompt for one chat turn: the base prompt plus the user's remembered facts.
 /// If the facts cannot be read, the plain prompt is used so a database problem never breaks the chat.
 pub fn system_prompt_for(store: &Mutex<Store>) -> String {
@@ -229,9 +238,11 @@ pub async fn chat_agent(
         let store = app.state::<Mutex<Store>>();
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner());
         let mut recorder = AnalysisRecorder::new();
+        let mut actions = ActionRecorder::new();
         crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
             let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
             let shown = forward_event(&mut recorder, store.inner(), event, now_ms);
+            log_action(&mut actions, store.inner(), &shown, now_ms);
             let _ = on_event.send(shown);
         })
     })
@@ -629,5 +640,73 @@ mod forget_backend_tests {
         let approvals = Approvals::new();
         let mut backend = RealBackend::new(&approvals, temp_dir("a"), temp_dir("s"));
         assert!(backend.run_tool("1", &forget("likes tea"), &mut |_p: Progress| {}).is_err());
+    }
+}
+
+#[cfg(test)]
+mod log_action_tests {
+    use super::*;
+    use crate::agent::{ActionRecorder, AgentEvent};
+    use crate::store::Store;
+    use std::sync::{Arc, Mutex};
+
+    fn request(id: &str, name: &str, path: &str) -> AgentEvent {
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+    }
+
+    #[test]
+    fn an_allowed_call_is_saved_with_the_time_of_its_last_event() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut rec = ActionRecorder::new();
+        log_action(&mut rec, &store, &request("c1", "run_tests", ""), 100);
+        log_action(&mut rec, &store, &AgentEvent::ToolDone { id: "c1".into(), name: "run_tests".into(), summary: serde_json::json!({}) }, 250);
+        let saved = store.lock().unwrap().list_actions(50).unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0].tool, "run_tests");
+        assert_eq!(saved[0].outcome, "ran");
+        assert_eq!(saved[0].created_ms, 250);
+    }
+
+    #[test]
+    fn a_denied_call_is_saved() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut rec = ActionRecorder::new();
+        log_action(&mut rec, &store, &request("c1", "analyze_javascript_application", "/Apps/X"), 1);
+        log_action(&mut rec, &store, &AgentEvent::ToolDenied { id: "c1".into() }, 2);
+        let saved = store.lock().unwrap().list_actions(50).unwrap();
+        assert_eq!((saved[0].outcome.as_str(), saved[0].detail.as_str()), ("denied", "/Apps/X"));
+    }
+
+    #[test]
+    fn a_failed_call_is_saved_with_its_error() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut rec = ActionRecorder::new();
+        log_action(&mut rec, &store, &request("c1", "run_tests", ""), 1);
+        log_action(&mut rec, &store, &AgentEvent::ToolFailed { id: "c1".into(), error: "boom".into() }, 2);
+        let saved = store.lock().unwrap().list_actions(50).unwrap();
+        assert_eq!((saved[0].outcome.as_str(), saved[0].error.as_deref()), ("failed", Some("boom")));
+    }
+
+    #[test]
+    fn events_that_are_not_decisions_save_nothing() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut rec = ActionRecorder::new();
+        log_action(&mut rec, &store, &AgentEvent::Text { text: "hi".into() }, 1);
+        log_action(&mut rec, &store, &request("c1", "run_tests", ""), 2);
+        assert_eq!(store.lock().unwrap().list_actions(50).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_failing_save_never_panics() {
+        let store = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+        let other = store.clone();
+        let _ = std::thread::spawn(move || {
+            let _guard = other.lock().unwrap();
+            panic!("poison the lock on purpose");
+        })
+        .join();
+        let mut rec = ActionRecorder::new();
+        log_action(&mut rec, &store, &request("c1", "run_tests", ""), 1);
+        log_action(&mut rec, &store, &AgentEvent::ToolDenied { id: "c1".into() }, 2);
     }
 }

@@ -3,6 +3,7 @@ import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { afterDelete } from "./chat-state.js";
+import { actionRows, renderActions } from "./actions-ui.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -629,7 +630,10 @@ import { afterDelete } from "./chat-state.js";
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); }
+  function loadActions() {
+    return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
+  }
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); }
   function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });

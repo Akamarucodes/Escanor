@@ -35,6 +35,7 @@ pub fn run() {
             store::set_tabs,
             store::delete_chat,
             store::load_analyses,
+            store::load_actions,
             backend::chat_agent,
             backend::approve_tool,
             voice_cmd::list_voices,

@@ -50,8 +50,6 @@ button { cursor: pointer; }
 .history button { width: 100%; text-align: left; background: none; border: 0; border-radius: 7px; padding: 7px 10px; color: var(--ink-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history button:hover { background: var(--panel-2); color: var(--ink); }
 .history button[aria-current="true"] { color: var(--ink); background: var(--panel-2); }
-.rail-foot { margin-top: auto; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); padding: 0 6px; line-height: 1.6; }
-.rail-foot b { color: var(--ok); font-weight: 500; }
 .voicebox { margin-top: 0; }
 .history li.hist-row { position: relative; display: flex; align-items: center; }
 .hist-row > button:first-child { flex: 1; min-width: 0; padding-right: 28px; }
@@ -241,3 +239,15 @@ button { cursor: pointer; }
 .ov-line:last-child { color: var(--ink); }
 .ov-note { font-size: 12px; color: var(--ink-dim); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .ov-bar:indeterminate { animation: none; } }
+.actionlog { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.al-empty { font-size: 12px; color: var(--ink-dim); padding: 8px 2px; }
+.al-row { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12px; }
+.al-head { display: flex; align-items: baseline; gap: 8px; }
+.al-tool { color: var(--ink); font-weight: 500; }
+.al-outcome { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--ink-dim); }
+.al-denied .al-outcome { color: #ffb4b4; }
+.al-failed .al-outcome { color: #ffd59a; }
+.al-ran .al-outcome { color: var(--glow); }
+.al-time { margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: var(--ink-dim); }
+.al-detail { margin-top: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); overflow-wrap: anywhere; }
+.al-error { margin-top: 4px; font-size: 11px; color: #ffd59a; overflow-wrap: anywhere; }

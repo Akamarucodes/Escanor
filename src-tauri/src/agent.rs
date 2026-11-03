@@ -176,6 +176,57 @@ impl AnalysisRecorder {
     }
 }
 
+/// One tool call that reached the user's approval prompt, with what the user decided and how it ended.
+/// `outcome` is "denied" (the user said no), "ran" (allowed and finished) or "failed" (allowed, then it errored).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewAction {
+    pub tool: String,
+    pub detail: String,
+    pub outcome: String,
+    pub error: Option<String>,
+}
+
+/// What the action log shows for a request: the path and size for a write (never the file content), the exact text
+/// for remember and forget, the folder for an analysis, nothing for a test run.
+pub fn action_detail(name: &str, path: &str, content: &Option<String>) -> String {
+    match (name, content) {
+        (WRITE_FILE, Some(c)) => format!("{path} ({} bytes)", c.len()),
+        (REMEMBER, Some(c)) | (FORGET, Some(c)) => c.clone(),
+        _ => path.to_string(),
+    }
+}
+
+/// Watches the events that go to the UI and reports each decided tool call exactly once.
+/// Only calls that were announced to the user (a ToolRequest) are reported: a call rejected before the
+/// user was asked never ran and needed no approval. The tool and detail are remembered per call id.
+pub struct ActionRecorder {
+    pending: std::collections::HashMap<String, (String, String)>,
+}
+
+impl ActionRecorder {
+    pub fn new() -> Self {
+        ActionRecorder { pending: std::collections::HashMap::new() }
+    }
+
+    pub fn observe(&mut self, event: &AgentEvent) -> Option<NewAction> {
+        match event {
+            AgentEvent::ToolRequest { id, name, path, content } => {
+                self.pending.insert(id.clone(), (name.clone(), action_detail(name, path, content)));
+                None
+            }
+            AgentEvent::ToolDenied { id } => self.finish(id, "denied", None),
+            AgentEvent::ToolDone { id, .. } => self.finish(id, "ran", None),
+            AgentEvent::ToolFailed { id, error } => self.finish(id, "failed", Some(error.clone())),
+            _ => None,
+        }
+    }
+
+    fn finish(&mut self, id: &str, outcome: &str, error: Option<String>) -> Option<NewAction> {
+        let (tool, detail) = self.pending.remove(id)?;
+        Some(NewAction { tool, detail, outcome: outcome.to_string(), error })
+    }
+}
+
 pub const WRITE_FILE: &str = "write_file";
 pub const RUN_TESTS: &str = "run_tests";
 pub const REMEMBER: &str = "remember";
@@ -949,5 +1000,101 @@ mod forget_tool_tests {
         assert_eq!(def["function"]["parameters"]["required"], serde_json::json!(["text"]));
         let description = def["function"]["description"].as_str().unwrap();
         assert!(description.contains("approve"), "description does not say the user must approve: {description}");
+    }
+}
+
+#[cfg(test)]
+mod action_recorder_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request(id: &str, name: &str, path: &str, content: Option<&str>) -> AgentEvent {
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string) }
+    }
+
+    fn done(id: &str, name: &str) -> AgentEvent {
+        AgentEvent::ToolDone { id: id.into(), name: name.into(), summary: json!({}) }
+    }
+
+    fn action(tool: &str, detail: &str, outcome: &str, error: Option<&str>) -> NewAction {
+        NewAction { tool: tool.into(), detail: detail.into(), outcome: outcome.into(), error: error.map(str::to_string) }
+    }
+
+    #[test]
+    fn an_allowed_write_is_logged_as_ran_with_its_path_and_size_but_not_its_content() {
+        let mut r = ActionRecorder::new();
+        assert_eq!(r.observe(&request("c1", WRITE_FILE, "src/a.js", Some("abc"))), None);
+        assert_eq!(r.observe(&done("c1", WRITE_FILE)), Some(action(WRITE_FILE, "src/a.js (3 bytes)", "ran", None)));
+    }
+
+    #[test]
+    fn a_denied_call_is_logged_as_denied() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/Apps/X", None));
+        assert_eq!(
+            r.observe(&AgentEvent::ToolDenied { id: "c1".into() }),
+            Some(action(TOOL_NAME, "/Apps/X", "denied", None))
+        );
+    }
+
+    #[test]
+    fn an_allowed_call_that_fails_is_logged_as_failed_with_the_error() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("c1", RUN_TESTS, "", None));
+        assert_eq!(
+            r.observe(&AgentEvent::ToolFailed { id: "c1".into(), error: "tests timed out".into() }),
+            Some(action(RUN_TESTS, "", "failed", Some("tests timed out")))
+        );
+    }
+
+    #[test]
+    fn a_call_rejected_before_the_user_was_asked_is_not_logged() {
+        let mut r = ActionRecorder::new();
+        assert_eq!(r.observe(&AgentEvent::ToolFailed { id: "c9".into(), error: "path escapes the sandbox".into() }), None);
+    }
+
+    #[test]
+    fn remember_and_forget_log_the_exact_text() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("a", REMEMBER, "", Some("The master likes tea.")));
+        assert_eq!(r.observe(&done("a", REMEMBER)), Some(action(REMEMBER, "The master likes tea.", "ran", None)));
+        r.observe(&request("b", FORGET, "", Some("The master likes tea.")));
+        assert_eq!(
+            r.observe(&AgentEvent::ToolDenied { id: "b".into() }),
+            Some(action(FORGET, "The master likes tea.", "denied", None))
+        );
+    }
+
+    #[test]
+    fn an_analysis_logs_its_folder() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("c1", TOOL_NAME, "/Apps/X/media-preview", None));
+        assert_eq!(r.observe(&done("c1", TOOL_NAME)), Some(action(TOOL_NAME, "/Apps/X/media-preview", "ran", None)));
+    }
+
+    #[test]
+    fn two_calls_in_flight_keep_their_own_details() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("x", WRITE_FILE, "one.js", Some("1")));
+        r.observe(&request("y", WRITE_FILE, "two.js", Some("22")));
+        assert_eq!(r.observe(&done("y", WRITE_FILE)), Some(action(WRITE_FILE, "two.js (2 bytes)", "ran", None)));
+        assert_eq!(r.observe(&done("x", WRITE_FILE)), Some(action(WRITE_FILE, "one.js (1 bytes)", "ran", None)));
+    }
+
+    #[test]
+    fn a_finished_call_is_logged_only_once() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("c1", RUN_TESTS, "", None));
+        assert!(r.observe(&done("c1", RUN_TESTS)).is_some());
+        assert_eq!(r.observe(&done("c1", RUN_TESTS)), None);
+        assert_eq!(r.observe(&AgentEvent::ToolDenied { id: "c1".into() }), None);
+    }
+
+    #[test]
+    fn text_start_and_progress_events_log_nothing() {
+        let mut r = ActionRecorder::new();
+        r.observe(&request("c1", RUN_TESTS, "", None));
+        assert_eq!(r.observe(&AgentEvent::Text { text: "hi".into() }), None);
+        assert_eq!(r.observe(&AgentEvent::ToolStart { id: "c1".into() }), None);
     }
 }

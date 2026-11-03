@@ -42,6 +42,21 @@ pub struct StoredAnalysis {
     pub created_ms: i64,
 }
 
+/// One tool call that reached the user's Allow/Deny prompt. The log is append-only: nothing in the app edits or removes entries.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredAction {
+    pub id: i64,
+    pub tool: String,
+    pub detail: String,
+    pub outcome: String,
+    pub error: Option<String>,
+    pub created_ms: i64,
+}
+
+const ACTION_OUTCOMES: [&str; 3] = ["denied", "ran", "failed"];
+pub const MAX_ACTION_DETAIL_CHARS: usize = 500;
+pub const MAX_ACTION_ERROR_CHARS: usize = 300;
+
 /// One thing Escanor was told to remember about the user. Facts go into the system prompt, so they stay short.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredFact {
@@ -97,6 +112,17 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS facts (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  text TEXT NOT NULL UNIQUE,
+                 created_ms INTEGER NOT NULL
+             );",
+        )
+        .map_err(err)?;
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS actions (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 tool TEXT NOT NULL,
+                 detail TEXT NOT NULL,
+                 outcome TEXT NOT NULL,
+                 error TEXT,
                  created_ms INTEGER NOT NULL
              );",
         )
@@ -235,6 +261,47 @@ impl Store {
         Ok(out)
     }
 
+    /// Appends one entry to the action log. Text is cut to the limits by characters; an unknown outcome or a blank tool is refused.
+    pub fn add_action(&self, tool: &str, detail: &str, outcome: &str, error: Option<&str>, created_ms: i64) -> R<i64> {
+        let tool = tool.trim();
+        if tool.is_empty() {
+            return Err("an action needs a tool name".to_string());
+        }
+        if !ACTION_OUTCOMES.contains(&outcome) {
+            return Err(format!("unknown action outcome: {outcome}"));
+        }
+        let detail: String = detail.chars().take(MAX_ACTION_DETAIL_CHARS).collect();
+        let error: Option<String> = error.map(|e| e.chars().take(MAX_ACTION_ERROR_CHARS).collect());
+        self.conn
+            .execute(
+                "INSERT INTO actions (tool, detail, outcome, error, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![tool, detail, outcome, error, created_ms],
+            )
+            .map_err(err)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// The newest `limit` log entries, newest first.
+    pub fn list_actions(&self, limit: i64) -> R<Vec<StoredAction>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, tool, detail, outcome, error, created_ms FROM actions ORDER BY created_ms DESC, id DESC LIMIT ?1")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map(params![limit], |row| {
+                Ok(StoredAction {
+                    id: row.get(0)?,
+                    tool: row.get(1)?,
+                    detail: row.get(2)?,
+                    outcome: row.get(3)?,
+                    error: row.get(4)?,
+                    created_ms: row.get(5)?,
+                })
+            })
+            .map_err(err)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(err)
+    }
+
     pub fn add_fact(&self, text: &str, created_ms: i64) -> R<i64> {
         let text = text.trim();
         if text.is_empty() {
@@ -347,6 +414,16 @@ fn locked(s: &Mutex<Store>) -> R<std::sync::MutexGuard<'_, Store>> {
 /// Saves a finished analysis for the Skills map. A failure (for example a poisoned lock) is returned, never a panic.
 pub fn save_analysis(store: &Mutex<Store>, analysis: &crate::agent::NewAnalysis, created_ms: i64) -> R<i64> {
     locked(store)?.add_analysis(&analysis.name, &analysis.folder, &analysis.card, created_ms)
+}
+
+/// Saves one decided tool call to the action log. A failure (for example a poisoned lock) is returned, never a panic.
+pub fn save_action(store: &Mutex<Store>, action: &crate::agent::NewAction, created_ms: i64) -> R<i64> {
+    locked(store)?.add_action(&action.tool, &action.detail, &action.outcome, action.error.as_deref(), created_ms)
+}
+
+#[tauri::command]
+pub fn load_actions(store: tauri::State<'_, Mutex<Store>>) -> R<Vec<StoredAction>> {
+    locked(&store)?.list_actions(200)
 }
 
 #[tauri::command]
@@ -1000,5 +1077,139 @@ mod delete_chat_tests {
         let again = Store::open_file(&path).unwrap();
         assert_eq!(titles(&again), vec!["kept".to_string()]);
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod action_log_tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("escanor-actions-{}-{}.db", name, std::process::id()))
+    }
+
+    #[test]
+    fn a_new_store_has_no_actions() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.list_actions(50).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn an_added_action_comes_back_with_all_its_fields() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_action("write_file", "src/a.js (3 bytes)", "ran", None, 1234).unwrap();
+        let got = store.list_actions(50).unwrap();
+        assert_eq!(
+            got,
+            vec![StoredAction {
+                id,
+                tool: "write_file".into(),
+                detail: "src/a.js (3 bytes)".into(),
+                outcome: "ran".into(),
+                error: None,
+                created_ms: 1234
+            }]
+        );
+    }
+
+    #[test]
+    fn a_failure_keeps_its_error_text() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_action("run_tests", "", "failed", Some("tests timed out"), 5).unwrap();
+        assert_eq!(store.list_actions(50).unwrap()[0].error.as_deref(), Some("tests timed out"));
+    }
+
+    #[test]
+    fn actions_are_listed_newest_first() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_action("remember", "a", "ran", None, 10).unwrap();
+        store.add_action("forget", "b", "denied", None, 30).unwrap();
+        store.add_action("write_file", "c", "ran", None, 20).unwrap();
+        let details: Vec<String> = store.list_actions(50).unwrap().into_iter().map(|a| a.detail).collect();
+        assert_eq!(details, vec!["b".to_string(), "c".to_string(), "a".to_string()]);
+    }
+
+    #[test]
+    fn the_limit_keeps_only_the_newest_actions() {
+        let store = Store::open_in_memory().unwrap();
+        for i in 0..5 {
+            store.add_action("run_tests", &format!("d{i}"), "ran", None, i).unwrap();
+        }
+        let details: Vec<String> = store.list_actions(2).unwrap().into_iter().map(|a| a.detail).collect();
+        assert_eq!(details, vec!["d4".to_string(), "d3".to_string()]);
+    }
+
+    #[test]
+    fn the_same_action_twice_is_two_entries() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_action("run_tests", "", "ran", None, 1).unwrap();
+        store.add_action("run_tests", "", "ran", None, 2).unwrap();
+        assert_eq!(store.list_actions(50).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn an_unknown_outcome_is_refused_and_nothing_is_stored() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.add_action("run_tests", "", "maybe", None, 1).is_err());
+        assert_eq!(store.list_actions(50).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_blank_tool_name_is_refused() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.add_action("  ", "", "ran", None, 1).is_err());
+    }
+
+    #[test]
+    fn long_text_is_cut_to_the_limits_by_characters() {
+        let store = Store::open_in_memory().unwrap();
+        let detail = "é".repeat(600);
+        let error = "x".repeat(400);
+        store.add_action("write_file", &detail, "failed", Some(&error), 1).unwrap();
+        let got = &store.list_actions(50).unwrap()[0];
+        assert_eq!(got.detail.chars().count(), MAX_ACTION_DETAIL_CHARS);
+        assert_eq!(got.error.as_deref().unwrap().chars().count(), MAX_ACTION_ERROR_CHARS);
+    }
+
+    #[test]
+    fn actions_survive_closing_and_reopening_the_file() {
+        let path = temp_db("reopen");
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.add_action("forget", "x", "denied", None, 9).unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        assert_eq!(again.list_actions(50).unwrap().len(), 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn an_old_database_without_the_table_gets_it_and_keeps_its_chats() {
+        let path = temp_db("old");
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO chats (title) VALUES ('old chat');",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        assert_eq!(store.list_actions(50).unwrap(), vec![]);
+        assert_eq!(store.load_state().unwrap().chats.len(), 1);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn deleting_a_chat_leaves_the_log_alone() {
+        let store = Store::open_in_memory().unwrap();
+        let chat = store.create_chat("c").unwrap();
+        store.add_action("remember", "x", "ran", None, 1).unwrap();
+        assert!(store.delete_chat(chat).unwrap());
+        assert_eq!(store.list_actions(50).unwrap().len(), 1);
     }
 }
