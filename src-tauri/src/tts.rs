@@ -3,11 +3,23 @@
 
 use std::path::{Path, PathBuf};
 
+/// How Piper speaks a voice. Piper's own defaults are length_scale 1.0, noise_scale 0.667, noise_w 0.8, sentence_silence 0.2.
+/// length_scale above 1 slows the speech; noise_scale and noise_w add variation in pitch and rhythm;
+/// sentence_silence is the pause in seconds after each sentence.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Tuning {
+    pub length_scale: f32,
+    pub noise_scale: f32,
+    pub noise_w: f32,
+    pub sentence_silence: f32,
+}
+
 /// A Piper voice Escanor can speak with. `credit` is shown wherever its audio plays (the voices' licenses ask for it).
 pub struct Voice {
     pub id: &'static str,
     pub name: &'static str,
     pub credit: &'static str,
+    pub tuning: Tuning,
 }
 
 pub const DEFAULT_VOICE_ID: &str = "en_GB-alba-medium";
@@ -17,11 +29,13 @@ pub const VOICES: [Voice; 2] = [
         id: "en_GB-alba-medium",
         name: "Alba",
         credit: "Voice: Alba (Piper en_GB-alba-medium), from the Alba speech corpus by Valentini-Botinhao and Yamagishi, University of Edinburgh, 2019, licensed CC BY 4.0.",
+        tuning: Tuning { length_scale: 1.08, noise_scale: 0.72, noise_w: 0.9, sentence_silence: 0.4 },
     },
     Voice {
         id: "en_GB-jenny_dioco-medium",
         name: "Jenny",
         credit: "Voice: Jenny (Dioco), Piper en_GB-jenny_dioco-medium.",
+        tuning: Tuning { length_scale: 1.15, noise_scale: 0.72, noise_w: 0.9, sentence_silence: 0.4 },
     },
 ];
 
@@ -49,8 +63,23 @@ pub fn voice_paths(voice_dir: &Path, voice_id: &str) -> VoicePaths {
 
 /// Arguments for the Python that runs Piper as a module; the text to say goes to its stdin, so it never meets a shell.
 /// Every value is its own argument, so paths with spaces are safe.
-pub fn piper_args(model: &str, out_wav: &str) -> Vec<String> {
-    ["-m", "piper", "-m", model, "-f", out_wav].iter().map(|s| s.to_string()).collect()
+pub fn piper_args(model: &str, out_wav: &str, tuning: &Tuning) -> Vec<String> {
+    vec![
+        "-m".to_string(),
+        "piper".to_string(),
+        "-m".to_string(),
+        model.to_string(),
+        "-f".to_string(),
+        out_wav.to_string(),
+        "--length-scale".to_string(),
+        tuning.length_scale.to_string(),
+        "--noise-scale".to_string(),
+        tuning.noise_scale.to_string(),
+        "--noise-w-scale".to_string(),
+        tuning.noise_w.to_string(),
+        "--sentence-silence".to_string(),
+        tuning.sentence_silence.to_string(),
+    ]
 }
 
 fn strip_links(s: &str) -> String {
@@ -160,9 +189,23 @@ pub fn voice_dir(app_data: &Path) -> PathBuf {
     app_data.join("voice")
 }
 
+const GREETING: &str = "Greetings, master.";
+
+/// When the speech starts with the greeting and more words follow, the greeting is left out of the audio, because every way
+/// of saying it left an audible pause in Alba (measured on the user's Mac). Only the text sent to Piper changes: the reply shown
+/// in the app keeps its greeting. A reply that is only the greeting, or has it anywhere else, is returned unchanged.
+fn without_greeting(said: &str) -> String {
+    if let Some(rest) = said.strip_prefix(GREETING) {
+        if rest.starts_with(' ') && !rest.trim().is_empty() {
+            return rest.trim_start().to_string();
+        }
+    }
+    said.to_string()
+}
+
 /// What to say for a reply: spoken-style text capped at MAX_SPOKEN_CHARS, or None when there is nothing to say.
 pub fn plan_speech(markdown: &str) -> Option<String> {
-    let said = speakable_text(markdown);
+    let said = without_greeting(&speakable_text(markdown));
     if said.trim().is_empty() {
         return None;
     }
@@ -269,9 +312,7 @@ pub fn synthesize(
     out: &Path,
     timeout: std::time::Duration,
 ) -> Result<(), String> {
-    if find_voice(voice_id).is_none() {
-        return Err(format!("unknown voice: {voice_id}"));
-    }
+    let voice = find_voice(voice_id).ok_or_else(|| format!("unknown voice: {voice_id}"))?;
     let paths = voice_paths(voice_dir, voice_id);
     if !paths.model.is_file() {
         return Err(format!("voice {voice_id} is not installed: {} is missing", paths.model.display()));
@@ -281,7 +322,7 @@ pub fn synthesize(
     }
     let model = paths.model.to_str().ok_or_else(|| "the model path is not valid UTF-8".to_string())?;
     let out_str = out.to_str().ok_or_else(|| "the output path is not valid UTF-8".to_string())?;
-    run_with_stdin(&paths.python, &piper_args(model, out_str), text, timeout)?;
+    run_with_stdin(&paths.python, &piper_args(model, out_str, &voice.tuning), text, timeout)?;
     match std::fs::metadata(out) {
         Ok(m) if m.len() > 0 => Ok(()),
         _ => Err(format!("Piper finished but wrote no audio to {}", out.display())),
@@ -467,10 +508,54 @@ mod tests {
         assert_eq!(limit_for_speech("ééééé", 3), "ééé");
     }
 
+    fn sample_tuning() -> Tuning {
+        Tuning { length_scale: 1.25, noise_scale: 0.75, noise_w: 0.9, sentence_silence: 0.4 }
+    }
+
     #[test]
     fn piper_runs_as_a_python_module_with_the_paths_as_single_arguments() {
-        let args = piper_args("/a b/models/v.onnx", "/tmp/x y/out.wav");
-        assert_eq!(args, vec!["-m", "piper", "-m", "/a b/models/v.onnx", "-f", "/tmp/x y/out.wav"]);
+        let args = piper_args("/a b/models/v.onnx", "/tmp/x y/out.wav", &sample_tuning());
+        assert_eq!(args[..6].to_vec(), vec!["-m", "piper", "-m", "/a b/models/v.onnx", "-f", "/tmp/x y/out.wav"]);
+    }
+
+    // Flag names checked against piper-tts 1.8.0 on the user's Mac (python3 -m piper --help).
+    #[test]
+    fn piper_gets_the_pace_variation_and_pause_options() {
+        let args = piper_args("/m.onnx", "/o.wav", &sample_tuning());
+        assert_eq!(
+            args,
+            vec![
+                "-m", "piper", "-m", "/m.onnx", "-f", "/o.wav",
+                "--length-scale", "1.25", "--noise-scale", "0.75", "--noise-w-scale", "0.9", "--sentence-silence", "0.4",
+            ]
+        );
+    }
+
+    #[test]
+    fn every_voice_has_tuning_inside_safe_bounds() {
+        for v in VOICES.iter() {
+            let t = v.tuning;
+            assert!((1.0..=1.5).contains(&t.length_scale), "{}: length_scale {}", v.id, t.length_scale);
+            assert!((0.5..=0.9).contains(&t.noise_scale), "{}: noise_scale {}", v.id, t.noise_scale);
+            assert!((0.6..=1.1).contains(&t.noise_w), "{}: noise_w {}", v.id, t.noise_w);
+            assert!((0.2..=0.8).contains(&t.sentence_silence), "{}: sentence_silence {}", v.id, t.sentence_silence);
+        }
+    }
+
+    // After the first tuning (Jenny 1.25) she measured 3.03 words/s and still felt slower to the user than Alba (2.83 words/s)
+    // and he asked for her to be faster, so her length_scale must come down.
+    #[test]
+    fn jenny_is_sped_up_from_the_first_tuning() {
+        let jenny = find_voice("en_GB-jenny_dioco-medium").unwrap().tuning.length_scale;
+        assert!(jenny <= 1.2, "jenny length_scale is still {jenny}");
+    }
+
+    // Measured on the same 30-word text with Piper's defaults: Alba 3.41 words/s, Jenny 3.99 words/s.
+    #[test]
+    fn jenny_is_slowed_more_than_alba_because_she_speaks_faster() {
+        let alba = find_voice("en_GB-alba-medium").unwrap().tuning.length_scale;
+        let jenny = find_voice("en_GB-jenny_dioco-medium").unwrap().tuning.length_scale;
+        assert!(jenny > alba, "jenny {jenny} must be above alba {alba}");
     }
 
     #[test]
@@ -558,6 +643,55 @@ mod run_tests {
         assert_eq!(plan_speech("```\ncode only\n```").as_deref(), Some("The code is shown on screen."));
     }
 
+    // The user decided the spoken greeting is left out: every way of saying it left an audible pause in Alba. The written reply keeps
+    // the greeting (speakable_text is unchanged) and the model still addresses him as master; only the audio starts at the next words.
+    #[test]
+    fn the_greeting_is_not_spoken_when_more_words_follow() {
+        assert_eq!(
+            plan_speech("Greetings, master. I am so sorry to hear that.").as_deref(),
+            Some("I am so sorry to hear that.")
+        );
+    }
+
+    #[test]
+    fn the_greeting_on_its_own_line_is_not_spoken() {
+        assert_eq!(
+            plan_speech("Greetings, master.\n\nI have run the analysis.").as_deref(),
+            Some("I have run the analysis.")
+        );
+    }
+
+    #[test]
+    fn the_greeting_is_not_spoken_before_markdown_either() {
+        assert_eq!(
+            plan_speech("Greetings, master. **Done**: the analysis has finished.").as_deref(),
+            Some("Done: the analysis has finished.")
+        );
+    }
+
+    #[test]
+    fn the_written_reply_still_starts_with_the_greeting() {
+        assert!(speakable_text("Greetings, master. I am so sorry to hear that.").starts_with("Greetings, master."));
+    }
+
+    #[test]
+    fn a_greeting_alone_is_left_as_it_is() {
+        assert_eq!(plan_speech("Greetings, master.").as_deref(), Some("Greetings, master."));
+    }
+
+    #[test]
+    fn a_greeting_that_is_not_at_the_start_is_left_as_it_is() {
+        assert_eq!(
+            plan_speech("Hello there. Greetings, master. Done.").as_deref(),
+            Some("Hello there. Greetings, master. Done.")
+        );
+    }
+
+    #[test]
+    fn a_greeting_followed_by_dots_is_left_as_it_is() {
+        assert_eq!(plan_speech("Greetings, master... well.").as_deref(), Some("Greetings, master... well."));
+    }
+
     #[test]
     fn planned_speech_has_no_markup() {
         assert_eq!(plan_speech("**Hi** there").as_deref(), Some("Hi there."));
@@ -626,13 +760,323 @@ mod run_tests {
         for v in VOICES.iter() {
             let paths = voice_paths(&dir, v.id);
             let out = std::env::temp_dir().join(format!("escanor-real-voice-{}-{}.wav", v.id, std::process::id()));
-            let args = piper_args(paths.model.to_str().unwrap(), out.to_str().unwrap());
+            let args = piper_args(paths.model.to_str().unwrap(), out.to_str().unwrap(), &v.tuning);
             run_with_stdin(&paths.python, &args, "Greetings, master.", Duration::from_secs(60))
                 .unwrap_or_else(|e| panic!("{}: {e}", v.id));
             let size = std::fs::metadata(&out).unwrap().len();
             let _ = std::fs::remove_file(&out);
             assert!(size > 10_000, "{}: wav is only {size} bytes", v.id);
         }
+    }
+
+    /// Seconds of audio in a WAV file, read from its fmt and data chunks.
+    fn wav_seconds(b: &[u8]) -> Option<f64> {
+        if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+            return None;
+        }
+        let mut pos = 12usize;
+        let mut bytes_per_sec: Option<f64> = None;
+        while pos + 8 <= b.len() {
+            let id = &b[pos..pos + 4];
+            let size = u32::from_le_bytes([b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]]) as usize;
+            let body = pos + 8;
+            if id == b"fmt " {
+                if body + 16 > b.len() {
+                    return None;
+                }
+                let channels = u16::from_le_bytes([b[body + 2], b[body + 3]]) as f64;
+                let rate = u32::from_le_bytes([b[body + 4], b[body + 5], b[body + 6], b[body + 7]]) as f64;
+                let bits = u16::from_le_bytes([b[body + 14], b[body + 15]]) as f64;
+                bytes_per_sec = Some(rate * channels * bits / 8.0);
+            } else if id == b"data" {
+                let bps = bytes_per_sec?;
+                if bps <= 0.0 {
+                    return None;
+                }
+                let len = size.min(b.len() - body);
+                return Some(len as f64 / bps);
+            }
+            pos = body + size + (size % 2);
+        }
+        None
+    }
+
+    fn make_wav(rate: u32, data_bytes: usize) -> Vec<u8> {
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&((36 + data_bytes) as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&(rate * 2).to_le_bytes());
+        v.extend_from_slice(&2u16.to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(data_bytes as u32).to_le_bytes());
+        v.extend(std::iter::repeat(0u8).take(data_bytes));
+        v
+    }
+
+    #[test]
+    fn wav_seconds_reads_the_length_of_mono_16_bit_audio() {
+        let secs = wav_seconds(&make_wav(22050, 22050 * 2 * 3)).unwrap();
+        assert!((secs - 3.0).abs() < 1e-9, "{secs}");
+    }
+
+    #[test]
+    fn wav_seconds_rejects_files_that_are_not_wav() {
+        assert_eq!(wav_seconds(b"not a wav file at all"), None);
+        assert_eq!(wav_seconds(&[]), None);
+    }
+
+    #[test]
+    fn wav_seconds_needs_the_fmt_chunk_before_the_data_chunk() {
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&40u32.to_le_bytes());
+        v.extend_from_slice(b"WAVEdata");
+        v.extend_from_slice(&4u32.to_le_bytes());
+        v.extend_from_slice(&[0, 0, 0, 0]);
+        assert_eq!(wav_seconds(&v), None);
+    }
+
+    #[test]
+    fn wav_seconds_uses_only_the_bytes_that_are_really_there() {
+        let mut v = make_wav(22050, 22050 * 2);
+        v.truncate(v.len() - 22050); // the header still claims 1 s, only 0.5 s is left
+        let secs = wav_seconds(&v).unwrap();
+        assert!((secs - 0.5).abs() < 1e-9, "{secs}");
+    }
+
+    /// Mono 16-bit samples of a WAV file with their sample rate.
+    fn wav_samples(b: &[u8]) -> Option<(u32, Vec<i16>)> {
+        if b.len() < 12 || &b[0..4] != b"RIFF" || &b[8..12] != b"WAVE" {
+            return None;
+        }
+        let mut pos = 12usize;
+        let mut rate: Option<u32> = None;
+        while pos + 8 <= b.len() {
+            let id = &b[pos..pos + 4];
+            let size = u32::from_le_bytes([b[pos + 4], b[pos + 5], b[pos + 6], b[pos + 7]]) as usize;
+            let body = pos + 8;
+            if id == b"fmt " {
+                if body + 16 > b.len() {
+                    return None;
+                }
+                let channels = u16::from_le_bytes([b[body + 2], b[body + 3]]);
+                let bits = u16::from_le_bytes([b[body + 14], b[body + 15]]);
+                if channels != 1 || bits != 16 {
+                    return None;
+                }
+                rate = Some(u32::from_le_bytes([b[body + 4], b[body + 5], b[body + 6], b[body + 7]]));
+            } else if id == b"data" {
+                let r = rate?;
+                let len = size.min(b.len() - body);
+                let samples = b[body..body + len].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+                return Some((r, samples));
+            }
+            pos = body + size + (size % 2);
+        }
+        None
+    }
+
+    /// The longest stretch of near-silence between two sounding moments, in seconds, looking only at the first
+    /// `max_secs` of audio. A 10 ms window counts as quiet when every sample in it is below `threshold`.
+    /// Silence before the first sound and after the last sound does not count.
+    fn longest_gap_seconds(rate: u32, samples: &[i16], max_secs: f64, threshold: u16) -> f64 {
+        let win = (rate as usize / 100).max(1);
+        let limit = ((max_secs * rate as f64) as usize).min(samples.len());
+        let loud: Vec<bool> = samples[..limit].chunks(win).map(|w| w.iter().any(|x| x.unsigned_abs() >= threshold)).collect();
+        let (Some(first), Some(last)) = (loud.iter().position(|&l| l), loud.iter().rposition(|&l| l)) else {
+            return 0.0;
+        };
+        let mut longest = 0usize;
+        let mut run = 0usize;
+        for &l in &loud[first..=last] {
+            if l {
+                run = 0;
+            } else {
+                run += 1;
+                longest = longest.max(run);
+            }
+        }
+        longest as f64 * win as f64 / rate as f64
+    }
+
+    /// Every stretch of near-silence between two sounding moments that lasts at least `min_secs`, as (start, length) in seconds,
+    /// looking only at the first `max_secs` of audio. Windows and threshold work as in longest_gap_seconds.
+    fn gaps_between_sounds(rate: u32, samples: &[i16], max_secs: f64, threshold: u16, min_secs: f64) -> Vec<(f64, f64)> {
+        let win = (rate as usize / 100).max(1);
+        let limit = ((max_secs * rate as f64) as usize).min(samples.len());
+        let loud: Vec<bool> = samples[..limit].chunks(win).map(|w| w.iter().any(|x| x.unsigned_abs() >= threshold)).collect();
+        let (Some(first), Some(last)) = (loud.iter().position(|&l| l), loud.iter().rposition(|&l| l)) else {
+            return Vec::new();
+        };
+        let secs = |n: usize| n as f64 * win as f64 / rate as f64;
+        let mut gaps = Vec::new();
+        let mut run_start: Option<usize> = None;
+        for i in first..=last {
+            if loud[i] {
+                if let Some(st) = run_start.take() {
+                    if secs(i - st) >= min_secs {
+                        gaps.push((secs(st), secs(i - st)));
+                    }
+                }
+            } else if run_start.is_none() {
+                run_start = Some(i);
+            }
+        }
+        gaps
+    }
+
+    fn tone(n: usize) -> Vec<i16> {
+        (0..n).map(|i| if i % 2 == 0 { 8000 } else { -8000 }).collect()
+    }
+
+    #[test]
+    fn the_gap_between_two_sounds_is_measured() {
+        let mut s = tone(11025);
+        s.extend(std::iter::repeat(0i16).take(8820));
+        s.extend(tone(11025));
+        let gap = longest_gap_seconds(22050, &s, 10.0, 300);
+        assert!((gap - 0.4).abs() <= 0.011, "{gap}");
+    }
+
+    #[test]
+    fn silence_before_and_after_the_sound_is_not_a_gap() {
+        let mut s = vec![0i16; 22050];
+        s.extend(tone(6615));
+        s.extend(vec![0i16; 22050]);
+        assert_eq!(longest_gap_seconds(22050, &s, 10.0, 300), 0.0);
+    }
+
+    #[test]
+    fn all_silence_has_no_gap() {
+        assert_eq!(longest_gap_seconds(22050, &vec![0i16; 44100], 10.0, 300), 0.0);
+    }
+
+    #[test]
+    fn a_gap_after_the_time_limit_is_not_counted() {
+        let mut s = tone(11025);
+        s.extend(tone(11025));
+        s.extend(vec![0i16; 22050]);
+        s.extend(tone(11025));
+        assert_eq!(longest_gap_seconds(22050, &s, 1.0, 300), 0.0);
+    }
+
+    #[test]
+    fn every_gap_is_listed_with_its_start_and_length() {
+        let mut s = tone(6615); // 0.3 s
+        s.extend(std::iter::repeat(0i16).take(4410)); // 0.2 s
+        s.extend(tone(6615));
+        s.extend(std::iter::repeat(0i16).take(11025)); // 0.5 s
+        s.extend(tone(6615));
+        let gaps = gaps_between_sounds(22050, &s, 10.0, 300, 0.1);
+        assert_eq!(gaps.len(), 2, "{gaps:?}");
+        // Windows are 10 ms and a window that touches a sound counts as sound, so a gap can lose up to one window at each end.
+        assert!((gaps[0].0 - 0.3).abs() <= 0.011 && (gaps[0].1 - 0.2).abs() <= 0.021, "{gaps:?}");
+        assert!((gaps[1].0 - 0.8).abs() <= 0.011 && (gaps[1].1 - 0.5).abs() <= 0.021, "{gaps:?}");
+    }
+
+    #[test]
+    fn gaps_shorter_than_the_minimum_are_not_listed() {
+        let mut s = tone(6615);
+        s.extend(std::iter::repeat(0i16).take(1100)); // 0.05 s
+        s.extend(tone(6615));
+        assert!(gaps_between_sounds(22050, &s, 10.0, 300, 0.1).is_empty());
+    }
+
+    #[test]
+    fn leading_and_trailing_silence_and_gaps_after_the_limit_are_not_listed() {
+        let mut s = vec![0i16; 22050];
+        s.extend(tone(6615));
+        s.extend(vec![0i16; 22050]);
+        assert!(gaps_between_sounds(22050, &s, 10.0, 300, 0.1).is_empty());
+        let mut t = tone(11025);
+        t.extend(vec![0i16; 11025]);
+        t.extend(tone(11025));
+        assert!(gaps_between_sounds(22050, &t, 0.9, 300, 0.1).is_empty());
+    }
+
+    #[test]
+    fn wav_samples_reads_back_what_was_written() {
+        let samples = vec![1i16, -2, 300, -32768, 32767];
+        let mut wav = make_wav(22050, samples.len() * 2);
+        for (i, s) in samples.iter().enumerate() {
+            let b = s.to_le_bytes();
+            wav[44 + 2 * i] = b[0];
+            wav[44 + 2 * i + 1] = b[1];
+        }
+        assert_eq!(wav_samples(&wav), Some((22050, samples)));
+    }
+
+    #[test]
+    fn wav_samples_rejects_stereo_and_non_wav() {
+        assert_eq!(wav_samples(b"nope"), None);
+        let mut wav = make_wav(22050, 4);
+        wav[22] = 2; // two channels
+        assert_eq!(wav_samples(&wav), None);
+    }
+
+    // Needs every listed voice installed; run with --ignored --nocapture. Prints every quiet gap of 0.10 s or more in the first
+    // 3.5 s for four spellings of the same greeting, so the choice rests on what Piper really does. Asserts only that audio exists.
+    #[test]
+    #[ignore]
+    fn real_greeting_gaps_by_spelling() {
+        let rest = "I am so sorry to hear that you had a rough day.";
+        let variants: Vec<(&str, String)> = vec![
+            ("period", format!("Greetings, master. {rest}")),
+            ("comma-comma", format!("Greetings, master, {rest}")),
+            ("plan_speech", plan_speech(&format!("Greetings, master. {rest}")).unwrap()),
+            ("no-first-comma", format!("Greetings master, {rest}")),
+            ("no-commas", format!("Greetings master {rest}")),
+        ];
+        let home = std::env::var("HOME").unwrap();
+        let dir = voice_dir(&Path::new(&home).join("Library/Application Support/com.vivekkumar.escanor"));
+        for v in VOICES.iter() {
+            for (tag, text) in &variants {
+                let out = std::env::temp_dir().join(format!("escanor-spell-{tag}-{}-{}.wav", v.id, std::process::id()));
+                synthesize(&dir, v.id, text, &out, Duration::from_secs(60)).unwrap_or_else(|e| panic!("{}: {e}", v.id));
+                let (rate, samples) = wav_samples(&std::fs::read(&out).unwrap()).expect("a mono 16-bit wav");
+                let _ = std::fs::remove_file(&out);
+                assert!(!samples.is_empty(), "{} {tag}: no audio", v.id);
+                let gaps: Vec<String> = gaps_between_sounds(rate, &samples, 3.5, 300, 0.10)
+                    .iter()
+                    .map(|(st, len)| format!("{st:.2}s+{len:.2}s"))
+                    .collect();
+                println!("SPELL {} {tag}: [{}]  text: {text}", v.id, gaps.join(", "));
+            }
+        }
+    }
+
+    // Needs every listed voice installed; run with --ignored --nocapture. Goes through synthesize(), the code the app uses.
+    // Before tuning, the same text gave Alba 3.41 and Jenny 3.99 words/s.
+    #[test]
+    #[ignore]
+    fn real_voices_speak_at_a_similar_calm_pace() {
+        let text = "Greetings, master. I am so sorry to hear that you had a rough day. Come and sit down, and tell me all about it. I am right here for you.";
+        let words = text.split_whitespace().count() as f64;
+        let home = std::env::var("HOME").unwrap();
+        let dir = voice_dir(&Path::new(&home).join("Library/Application Support/com.vivekkumar.escanor"));
+        let mut rates: Vec<(&str, f64)> = Vec::new();
+        for v in VOICES.iter() {
+            let out = std::env::temp_dir().join(format!("escanor-pace-{}-{}.wav", v.id, std::process::id()));
+            synthesize(&dir, v.id, text, &out, Duration::from_secs(60)).unwrap_or_else(|e| panic!("{}: {e}", v.id));
+            let secs = wav_seconds(&std::fs::read(&out).unwrap()).expect("a readable wav");
+            let _ = std::fs::remove_file(&out);
+            let rate = words / secs;
+            println!("PACE {}: {:.2} s, {:.2} words/s", v.id, secs, rate);
+            rates.push((v.id, rate));
+        }
+        for (id, rate) in &rates {
+            assert!((2.6..=3.4).contains(rate), "{id}: {rate:.2} words/s is outside 2.6..3.4");
+        }
+        let max = rates.iter().map(|r| r.1).fold(f64::MIN, f64::max);
+        let min = rates.iter().map(|r| r.1).fold(f64::MAX, f64::min);
+        // 10% after the first tuning (2.83 vs 3.03); widened to 20% because the user asked for Jenny to be faster.
+        assert!(max / min <= 1.20, "voices differ by {:.0}%", (max / min - 1.0) * 100.0);
     }
 }
 
