@@ -1,5 +1,6 @@
 /// Extracts the text from one Anthropic streaming `data:` line.
 /// Returns None for every event that carries no text (message_start, ping, ...).
+#[cfg(test)] // Anthropic's stream format; the app talks to the OpenAI-compatible endpoint and uses openai_text_delta
 pub fn text_delta(line: &str) -> Option<String> {
     let json = line.strip_prefix("data:")?.trim();
     let event: serde_json::Value = serde_json::from_str(json).ok()?;
@@ -101,6 +102,7 @@ pub struct LineBuffer {
 }
 
 impl LineBuffer {
+    #[cfg(test)] // the app builds it with Default; the tests use new()
     pub fn new() -> Self {
         Self::default()
     }

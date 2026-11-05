@@ -405,7 +405,7 @@ mod system_prompt_text_tests {
     }
 
     #[test]
-    fn keeps_the_approval_and_authorization_rules() {
+    fn keeps_the_allow_and_only_when_asked_rules() {
         assert!(SYSTEM_PROMPT.contains("Allow"));
         assert!(SYSTEM_PROMPT.contains("when the user asks you to"));
     }

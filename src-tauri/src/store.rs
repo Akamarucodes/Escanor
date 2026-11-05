@@ -72,6 +72,7 @@ pub struct Store {
 }
 
 impl Store {
+    #[cfg(test)] // the tests use an in-memory database; the app opens a file
     pub fn open_in_memory() -> R<Store> {
         Store::init(Connection::open_in_memory().map_err(err)?)
     }
