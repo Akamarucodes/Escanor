@@ -17,7 +17,9 @@
     "check:voice-wiring": "node scripts/check-voice-wiring.mjs",
     "check:polish": "node scripts/check-polish.mjs",
     "check:chat-state": "node scripts/check-chat-state.mjs",
-    "check:actions": "node scripts/check-actions.mjs"
+    "check:actions": "node scripts/check-actions.mjs",
+    "check:mic": "node scripts/check-mic.mjs",
+    "check:mic-wiring": "node scripts/check-mic-wiring.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -4,6 +4,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
+import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak } from "./mic.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -465,7 +466,7 @@ import { actionRows, renderActions } from "./actions-ui.js";
     if (busy) return;
     stopPreview();
     Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-p") === p ? "true" : "false"); });
-    micOn = false; $("mic").setAttribute("aria-pressed", "false");
+    cancelTake();
     if (p === "idle") world.mode = "idle";
     else if (p === "working") { world.mode = "processing"; setStatus("ANALYZING..."); }
     else if (p === "speaking") world.mode = "speaking";
@@ -475,14 +476,73 @@ import { actionRows, renderActions } from "./actions-ui.js";
       go(); previewTimer = setInterval(go, 1800);
     }
   }
-  var micOn = false;
-  $("mic").addEventListener("click", function () {
-    if (busy) return;
-    stopPreview(); micOn = !micOn; this.setAttribute("aria-pressed", micOn ? "true" : "false");
-    Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.setAttribute("aria-pressed", "false"); });
-    world.mode = micOn ? "listening" : "idle"; setStatus(micOn ? "LISTENING..." : "");
-  });
   Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.addEventListener("click", function () { setPreview(b.getAttribute("data-p")); }); });
+
+  /* ================= Mic input (P11) ================= */
+  /* Click the mic, speak, click it again: the take becomes text through the transcribe_audio command (Whisper) and is put
+     in the composer for the user to read, change and send. Nothing is sent automatically. */
+  var micState = "idle"; /* idle | starting | recording | transcribing */
+  var recorder = createRecorder({
+    getUserMedia: navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? function (constraints) { return navigator.mediaDevices.getUserMedia(constraints); } : null,
+    AudioContext: window.AudioContext || window.webkitAudioContext
+  }, function () { if (micState === "recording") endTake(); }, function (why) {
+    if (micState !== "recording") return;
+    /* the take ended by itself: after speech and a pause it is transcribed like a click; a take with no speech at all is dropped */
+    if (why === "no-speech") { cancelTake(); setStatus("NO SPEECH HEARD. CLICK THE MIC AND TRY AGAIN"); return; }
+    endTake();
+  });
+
+  function setMic(state) {
+    micState = state;
+    var b = $("mic");
+    b.setAttribute("aria-pressed", state === "recording" ? "true" : "false");
+    b.disabled = state === "transcribing";
+  }
+  function idleIfFree() { if (!busy) { world.mode = "idle"; setStatus(""); } }
+
+  function startTake() {
+    stopPreview(); stopSpeech();
+    Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.setAttribute("aria-pressed", "false"); });
+    setMic("starting"); setStatus("OPENING THE MICROPHONE...");
+    recorder.start().then(function () {
+      setMic("recording");
+      world.mode = "listening"; setStatus("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
+    }).catch(function (err) {
+      console.error("mic start failed", err);
+      setMic("idle"); world.mode = "idle"; setStatus(explainMicError(err));
+    });
+  }
+
+  function endTake() {
+    setMic("transcribing"); setStatus("TRANSCRIBING...");
+    if (!busy) world.mode = "processing";
+    recorder.stop().then(function (samples) {
+      var verdict = judgeTake(samples);
+      if (!verdict.ok) { setStatus(verdict.message); return null; }
+      return T.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
+        var said = String(text || "").trim();
+        if (!said) { setStatus("NO SPEECH HEARD. TRY AGAIN"); return; }
+        $("input").value = joinTranscript($("input").value, said);
+        $("input").dispatchEvent(new Event("input"));
+        $("input").focus();
+        setStatus("");
+      });
+    }).catch(function (err) {
+      console.error("transcribe failed", err);
+      setStatus(explainTranscribeError(err));
+    }).then(function () { setMic("idle"); if (!busy) world.mode = "idle"; });
+  }
+
+  function cancelTake() {
+    if (micState === "recording") { recorder.cancel(); setMic("idle"); idleIfFree(); }
+  }
+
+  $("mic").addEventListener("click", function () {
+    if (micState === "transcribing" || micState === "starting") return;
+    if (micState === "recording") { endTake(); return; }
+    if (busy) return;
+    startTake();
+  });
 
   /* ================= Skills map ================= */
   var COLORS = { pkg: [207, 233, 255], skill: [180, 186, 196], proj: [242, 184, 75], file: [201, 149, 79], int: [255, 255, 255], tool: [122, 162, 247], leaf: [160, 200, 235] };

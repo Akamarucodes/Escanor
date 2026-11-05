@@ -158,6 +158,8 @@ button { cursor: pointer; }
 .icon-btn { background: none; color: var(--ink-dim); }
 .icon-btn:hover { color: var(--ink); background: var(--void); }
 .icon-btn[aria-pressed="true"] { color: #04121b; background: var(--glow); }
+.icon-btn:disabled { opacity: 0.45; cursor: default; }
+.icon-btn:disabled:hover { color: var(--ink-dim); background: none; }
 .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .send { background: var(--glow); color: #04121b; font-weight: 600; font-size: 17px; }
 .send:hover { background: #b6e8ff; }

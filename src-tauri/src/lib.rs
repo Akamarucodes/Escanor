@@ -7,6 +7,7 @@ mod chat;
 mod sse;
 mod store;
 mod sandbox;
+mod stt;
 #[allow(dead_code)] // wired into the app in the next step
 mod tts;
 mod voice;
@@ -41,7 +42,8 @@ pub fn run() {
             voice_cmd::list_voices,
             voice_cmd::set_voice_choice,
             voice_cmd::speak,
-            voice_cmd::stop_speaking
+            voice_cmd::stop_speaking,
+            voice_cmd::transcribe_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

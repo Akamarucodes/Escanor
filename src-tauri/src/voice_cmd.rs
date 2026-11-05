@@ -86,6 +86,19 @@ pub fn stop_speaking(speaker: tauri::State<'_, Speaker>) -> bool {
     crate::voice::stop(speaker.inner())
 }
 
+/// Turns a recorded take (a 16 kHz mono WAV as base64 text) into text with Whisper. Runs on a worker thread so the window
+/// stays responsive while the model works. No speech gives an empty string.
+#[tauri::command]
+pub async fn transcribe_audio(app: tauri::AppHandle, wav_base64: String) -> Result<String, String> {
+    use tauri::Manager;
+    let voice_dir = tts::voice_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?);
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::stt::transcribe_base64(&voice_dir, &wav_base64, crate::stt::TRANSCRIBE_TIMEOUT)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,5 +132,23 @@ mod tests {
     fn the_player_is_afplay_and_the_speech_timeout_is_finite() {
         assert_eq!(PLAYER, "/usr/bin/afplay");
         assert!(SPEAK_TIMEOUT.as_secs() >= 10 && SPEAK_TIMEOUT.as_secs() <= 120);
+    }
+
+    // Needs the Alba voice and faster-whisper installed in the voice folder of the app data (see the install step);
+    // run with --ignored. Piper says a phrase, the real helper transcribes it, and no take file may be left behind.
+    #[test]
+    #[ignore]
+    fn real_speech_is_heard_as_the_words_that_were_spoken() {
+        let home = std::env::var("HOME").unwrap();
+        let dir = tts::voice_dir(&std::path::Path::new(&home).join("Library/Application Support/com.vivekkumar.escanor"));
+        let wav_path = std::env::temp_dir().join(format!("escanor-stt-real-{}.wav", std::process::id()));
+        tts::synthesize(&dir, "en_GB-alba-medium", "Open the settings", &wav_path, Duration::from_secs(60)).unwrap();
+        let bytes = std::fs::read(&wav_path).unwrap();
+        let _ = std::fs::remove_file(&wav_path);
+        let started = std::time::Instant::now();
+        let text = crate::stt::transcribe_wav(&dir, &bytes, crate::stt::TRANSCRIBE_TIMEOUT).unwrap();
+        println!("heard {text:?} in {:?}", started.elapsed());
+        assert!(text.to_lowercase().contains("settings"), "heard {text:?}");
+        assert_eq!(std::fs::read_dir(dir.join("takes")).map(|d| d.count()).unwrap_or(0), 0);
     }
 }
