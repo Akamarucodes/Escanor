@@ -6,6 +6,7 @@ mod backend;
 mod chat;
 mod sse;
 mod store;
+mod toolpath;
 mod sandbox;
 mod stt;
 #[allow(dead_code)] // wired into the app in the next step

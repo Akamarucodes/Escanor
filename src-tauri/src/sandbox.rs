@@ -145,7 +145,7 @@ pub fn run_node_tests(
         .arg("--test")
         .current_dir(root)
         .env_clear()
-        .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("PATH", crate::toolpath::cached_app_path())
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

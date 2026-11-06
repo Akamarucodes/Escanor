@@ -71,11 +71,14 @@ function clamp(x, lo, hi) { return x < lo ? lo : x > hi ? hi : x; }
    loudness (rms) of one block and how long the block lasts, and returns "silence" once speech has been heard and
    END_SILENCE_S of quiet followed, "no-speech" once NO_SPEECH_S passed without speech, otherwise null. It reports once. */
 export function createEndpointer() {
-  var floor, elapsed, speechRun, speechSeen, silentRun, done;
-  function reset() { floor = null; elapsed = 0; speechRun = 0; speechSeen = false; silentRun = 0; done = false; }
+  var floor, elapsed, speechRun, speechSeen, silentRun, done, maxLevel, threshold;
+  function reset() { floor = null; elapsed = 0; speechRun = 0; speechSeen = false; silentRun = 0; done = false; maxLevel = 0; threshold = 0; }
   reset();
   return {
     get elapsed() { return elapsed; },
+    get maxLevel() { return maxLevel; }, /* the loudest block fed so far */
+    get floor() { return floor === null ? 0 : floor; }, /* the room level it measured */
+    get threshold() { return threshold; }, /* the level a block must pass to count as speech */
     reset: reset,
     feed: function (level, seconds) {
       if (done) return null;
@@ -83,9 +86,12 @@ export function createEndpointer() {
       /* the room level: follows quiet down at once, rises only slowly, so speech cannot raise it much */
       if (floor === null || level < floor) floor = level; else floor += (level - floor) * Math.min(1, 0.1 * seconds);
       var startAt = clamp(floor * 3, 0.012, 0.05); /* above this is sound; the cap keeps a take that begins with speech from hiding it */
+      threshold = startAt;
+      if (level > maxLevel) maxLevel = level;
       var endAt = clamp(floor * 2, 0.008, 0.03); /* below this is quiet */
       if (!speechSeen) {
-        speechRun = level > startAt ? speechRun + seconds : 0;
+        /* sound adds to the run; a quiet block only takes half as much off, so the dips between syllables and words do not reset it, while a lone click still fades away */
+        speechRun = level > startAt ? speechRun + seconds : Math.max(0, speechRun - seconds / 2);
         if (speechRun >= SPEECH_MIN_S - 1e-9) speechSeen = true;
       } else {
         silentRun = level < endAt ? silentRun + seconds : 0;
@@ -103,6 +109,20 @@ export function judgeTake(samples) {
   if (seconds < MIN_SECONDS) return { ok: false, reason: "short", message: "TOO SHORT. CLICK THE MIC, SPEAK, THEN CLICK IT AGAIN" };
   if (peak(samples) < MIN_PEAK) return { ok: false, reason: "quiet", message: "I HEARD NO SOUND. CHECK THE MICROPHONE" };
   return { ok: true, seconds: seconds };
+}
+
+/* A short description of a 16 kHz take for the status line: its length and the loudest sample, before any normalizing.
+   It tells a recording that was silent from one that held sound Whisper did not accept as speech. */
+export function describeTake(samples) {
+  return (samples.length / TARGET_RATE).toFixed(1) + " S, PEAK " + peak(samples).toFixed(3);
+}
+
+/* What the endpointer saw in a take, for the status line when it heard no speech: the loudest block, the room level and
+   the level a block had to pass. If LOUDEST stays under NEEDS, the sound was too quiet to count as speech. */
+export function describeLevels(levels) {
+  var l = levels || {};
+  function n(v) { return (typeof v === "number" && isFinite(v) ? v : 0).toFixed(3); }
+  return "LOUDEST " + n(l.loudest) + ", ROOM " + n(l.floor) + ", NEEDS " + n(l.threshold);
 }
 
 /* 16-bit PCM mono WAV with the canonical 44 byte header. */
@@ -173,6 +193,8 @@ export function createRecorder(deps, onLimit, onEnd) {
 
   var self = {
     get recording() { return recording; },
+    /* What the endpointer saw in the latest take; it stays readable after cancel and starts over with the next take. */
+    get levels() { return { loudest: endpointer.maxLevel, floor: endpointer.floor, threshold: endpointer.threshold }; },
     start: function () {
       if (recording || starting) return Promise.reject(new Error("already recording"));
       if (!deps || typeof deps.getUserMedia !== "function") return Promise.reject(new Error("unsupported"));

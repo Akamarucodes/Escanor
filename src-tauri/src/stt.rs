@@ -230,7 +230,8 @@ fn write_take(takes_dir: &Path, wav: &[u8]) -> Result<Take, String> {
 }
 
 /// Transcribes one recording with `interp` running the helper. The recording is checked first, written to `takes_dir`
-/// for the helper to read, and deleted again whatever happens. No speech gives Ok("").
+/// for the helper to read, and deleted again whatever happens, except that a take with no text is kept as
+/// `last-empty-take.wav` (replacing the previous one). No speech gives Ok("").
 pub fn transcribe_with(
     interp: &Interpreter,
     helper: &Path,
@@ -246,9 +247,21 @@ pub fn transcribe_with(
     args.extend(stt_args(helper, &take.0, model));
     let done = run_capture(&interp.program, &args, timeout)?;
     match done.code {
-        Some(0) => Ok(done.stdout.trim().to_string()),
+        Some(0) => {
+            let text = done.stdout.trim().to_string();
+            if text.is_empty() {
+                // keep the newest take that Whisper found nothing in, so a missed word can be examined; best effort
+                let _ = std::fs::rename(&take.0, last_empty_take_path(takes_dir));
+            }
+            Ok(text)
+        }
         code => Err(explain_failure(code, &done.stderr)),
     }
+}
+
+/// The one recording kept for debugging: the newest take that came back without text. Each new empty take replaces it.
+pub fn last_empty_take_path(takes_dir: &Path) -> PathBuf {
+    takes_dir.join("last-empty-take.wav")
 }
 
 /// Transcribes one recording with the Python of the voice folder (`python3 -I`, so nothing in the folder can shadow a module).
@@ -593,6 +606,65 @@ mod tests {
         let d = temp_dir("silence");
         let text = transcribe_with(&sh("exit 0"), &d.join("t.py"), &d.join("takes"), &wav(100), "small.en", SEC).unwrap();
         assert_eq!(text, "");
+    }
+
+    // ---- the last take that came back empty is kept, so a missed word can be examined (P11 mic debugging)
+
+    #[test]
+    fn a_take_with_no_text_is_kept_as_the_last_empty_take() {
+        let d = temp_dir("keep-empty");
+        let takes = d.join("takes");
+        let mut bytes = wav(300);
+        for (i, b) in bytes.iter_mut().enumerate().skip(44) {
+            *b = (i % 7) as u8;
+        }
+        let text = transcribe_with(&sh("exit 0"), &d.join("t.py"), &takes, &bytes, "small.en", SEC).unwrap();
+        assert_eq!(text, "");
+        assert_eq!(last_empty_take_path(&takes), takes.join("last-empty-take.wav"));
+        assert_eq!(std::fs::read(last_empty_take_path(&takes)).unwrap(), bytes);
+        assert_eq!(files_in(&takes), 1);
+    }
+
+    #[test]
+    fn output_that_is_only_whitespace_counts_as_no_text() {
+        let d = temp_dir("keep-blank");
+        let takes = d.join("takes");
+        let text = transcribe_with(&sh("echo '   '"), &d.join("t.py"), &takes, &wav(100), "small.en", SEC).unwrap();
+        assert_eq!(text, "");
+        assert!(last_empty_take_path(&takes).is_file());
+        assert_eq!(files_in(&takes), 1);
+    }
+
+    #[test]
+    fn a_newer_empty_take_replaces_the_older_one() {
+        let d = temp_dir("keep-replace");
+        let takes = d.join("takes");
+        let first = wav(100);
+        let second = wav(200);
+        transcribe_with(&sh("exit 0"), &d.join("t.py"), &takes, &first, "small.en", SEC).unwrap();
+        transcribe_with(&sh("exit 0"), &d.join("t.py"), &takes, &second, "small.en", SEC).unwrap();
+        assert_eq!(std::fs::read(last_empty_take_path(&takes)).unwrap(), second);
+        assert_eq!(files_in(&takes), 1);
+    }
+
+    #[test]
+    fn a_take_with_text_is_still_deleted_and_leaves_the_kept_empty_take_alone() {
+        let d = temp_dir("keep-text");
+        let takes = d.join("takes");
+        let empty = wav(100);
+        transcribe_with(&sh("exit 0"), &d.join("t.py"), &takes, &empty, "small.en", SEC).unwrap();
+        transcribe_with(&sh("echo hello"), &d.join("t.py"), &takes, &wav(200), "small.en", SEC).unwrap();
+        assert_eq!(files_in(&takes), 1);
+        assert_eq!(std::fs::read(last_empty_take_path(&takes)).unwrap(), empty);
+    }
+
+    #[test]
+    fn a_failed_take_is_not_kept_as_an_empty_take() {
+        let d = temp_dir("keep-fail");
+        let takes = d.join("takes");
+        let _ = transcribe_with(&sh("echo 'error: x' >&2; exit 11"), &d.join("t.py"), &takes, &wav(100), "small.en", SEC).unwrap_err();
+        assert!(!last_empty_take_path(&takes).exists());
+        assert_eq!(files_in(&takes), 0);
     }
 
     #[test]

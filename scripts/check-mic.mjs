@@ -58,6 +58,10 @@ add('judgeTake: under 0.4 s is too short', t(() => { const r = m.judgeTake(new F
 add('judgeTake: silence is reported as no sound', t(() => { const r = m.judgeTake(new Float32Array(32000)); return r.ok === false && r.reason === 'quiet' && r.message.length > 0; }));
 add('judgeTake: normal audio passes with its length in seconds', t(() => { const r = m.judgeTake(new Float32Array(32000).fill(0.2)); return r.ok === true && r.seconds === 2; }));
 add('judgeTake: a take just over the minimum passes', t(() => m.judgeTake(new Float32Array(6500).fill(0.2)).ok === true));
+add('describeTake: 2 s at a peak of 0.2 reads "2.0 S, PEAK 0.200"', t(() => m.describeTake(new Float32Array(32000).fill(0.2)) === '2.0 S, PEAK 0.200'));
+add('describeTake: an empty take reads "0.0 S, PEAK 0.000"', t(() => m.describeTake(new Float32Array(0)) === '0.0 S, PEAK 0.000'));
+add('describeTake: the peak is of the raw samples and uses the absolute value (negative -0.05 reads 0.050)', t(() => m.describeTake(new Float32Array(16000).fill(-0.05)) === '1.0 S, PEAK 0.050'));
+add('describeTake: 3.94 s rounds to one decimal and a 0.0123 peak to three', t(() => { const a = new Float32Array(63040); a[10] = 0.0123; return m.describeTake(a) === '3.9 S, PEAK 0.012'; }));
 
 // ---- encodeWav
 add('encodeWav: 44 byte header plus 2 bytes per sample', t(() => m.encodeWav(f32([0, 0.5, -0.5]), 16000).length === 44 + 6));
@@ -133,8 +137,23 @@ add('endpointer: it reports once and then stays quiet', t(() => { const e = m.cr
 add('endpointer: quiet speech (0.02) is heard as speech', t(() => { const e = m.createEndpointer(); const o = run(e, [[0.002, B, 5], [0.02, B, 10], [0.002, B, 20]]); return o && o.r === 'silence'; }));
 add('endpointer: reset starts a new take from zero', t(() => { const e = m.createEndpointer(); run(e, [[0.1, B, 10], [0.003, B, 20]]); e.reset(); return e.elapsed === 0 && run(e, [[0.1, B, 10], [0.003, B, 20]]).r === 'silence'; }));
 
+// ---- speech with short dips (the real block is 4096 samples at 48 kHz = 85 ms, so 3 blocks in a row are needed to reach 0.2 s)
+const RB = 4096 / 48000;
+add('endpointer: speech that dips below the threshold between syllables (2 loud blocks, 1 quiet, repeated) is still recognised and the take then ends by itself', t(() => { const e = m.createEndpointer(); const seq = []; for (let i = 0; i < 12; i++) seq.push([0.03, RB, 2], [0.004, RB, 1]); seq.push([0.003, RB, 40]); const o = run(e, seq); return o && o.r === 'silence'; }));
+add('endpointer: one loud block (a click) every second is never taken for speech', t(() => { const e = m.createEndpointer(); const seq = []; for (let i = 0; i < 8; i++) seq.push([0.1, RB, 1], [0.003, RB, 11]); const o = run(e, seq); return o === null || o.r === 'no-speech'; }));
+add('endpointer: a single 2-block burst (0.17 s) followed by silence is still not speech', t(() => { const e = m.createEndpointer(); return run(e, [[0.003, RB, 10], [0.1, RB, 2], [0.003, RB, 60]]) === null; }));
+
 // ---- recorder + endpointer: the recorder tells the caller when the take ended by itself
 const feedV = (e, n, v) => e.proc().onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(n).fill(v) } });
+
+// ---- what the endpointer saw: the loudest block, the room level, the level that counts as speech
+add('endpointer: maxLevel is the loudest block fed so far', t(() => { const e = m.createEndpointer(); e.feed(0.002, B); e.feed(0.015, B); e.feed(0.004, B); return e.maxLevel === 0.015; }));
+add('endpointer: reset puts maxLevel, floor and threshold back to 0', t(() => { const e = m.createEndpointer(); e.feed(0.05, B); e.reset(); return e.maxLevel === 0 && e.floor === 0 && e.threshold === 0; }));
+add('endpointer: in a quiet room (0.002) the threshold is the 0.012 minimum', t(() => { const e = m.createEndpointer(); for (let i = 0; i < 5; i++) e.feed(0.002, B); return e.floor === 0.002 && e.threshold === 0.012; }));
+add('endpointer: in a louder room (0.01) the threshold is 3 times the room level (0.03)', t(() => { const e = m.createEndpointer(); for (let i = 0; i < 5; i++) e.feed(0.01, B); return e.floor === 0.01 && Math.abs(e.threshold - 0.03) < 1e-9; }));
+add('describeLevels: reads "LOUDEST 0.025, ROOM 0.004, NEEDS 0.012" with three decimals', t(() => m.describeLevels({ loudest: 0.0254, floor: 0.0041, threshold: 0.0123 }) === 'LOUDEST 0.025, ROOM 0.004, NEEDS 0.012'));
+add('describeLevels: missing values read as zero', t(() => m.describeLevels(null) === 'LOUDEST 0.000, ROOM 0.000, NEEDS 0.000' && m.describeLevels({}) === 'LOUDEST 0.000, ROOM 0.000, NEEDS 0.000'));
+add('recorder: levels reports the loudest block of the take, also after cancel, and starts again from 0 on the next take', t(() => { const e = makeEnv(); const r = m.createRecorder(e.deps, null, null); return r.start().then(() => { for (let i = 0; i < 6; i++) feedV(e, 4096, 0.002); for (let i = 0; i < 6; i++) feedV(e, 4096, 0.12); const during = r.levels; r.cancel(); const after = r.levels; return r.start().then(() => { const fresh = r.levels; r.cancel(); return during.loudest.toFixed(3) === '0.120' && after.loudest.toFixed(3) === '0.120' && during.floor > 0 && during.threshold >= 0.012 && fresh.loudest === 0; }); }); }));
 add('recorder: onEnd is called once with "silence" after speech then 1.4 s of quiet (48 kHz blocks of 4096)', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.002); for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); r.cancel(); return calls.length === 1 && calls[0] === 'silence'; }); }));
 add('recorder: onEnd is not called while the person is still speaking', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 100; i++) feedV(e, 4096, 0.12); r.cancel(); return calls.length === 0; }); }));
 add('recorder: a new take after the first starts with a fresh endpointer', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); return r.stop(); }).then(() => r.start()).then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); r.cancel(); return calls.length === 2; }); }));

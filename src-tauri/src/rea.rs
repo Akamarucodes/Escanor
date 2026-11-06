@@ -428,6 +428,7 @@ pub fn run_analysis(
         .ok_or_else(|| "the evidence path is not valid UTF-8".to_string())?;
 
     let mut child = Command::new("npx")
+        .env("PATH", crate::toolpath::cached_app_path())
         .args(rea_args(path, out_str))
         .process_group(0)
         .stdin(Stdio::null())

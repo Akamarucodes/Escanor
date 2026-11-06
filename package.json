@@ -19,7 +19,8 @@
     "check:chat-state": "node scripts/check-chat-state.mjs",
     "check:actions": "node scripts/check-actions.mjs",
     "check:mic": "node scripts/check-mic.mjs",
-    "check:mic-wiring": "node scripts/check-mic-wiring.mjs"
+    "check:mic-wiring": "node scripts/check-mic-wiring.mjs",
+    "check:bundle": "node scripts/check-bundle-config.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

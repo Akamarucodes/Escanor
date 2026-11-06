@@ -4,7 +4,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
-import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak } from "./mic.js";
+import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -487,8 +487,8 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     AudioContext: window.AudioContext || window.webkitAudioContext
   }, function () { if (micState === "recording") endTake(); }, function (why) {
     if (micState !== "recording") return;
-    /* the take ended by itself: after speech and a pause it is transcribed like a click; a take with no speech at all is dropped */
-    if (why === "no-speech") { cancelTake(); setStatus("NO SPEECH HEARD. CLICK THE MIC AND TRY AGAIN"); return; }
+    /* ended by itself (a pause after speech, or no speech found): transcribe it like a click, since Whisper's voice filter
+       decides if words are in it and a misjudged quiet take must not be thrown away unheard */
     endTake();
   });
 
@@ -521,7 +521,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       if (!verdict.ok) { setStatus(verdict.message); return null; }
       return T.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
-        if (!said) { setStatus("NO SPEECH HEARD. TRY AGAIN"); return; }
+        if (!said) { setStatus("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
         $("input").value = joinTranscript($("input").value, said);
         $("input").dispatchEvent(new Event("input"));
         $("input").focus();
