@@ -1,7 +1,76 @@
-# Tauri + Vanilla
+# Escanor
 
-This template should help get you started developing with Tauri in vanilla HTML, CSS and Javascript.
+Escanor is a desktop chat app for studying software. You point it at an app, a binary or a feature, it runs REA on it, shows the evidence REA found (with REA's own limits and confidence), and can write a small similar feature into a sandbox folder and run its tests. Every analysis, file write, test run, remember and forget waits for your Allow, and each one is listed under Settings > Activity.
 
-## Recommended IDE Setup
+Version 0.1.0. Made with Tauri (Rust and plain JavaScript). Replies come from free Gemini models through your own API key.
 
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+## What it is
+
+- Chat with history and tabs, the Escanor orb, and a Skills map built from your saved analyses.
+- Tools, each behind an Allow card: analyze a JavaScript or Electron app folder with REA, write a file into the sandbox, run the sandbox tests, remember a fact, forget a fact.
+- Optional voice: spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`).
+
+## Install
+
+1. Open `escanor_0.1.0_aarch64.dmg` and drag `escanor.app` into Applications.
+2. The app is for Apple Silicon Macs only. It will not run on an Intel Mac.
+3. The app is not signed with an Apple Developer ID and is not notarized, so macOS may refuse to open it the first time. If that happens, allow it under System Settings > Privacy & Security. This has not been tested on another Mac yet; it was only run on the Mac it was built on.
+
+## First run
+
+Open Settings. It has these sections, in this order:
+
+1. **API key.** Paste a free Gemini key (get one at aistudio.google.com/apikey) and click Save key. Without a key, chat shows "No Gemini API key is available". Use Replace key or Remove key to change it later.
+2. **Voice.** Choose the voice and use Preview. "Speak replies" turns spoken answers on or off.
+3. **Voice setup.** Voice needs extra parts that are not inside the app. Each shows Installed or Missing. Click Install voice components to install what is missing. This needs an internet connection: it creates a Python environment, installs the speech packages with pip using `/usr/bin/python3` (the Python that comes with Apple's Command Line Tools), and downloads the two voices and the Whisper model. On the author's Mac this took about 3 minutes.
+4. **Activity.** The log of every tool call that reached an Allow prompt, with what you chose and the result.
+
+The first time you use the microphone, macOS asks for permission.
+
+## What it needs
+
+- macOS on Apple Silicon, an internet connection, and a Gemini API key.
+- Node.js for analyses (`npx` runs REA) and for the sandbox tests (`node`). Node.js is not bundled; install it yourself. The author used Node 24.
+- For voice: Apple's Command Line Tools (for `/usr/bin/python3`) and the Voice setup step above.
+
+## Where things are kept
+
+- The API key is in the macOS Keychain (service `com.vivekkumar.escanor`, account `gemini-api-key`). It is never written to a file and is never shown again in the app.
+- Chats, facts, saved analyses and the activity log are in `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder).
+- Files the agent writes go only into the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing.
+
+## Build it yourself
+
+You need Rust, Node.js and Xcode Command Line Tools.
+
+```
+npm install
+npm run tauri dev
+npm run tauri build -- --bundles dmg
+```
+
+The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.1.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
+
+Tests:
+
+```
+cd src-tauri && cargo test --lib
+npm run check:port
+npm run check:readme
+```
+
+Every other `npm run check:*` script in `package.json` is a JavaScript check; the Rust build must also give no warnings (`bash scripts/check-rust-warnings.sh`).
+
+## Credits
+
+- Voice Alba: Alba speech corpus by Valentini-Botinhao and Yamagishi, University of Edinburgh, 2019, licensed CC BY 4.0, used through Piper (`en_GB-alba-medium`). The credit is shown in the app wherever this voice is used.
+- Voice Jenny: Jenny (Dioco), Piper `en_GB-jenny_dioco-medium`. Its dataset requires the attribution "Jenny (Dioco)" wherever its audio plays; the app shows it.
+- Piper (text to speech), faster-whisper (speech to text) and REA (github.com/morluto/rea, the analysis tool) are separate projects with their own licences; see their pages.
+- The orb is ported from the MIT-licensed Elfie assistant (github.com/izumiishikawa/elfie-assistant).
+
+## Known limits
+
+- macOS on Apple Silicon only. There is no Windows build and none for Intel Macs; parts of the code use macOS-only programs.
+- Chat does not work without a Gemini key, and the free Gemini models have daily limits.
+- Analyses of whole large apps can hit REA's own time limit. The sandbox test runner can reach the network.
+- Voice setup was run for real only on one Mac, once.
