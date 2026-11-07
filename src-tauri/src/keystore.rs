@@ -1,7 +1,6 @@
 /// Thin wrapper around the macOS Keychain (keyring crate, v1 API).
 /// All functions take service/account so tests can use a throwaway entry.
 
-#[cfg(test)] // only the keychain test uses it until the app saves keys from a settings screen
 pub fn save_secret(service: &str, account: &str, secret: &str) -> Result<(), String> {
     let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
     entry.set_password(secret).map_err(|e| e.to_string())
@@ -12,7 +11,6 @@ pub fn load_secret(service: &str, account: &str) -> Result<String, String> {
     entry.get_password().map_err(|e| e.to_string())
 }
 
-#[cfg(test)] // only the keychain test uses it until the app removes keys from a settings screen
 pub fn delete_secret(service: &str, account: &str) -> Result<(), String> {
     let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
     entry.delete_credential().map_err(|e| e.to_string())

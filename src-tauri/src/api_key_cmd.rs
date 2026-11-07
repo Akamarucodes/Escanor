@@ -1,0 +1,102 @@
+// API key commands (P11): save, check and remove the Gemini key in the macOS Keychain from Settings.
+// The rules for a pasted key live in api_key.rs (tested there). Tests are written before the code (red first).
+
+use crate::chat::{GEMINI_ACCOUNT, KEYCHAIN_SERVICE};
+use crate::keystore::{delete_secret, load_secret, save_secret};
+
+/// Is a key saved under `service`/`account`?
+pub fn key_saved(service: &str, account: &str) -> bool {
+    load_secret(service, account).is_ok()
+}
+
+/// Checks the pasted key with `clean_key`, then saves it (replacing an older one). A refused key saves nothing.
+pub fn save_key(service: &str, account: &str, raw: &str) -> Result<(), String> {
+    let key = crate::api_key::clean_key(raw)?;
+    save_secret(service, account, &key)
+}
+
+/// Removes the key. A key that is not there is not an error.
+pub fn remove_key(service: &str, account: &str) -> Result<(), String> {
+    if !key_saved(service, account) {
+        return Ok(());
+    }
+    delete_secret(service, account)
+}
+
+/// True when a Gemini key is saved (the key itself is never sent to the UI).
+#[tauri::command]
+pub fn api_key_status() -> bool {
+    key_saved(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+}
+
+/// Saves the Gemini key the user pasted into Settings.
+#[tauri::command]
+pub fn save_api_key(key: String) -> Result<(), String> {
+    save_key(KEYCHAIN_SERVICE, GEMINI_ACCOUNT, &key)
+}
+
+/// Removes the saved Gemini key.
+#[tauri::command]
+pub fn remove_api_key() -> Result<(), String> {
+    remove_key(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::keystore::load_secret;
+
+    const SERVICE: &str = "com.vivekkumar.escanor.test";
+
+    fn account(tag: &str) -> String {
+        format!("keytest-{tag}-{}", std::process::id())
+    }
+
+    #[test]
+    fn a_saved_key_is_reported_loaded_and_trimmed_then_removed() {
+        let a = account("roundtrip");
+        assert!(!key_saved(SERVICE, &a));
+        save_key(SERVICE, &a, "  AIzaSy-test-key-123\n").unwrap();
+        assert!(key_saved(SERVICE, &a));
+        assert_eq!(load_secret(SERVICE, &a).unwrap(), "AIzaSy-test-key-123");
+        remove_key(SERVICE, &a).unwrap();
+        assert!(!key_saved(SERVICE, &a));
+    }
+
+    #[test]
+    fn removing_a_key_that_is_not_there_is_fine() {
+        let a = account("absent");
+        assert_eq!(remove_key(SERVICE, &a), Ok(()));
+        assert_eq!(remove_key(SERVICE, &a), Ok(()));
+    }
+
+    #[test]
+    fn a_bad_key_is_refused_and_nothing_is_saved() {
+        let a = account("bad");
+        assert!(save_key(SERVICE, &a, "has a space").is_err());
+        assert!(save_key(SERVICE, &a, "   ").is_err());
+        assert!(!key_saved(SERVICE, &a));
+    }
+
+    #[test]
+    fn saving_again_replaces_the_old_key() {
+        let a = account("replace");
+        save_key(SERVICE, &a, "first-key").unwrap();
+        save_key(SERVICE, &a, "second-key").unwrap();
+        assert_eq!(load_secret(SERVICE, &a).unwrap(), "second-key");
+        remove_key(SERVICE, &a).unwrap();
+    }
+
+    #[test]
+    fn a_failed_save_does_not_leak_the_key_in_the_error() {
+        let a = account("leak");
+        let err = save_key(SERVICE, &a, "LEAKCHECK has space").unwrap_err();
+        assert!(!err.contains("LEAKCHECK"), "{err}");
+    }
+
+    #[test]
+    fn both_places_that_read_the_key_explain_a_missing_key() {
+        assert!(include_str!("chat.rs").contains("missing_key_message"));
+        assert!(include_str!("backend.rs").contains("missing_key_message"));
+    }
+}

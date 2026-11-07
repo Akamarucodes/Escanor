@@ -1,4 +1,6 @@
 mod keystore;
+mod api_key;
+mod api_key_cmd;
 mod rea;
 mod agent;
 mod approval;
@@ -49,7 +51,10 @@ pub fn run() {
             voice_cmd::stop_speaking,
             voice_cmd::transcribe_audio,
             voice_setup_cmd::voice_setup_status,
-            voice_setup_cmd::run_voice_setup
+            voice_setup_cmd::run_voice_setup,
+            api_key_cmd::api_key_status,
+            api_key_cmd::save_api_key,
+            api_key_cmd::remove_api_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

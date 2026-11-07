@@ -64,7 +64,7 @@ pub const GEMINI_MODELS: [&str; 2] = ["gemini-flash-lite-latest", "gemma-4-26b-a
 /// If a model fails with a retryable error before any text arrives, the next model is tried.
 #[tauri::command]
 pub async fn chat_stream(messages: Vec<ChatMessage>, on_text: Channel<String>) -> Result<(), String> {
-    let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)?;
+    let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT).map_err(|e| crate::api_key::missing_key_message(&e))?;
     let client = reqwest::Client::new();
     let mut last_error = String::from("no model was tried");
     for model in GEMINI_MODELS.iter() {

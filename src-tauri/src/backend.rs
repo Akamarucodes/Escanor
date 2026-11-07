@@ -57,7 +57,7 @@ impl<'a> RealBackend<'a> {
 
 impl Backend for RealBackend<'_> {
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
-        let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)?;
+        let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT).map_err(|e| crate::api_key::missing_key_message(&e))?;
         let tools = tool_definitions();
         tauri::async_runtime::block_on(complete_async(&key, messages, &tools, on_text))
     }

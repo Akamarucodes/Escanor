@@ -3,6 +3,7 @@ import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { setupState, renderSetupPanel } from "./setup-ui.js";
+import { keyState, renderKeyPanel } from "./key-ui.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -195,6 +196,49 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
     });
   }
+  /* ================= Gemini API key (P11): the key is pasted in Settings and kept in the macOS Keychain ================= */
+  var keySaved = false;
+  var keyRun = { busy: false, error: "", notice: "" };
+  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun), document); }
+  function loadKey() {
+    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); }).catch(function (e) { console.error("api_key_status failed", e); });
+  }
+  function saveKey() {
+    if (keyRun.busy) return;
+    var field = $("keyBox").querySelector(".kp-input");
+    var pasted = field ? field.value : "";
+    keyRun = { busy: true, error: "", notice: "" };
+    drawKey();
+    T.invoke("save_api_key", { key: pasted }).then(function () {
+      keyRun = { busy: false, error: "", notice: "Key saved." };
+      return loadKey();
+    }).catch(function (e) {
+      console.error("save_api_key failed", e);
+      keyRun = { busy: false, error: String(e), notice: "" };
+      drawKey();
+    });
+    pasted = "";
+  }
+  function removeKey() {
+    if (keyRun.busy) return;
+    keyRun = { busy: true, error: "", notice: "" };
+    drawKey();
+    T.invoke("remove_api_key").then(function () {
+      keyRun = { busy: false, error: "", notice: "Key removed." };
+      return loadKey();
+    }).catch(function (e) {
+      console.error("remove_api_key failed", e);
+      keyRun = { busy: false, error: String(e), notice: "" };
+      drawKey();
+    });
+  }
+  $("keyBox").addEventListener("click", function (ev) {
+    if (ev.target.className === "kp-save") saveKey();
+    else if (ev.target.className === "kp-remove") removeKey();
+  });
+  $("keyBox").addEventListener("keydown", function (ev) {
+    if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); saveKey(); }
+  });
   /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet ================= */
   var setupView = null;
   var setupRun = { running: false, line: "", error: "" };
@@ -720,7 +764,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   function loadActions() {
     return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
   }
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); }
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); loadKey(); }
   function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });

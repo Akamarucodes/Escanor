@@ -17,6 +17,8 @@
     "check:voice-wiring": "node scripts/check-voice-wiring.mjs",
     "check:setup-ui": "node scripts/check-setup-ui.mjs",
     "check:setup-wiring": "node scripts/check-setup-wiring.mjs",
+    "check:key-ui": "node scripts/check-key-ui.mjs",
+    "check:key-wiring": "node scripts/check-key-wiring.mjs",
     "check:polish": "node scripts/check-polish.mjs",
     "check:chat-state": "node scripts/check-chat-state.mjs",
     "check:actions": "node scripts/check-actions.mjs",
