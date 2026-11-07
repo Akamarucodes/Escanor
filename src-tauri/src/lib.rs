@@ -13,6 +13,8 @@ mod stt;
 mod tts;
 mod voice;
 mod voice_cmd;
+mod voice_setup;
+mod voice_setup_cmd;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -26,6 +28,7 @@ pub fn run() {
             app.manage(std::sync::Mutex::new(store));
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
             app.manage(tts::Speaker::new());
+            app.manage(voice_setup::SetupLock::new());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -44,7 +47,9 @@ pub fn run() {
             voice_cmd::set_voice_choice,
             voice_cmd::speak,
             voice_cmd::stop_speaking,
-            voice_cmd::transcribe_audio
+            voice_cmd::transcribe_audio,
+            voice_setup_cmd::voice_setup_status,
+            voice_setup_cmd::run_voice_setup
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

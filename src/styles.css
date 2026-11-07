@@ -253,3 +253,15 @@ button { cursor: pointer; }
 .al-time { margin-left: auto; font-family: var(--font-mono); font-size: 10px; color: var(--ink-dim); }
 .al-detail { margin-top: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); overflow-wrap: anywhere; }
 .al-error { margin-top: 4px; font-size: 11px; color: #ffd59a; overflow-wrap: anywhere; }
+.setupbox { margin-top: 0; }
+.setuppanel { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); font-size: 12px; }
+.sp-part { display: flex; align-items: center; gap: 8px; }
+.sp-mark { font-family: var(--font-mono); font-size: 10px; min-width: 64px; }
+.sp-mark.ok { color: var(--glow); }
+.sp-mark.missing { color: var(--ink-dim); }
+.sp-label { color: var(--ink); overflow-wrap: anywhere; }
+.sp-install { align-self: flex-start; margin-top: 4px; background: none; border: 1px solid var(--glow-soft); color: var(--glow); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+.sp-install:disabled { opacity: 0.5; cursor: default; }
+.sp-note { font-family: var(--font-mono); font-size: 10px; color: var(--ink-dim); }
+.sp-line { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: var(--ink-dim); }
+.sp-error { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: #ff8a8a; overflow-wrap: anywhere; }

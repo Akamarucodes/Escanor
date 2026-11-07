@@ -2,6 +2,7 @@ import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, mapTr
 import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 import { panelState, renderVoicePanel } from "./voice-ui.js";
+import { setupState, renderSetupPanel } from "./setup-ui.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -194,6 +195,32 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
     });
   }
+  /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet ================= */
+  var setupView = null;
+  var setupRun = { running: false, line: "", error: "" };
+  function drawSetup() { renderSetupPanel($("setupBox"), setupState(setupView, setupRun), document); }
+  function loadSetup() {
+    return T.invoke("voice_setup_status").then(function (v) { setupView = v; drawSetup(); }).catch(function (e) { console.error("voice_setup_status failed", e); });
+  }
+  function runSetup() {
+    if (setupRun.running) return;
+    setupRun = { running: true, line: "Starting...", error: "" };
+    drawSetup();
+    var progress = new window.__TAURI__.core.Channel();
+    progress.onmessage = function (p) { setupRun.line = p.line; drawSetup(); };
+    T.invoke("run_voice_setup", { onProgress: progress }).then(function () {
+      setupRun = { running: false, line: "", error: "" };
+      return loadSetup().then(function () { return loadVoices(); });
+    }).catch(function (e) {
+      console.error("run_voice_setup failed", e);
+      setupRun = { running: false, line: "", error: String(e) };
+      drawSetup();
+      loadSetup();
+    });
+  }
+  $("setupBox").addEventListener("click", function (ev) {
+    if (ev.target.className === "sp-install") runSetup();
+  });
   $("voiceBox").addEventListener("change", function (ev) {
     var t = ev.target;
     if (t.className === "vp-select") {
@@ -693,7 +720,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   function loadActions() {
     return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
   }
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); }
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); }
   function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
