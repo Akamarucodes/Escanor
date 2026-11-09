@@ -4,6 +4,7 @@ import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay 
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { setupState, renderSetupPanel } from "./setup-ui.js";
 import { keyState, renderKeyPanel } from "./key-ui.js";
+import { armReveal } from "./reveal.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -790,6 +791,17 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     brand.frame(dt, now);
     requestAnimationFrame(loop);
   }
+  /* ================= Opening (P11): Rust shows this window after the splash window; the app then fades in ================= */
+  function revealEnv() {
+    var ev = window.__TAURI__ && window.__TAURI__.event;
+    return {
+      setTimeout: function (fn, ms) { return window.setTimeout(fn, ms); },
+      clearTimeout: function (t) { window.clearTimeout(t); },
+      listen: (ev && typeof ev.listen === "function") ? function (name, fn) { return window.__TAURI__.event.listen(name, fn); } : undefined,
+    };
+  }
+  try { armReveal(document.body, revealEnv()); } catch (e) { console.error("reveal failed", e); document.body.classList.remove("waiting"); }
+
   setStatus("");
   showDetail(0);
   requestAnimationFrame(loop);

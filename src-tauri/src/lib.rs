@@ -1,4 +1,5 @@
 mod keystore;
+mod launch;
 mod api_key;
 mod api_key_cmd;
 mod rea;
@@ -31,6 +32,7 @@ pub fn run() {
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
             app.manage(tts::Speaker::new());
             app.manage(voice_setup::SetupLock::new());
+            launch::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -31,7 +31,7 @@ button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
 
-.app { height: 100%; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
+.app { opacity: 1; transition: opacity 500ms ease; height: 100%; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
 
 /* rail */
 .rail { display: flex; flex-direction: column; gap: 12px; padding: 18px 14px; background: var(--void); border-right: 1px solid var(--line); min-height: 0; min-width: 0; }
@@ -276,3 +276,7 @@ button { cursor: pointer; }
 .kp-hint { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: var(--ink-dim); }
 .kp-notice { font-family: var(--font-mono); font-size: 10px; color: var(--glow); }
 .kp-error { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: #ff8a8a; overflow-wrap: anywhere; }
+
+/* ================= Opening (P11): the window stays see-through until Rust shows it after the splash window, then the app fades in ================= */
+.waiting .app { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) { .app { transition: none; } }

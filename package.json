@@ -20,6 +20,8 @@
     "check:key-ui": "node scripts/check-key-ui.mjs",
     "check:key-wiring": "node scripts/check-key-wiring.mjs",
     "check:readme": "node scripts/check-readme.mjs",
+    "check:reveal": "node scripts/check-reveal.mjs",
+    "check:splash-wiring": "node scripts/check-splash-wiring.mjs",
     "check:polish": "node scripts/check-polish.mjs",
     "check:chat-state": "node scripts/check-chat-state.mjs",
     "check:actions": "node scripts/check-actions.mjs",
