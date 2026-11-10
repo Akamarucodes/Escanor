@@ -49,6 +49,8 @@ function ico(b) {
 }
 
 const svg = (buf('design/icon.svg') || Buffer.alloc(0)).toString('utf8');
+const ids = [...svg.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const refs = [...svg.matchAll(/url\(#([^)]+)\)/g)].map((m) => m[1]);
 const src = png(buf('design/icon-1024.png'));
 const ic = icns(buf('src-tauri/icons/icon.icns'));
 const icoSizes = ico(buf('src-tauri/icons/icon.ico'));
@@ -58,6 +60,9 @@ const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const checks = [
   ['design/icon.svg exists, is a plain SVG, uses the app palette (void #05080c, glow #8fd8ff), no script, no external URL', /^<svg[\s>]/.test(svg.trim()) && /#05080c/i.test(svg) && /#8fd8ff/i.test(svg) && !/<script/i.test(svg) && !/(href|src)="https?:/i.test(svg) && !/url\(https?:/i.test(svg)],
   ['design/icon.svg has no text (the icon is a shape, so no font can change it)', !/<text[\s>]/i.test(svg)],
+  ['design/icon.svg: every id is unique (a repeated id silently breaks gradients and clip paths)', ids.length > 0 && new Set(ids).size === ids.length],
+  ['design/icon.svg: every url(#id) reference points to an existing id', refs.length > 0 && refs.every((r) => ids.includes(r))],
+  ['design/icon.svg: clips the artwork to the rounded tile (a clipPath is defined and used) and has an aria-label', /<clipPath /.test(svg) && /clip-path="url\(#/.test(svg) && /aria-label="[^"]{8,}"/.test(svg)],
   ['design/icon-1024.png is a 1024 x 1024 PNG (the source the icon files come from)', !!src && src.w === 1024 && src.h === 1024],
   ['scripts/make-icons.py exists (the icon set can be rebuilt from design/icon.svg)', existsSync('scripts/make-icons.py')],
 ];

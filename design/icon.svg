@@ -1,20 +1,34 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-label="Escanor app icon">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="42%" r="75%"><stop offset="0" stop-color="#14263a"/><stop offset="1" stop-color="#05080c"/></radialGradient>
-    <radialGradient id="core" cx="50%" cy="50%" r="50%"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.25" stop-color="#8fd8ff" stop-opacity="0.55"/><stop offset="1" stop-color="#8fd8ff" stop-opacity="0"/></radialGradient>
-    <filter id="blur" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"/></filter>
-    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+    <linearGradient id="tileBg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0f1c29"/><stop offset="0.6" stop-color="#060b11"/><stop offset="1" stop-color="#05080c"/></linearGradient>
+    <radialGradient id="amb" gradientUnits="userSpaceOnUse" cx="657.4" cy="354.7" r="470"><stop offset="0" stop-color="#8fd8ff" stop-opacity="0.22"/><stop offset="0.45" stop-color="#3a7fa6" stop-opacity="0.07"/><stop offset="1" stop-color="#3a7fa6" stop-opacity="0"/></radialGradient>
+    <linearGradient id="crescent" gradientUnits="userSpaceOnUse" x1="682" y1="338" x2="322" y2="698"><stop offset="0" stop-color="#ffffff"/><stop offset="0.3" stop-color="#d6f1ff"/><stop offset="0.65" stop-color="#6db4de"/><stop offset="1" stop-color="#2a6a96"/></linearGradient>
+    <radialGradient id="void" gradientUnits="userSpaceOnUse" cx="452" cy="598" r="300"><stop offset="0" stop-color="#070d14"/><stop offset="1" stop-color="#010203"/></radialGradient>
+    <radialGradient id="bloom" gradientUnits="userSpaceOnUse" cx="657.4" cy="354.7" r="130"><stop offset="0" stop-color="#ffffff"/><stop offset="0.14" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.34" stop-color="#bfe8ff" stop-opacity="0.5"/><stop offset="1" stop-color="#8fd8ff" stop-opacity="0"/></radialGradient>
+    <linearGradient id="streak" gradientUnits="userSpaceOnUse" x1="277.4" y1="0" x2="987.4" y2="0"><stop offset="0" stop-color="#8fd8ff" stop-opacity="0"/><stop offset="0.53" stop-color="#ffffff" stop-opacity="1"/><stop offset="1" stop-color="#8fd8ff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="rim" gradientUnits="userSpaceOnUse" x1="282" y1="788" x2="572" y2="468"><stop offset="0" stop-color="#8fd8ff" stop-opacity="0.55"/><stop offset="1" stop-color="#8fd8ff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.26"/><stop offset="0.35" stop-color="#8fd8ff" stop-opacity="0.05"/><stop offset="1" stop-color="#8fd8ff" stop-opacity="0.10"/></linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.04"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></linearGradient>
+    <filter id="b24" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="24"/></filter>
+    <filter id="b12" x="-20%" y="-300%" width="140%" height="700%"><feGaussianBlur stdDeviation="9"/></filter>
+    <filter id="b5" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="5"/></filter>
+    <clipPath id="tileClip"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   </defs>
-  <g clip-path="url(#tile)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#bg)"/>
-    <circle cx="512" cy="520" r="260" fill="url(#core)"/>
-    <g transform="rotate(-22 512 520)" fill="none">
-      <ellipse cx="512" cy="520" rx="322" ry="112" stroke="#3a7fa6" stroke-width="7" stroke-dasharray="46 26" opacity="0.95"/>
-    </g>
-    <g stroke="#8fd8ff" stroke-width="5" stroke-linecap="round" opacity="0.38"><line x1="430.0" y1="358.6" x2="307.0" y2="514.6"/><line x1="430.0" y1="358.6" x2="615.6" y2="447.8"/><line x1="430.0" y1="358.6" x2="430.0" y2="555.9"/><line x1="430.0" y1="358.6" x2="607.4" y2="339.7"/><line x1="307.0" y1="514.6" x2="416.6" y2="700.3"/><line x1="307.0" y1="514.6" x2="430.0" y2="555.9"/><line x1="416.6" y1="700.3" x2="430.0" y2="555.9"/><line x1="416.6" y1="700.3" x2="607.4" y2="659.0"/><line x1="615.6" y1="447.8" x2="430.0" y2="555.9"/><line x1="615.6" y1="447.8" x2="607.4" y2="339.7"/><line x1="615.6" y1="447.8" x2="607.4" y2="659.0"/><line x1="615.6" y1="447.8" x2="717.0" y2="525.4"/><line x1="430.0" y1="555.9" x2="607.4" y2="659.0"/><line x1="594.0" y1="681.4" x2="607.4" y2="659.0"/><line x1="607.4" y1="659.0" x2="717.0" y2="525.4"/></g>
-    <g stroke="#8fd8ff" stroke-width="12" stroke-linecap="round" opacity="0.55" filter="url(#blur)"><line x1="430.0" y1="358.6" x2="416.6" y2="381.0"/><line x1="416.6" y1="381.0" x2="307.0" y2="514.6"/><line x1="416.6" y1="381.0" x2="594.0" y2="484.1"/><line x1="416.6" y1="381.0" x2="607.4" y2="339.7"/><line x1="416.6" y1="381.0" x2="408.4" y2="592.2"/><line x1="307.0" y1="514.6" x2="408.4" y2="592.2"/><line x1="594.0" y1="484.1" x2="607.4" y2="339.7"/><line x1="594.0" y1="484.1" x2="408.4" y2="592.2"/><line x1="594.0" y1="484.1" x2="594.0" y2="681.4"/><line x1="594.0" y1="484.1" x2="717.0" y2="525.4"/><line x1="416.6" y1="700.3" x2="408.4" y2="592.2"/><line x1="416.6" y1="700.3" x2="594.0" y2="681.4"/><line x1="607.4" y1="339.7" x2="717.0" y2="525.4"/><line x1="408.4" y1="592.2" x2="594.0" y2="681.4"/><line x1="594.0" y1="681.4" x2="717.0" y2="525.4"/></g>
-    <g stroke="#e6f6ff" stroke-width="6" stroke-linecap="round"><line x1="430.0" y1="358.6" x2="416.6" y2="381.0"/><line x1="416.6" y1="381.0" x2="307.0" y2="514.6"/><line x1="416.6" y1="381.0" x2="594.0" y2="484.1"/><line x1="416.6" y1="381.0" x2="607.4" y2="339.7"/><line x1="416.6" y1="381.0" x2="408.4" y2="592.2"/><line x1="307.0" y1="514.6" x2="408.4" y2="592.2"/><line x1="594.0" y1="484.1" x2="607.4" y2="339.7"/><line x1="594.0" y1="484.1" x2="408.4" y2="592.2"/><line x1="594.0" y1="484.1" x2="594.0" y2="681.4"/><line x1="594.0" y1="484.1" x2="717.0" y2="525.4"/><line x1="416.6" y1="700.3" x2="408.4" y2="592.2"/><line x1="416.6" y1="700.3" x2="594.0" y2="681.4"/><line x1="607.4" y1="339.7" x2="717.0" y2="525.4"/><line x1="408.4" y1="592.2" x2="594.0" y2="681.4"/><line x1="594.0" y1="681.4" x2="717.0" y2="525.4"/></g>
-    <g fill="#ffffff" opacity="0.9"><circle cx="430.0" cy="358.6" r="5"/><circle cx="416.6" cy="381.0" r="8"/><circle cx="307.0" cy="514.6" r="5"/><circle cx="594.0" cy="484.1" r="8"/><circle cx="416.6" cy="700.3" r="5"/><circle cx="615.6" cy="447.8" r="5"/><circle cx="430.0" cy="555.9" r="5"/><circle cx="607.4" cy="339.7" r="8"/><circle cx="408.4" cy="592.2" r="8"/><circle cx="594.0" cy="681.4" r="8"/><circle cx="607.4" cy="659.0" r="5"/><circle cx="717.0" cy="525.4" r="8"/></g>
+  <g clip-path="url(#tileClip)">
+    <rect x="100" y="100" width="824" height="824" fill="url(#tileBg)"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#amb)"/>
+    <rect x="100" y="100" width="824" height="400" fill="url(#gloss)"/>
+    <circle cx="512" cy="528" r="294.64" fill="none" stroke="#8fd8ff" stroke-opacity="0.13" stroke-width="2"/>
+    <circle cx="512" cy="528" r="250.64000000000001" fill="#8fd8ff" opacity="0.55" filter="url(#b24)"/>
+    <circle cx="512" cy="528" r="248.64000000000001" fill="url(#crescent)"/>
+    <circle cx="495.2" cy="549.28" r="230.72000000000003" fill="url(#void)"/>
+    <circle cx="495.2" cy="549.28" r="229.22000000000003" fill="none" stroke="url(#rim)" stroke-width="3"/>
+    <rect x="277.4" y="340.7" width="710" height="28" fill="url(#streak)" opacity="0.55" filter="url(#b12)"/>
+    <rect x="277.4" y="352.7" width="710" height="4" fill="url(#streak)"/>
+    <ellipse cx="507.4" cy="354.7" rx="18" ry="3.5" fill="#8fd8ff" opacity="0.5"/><ellipse cx="395.4" cy="354.7" rx="10" ry="2.5" fill="#8fd8ff" opacity="0.35"/><ellipse cx="327.4" cy="354.7" rx="26" ry="3" fill="#8fd8ff" opacity="0.22"/><ellipse cx="847.4" cy="354.7" rx="14" ry="3" fill="#8fd8ff" opacity="0.35"/>
+    <circle cx="657.4" cy="354.7" r="130" fill="url(#bloom)"/>
+    <circle cx="657.4" cy="354.7" r="15" fill="#ffffff" filter="url(#b5)"/>
+    <circle cx="657.4" cy="354.7" r="9" fill="#ffffff"/>
   </g>
-  <rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#1a2733" stroke-width="2"/>
+  <rect x="101" y="101" width="822" height="822" rx="184" fill="none" stroke="url(#edge)" stroke-width="2"/>
 </svg>
