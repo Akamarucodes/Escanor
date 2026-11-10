@@ -103,7 +103,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 - `src/` is the window: `index.html`, `main.js`, `styles.css`, and the opening animation (`splash.html`, `splash.css`, `reveal.js`).
 - `src-tauri/src/` is the Rust side: chat and tools (`chat.rs`, `agent.rs`), REA and the sandbox (`rea.rs`, `sandbox.rs`), the Keychain and the database (`keystore.rs`, `store.rs`), and voice (`tts.rs`, `stt.rs`).
 - `scripts/` holds the `check-*.mjs` check scripts, which `npm run check:*` runs.
-- `design/` holds a design reference file for the interface.
+- `design/` holds a design reference file for the interface and the app icon (`icon.svg`, rendered to `icon-1024.png` by `scripts/make-icons.py`).
 - `docs/` holds the README banner.
 
 ## Credits
