@@ -1,5 +1,7 @@
 # Escanor
 
+![Escanor: study software, see the evidence, build something similar](docs/banner.svg)
+
 Escanor is a desktop chat app for studying software. You point it at an app, a binary or a feature, it runs REA on it, shows the evidence REA found (with REA's own limits and confidence), and can write a small similar feature into a sandbox folder and run its tests. Every analysis, file write, test run, remember and forget waits for your Allow, and each one is listed under Settings > Activity.
 
 Version 0.1.0. Made with Tauri (Rust and plain JavaScript). Replies come from free Gemini models through your own API key.
@@ -9,6 +11,24 @@ Version 0.1.0. Made with Tauri (Rust and plain JavaScript). Replies come from fr
 - Chat with history and tabs, the Escanor orb, and a Skills map built from your saved analyses.
 - Tools, each behind an Allow card: analyze a JavaScript or Electron app folder with REA, write a file into the sandbox, run the sandbox tests, remember a fact, forget a fact.
 - Optional voice: spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`).
+- An opening animation: when you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails.
+
+## How it works
+
+```mermaid
+flowchart LR
+  W["Window<br/>chat, Skills map, Settings"] -->|commands| R["Rust core"]
+  R -->|chat.rs| G["Gemini<br/>your own API key"]
+  R -->|approval.rs| A["Allow card<br/>nothing runs before you click"]
+  A -->|rea.rs| E["REA<br/>run with npx"]
+  A -->|sandbox.rs| S["sandbox folder<br/>files and tests"]
+  R -->|keystore.rs| K["macOS Keychain<br/>the API key"]
+  R -->|store.rs| D["SQLite<br/>chats, facts, analyses"]
+  R -->|tts.rs| P["Piper<br/>spoken replies"]
+  R -->|stt.rs| H["Whisper<br/>voice input"]
+```
+
+Gemini decides which tool to call. The app then shows an Allow card, and the tool runs only after you click Allow. Replies, tool results and your choices are saved in a local database on your Mac.
 
 ## Install
 
@@ -60,6 +80,23 @@ npm run check:readme
 ```
 
 Every other `npm run check:*` script in `package.json` is a JavaScript check; the Rust build must also give no warnings (`bash scripts/check-rust-warnings.sh`).
+
+## Troubleshooting
+
+- **macOS says the app is blocked or cannot be opened.** The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again.
+- **Chat says "No Gemini API key is available".** Open Settings and add a key under API key.
+- **An analysis says "cannot start npx".** Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again.
+- **Voice is silent, or Settings > Voice setup shows Missing.** Click Install voice components. This needs an internet connection and Apple's Command Line Tools.
+- **The microphone button does nothing.** macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone.
+- **The opening animation shows the name in a plain font.** The display font (Michroma) is loaded from Google Fonts, so the first launch without internet uses a fallback font.
+
+## Project layout
+
+- `src/` is the window: `index.html`, `main.js`, `styles.css`, and the opening animation (`splash.html`, `splash.css`, `reveal.js`).
+- `src-tauri/src/` is the Rust side: chat and tools (`chat.rs`, `agent.rs`), REA and the sandbox (`rea.rs`, `sandbox.rs`), the Keychain and the database (`keystore.rs`, `store.rs`), and voice (`tts.rs`, `stt.rs`).
+- `scripts/` holds the `check-*.mjs` check scripts, which `npm run check:*` runs.
+- `design/` holds a design reference file for the interface.
+- `docs/` holds the README banner.
 
 ## Credits
 

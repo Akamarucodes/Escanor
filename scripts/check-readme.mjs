@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 
 const readme = readFileSync('README.md', 'utf8');
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -7,10 +7,30 @@ const lower = readme.toLowerCase();
 const has = (s) => readme.includes(s);
 const heading = (h) => new RegExp('^## ' + h + '\\s*$', 'm').test(readme);
 
+const read = (p) => { try { return readFileSync(p, 'utf8'); } catch (e) { return ''; } };
+const imgs = [...readme.matchAll(/!\[([^\]]*)\]\(([^)\s]+)\)/g)];
+const localLinks = [...readme.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+)\)/g)].map((m) => m[1].split('#')[0]).filter(Boolean);
+const codePaths = [...new Set([...readme.matchAll(/`((?:src|src-tauri\/src|scripts|design|docs)\/[A-Za-z0-9_.\/-]*)`/g)].map((m) => m[1]))];
+const mermaid = (readme.match(/```mermaid\n([\s\S]*?)```/) || [])[1] || '';
+const banner = read('docs/banner.svg');
+
 const checks = [
+  ['README opens with a banner image that has alt text, and the file exists as a valid SVG', imgs.length > 0 && imgs[0][2] === 'docs/banner.svg' && imgs[0][1].length >= 10 && /^<svg[\s>]/.test(banner.trim()) && /<\/svg>\s*$/.test(banner)],
+  ['banner: names ESCANOR, uses the app palette (void #05080c, glow #8fd8ff), no script, no external URL', /ESCANOR/.test(banner) && /#05080c/i.test(banner) && /#8fd8ff/i.test(banner) && !/<script/i.test(banner) && !/(href|src)="https?:/i.test(banner) && !/url\(https?:/i.test(banner)],
+  ['every image and every local link in the README points at a file that exists (no broken images)', imgs.every((m) => existsSync(m[2])) && localLinks.every((l) => existsSync(l))],
+  ['every src/, src-tauri/src/, scripts/, design/ or docs/ path named in code spans exists', codePaths.length >= 7 && codePaths.every((c) => existsSync(c))],
+  ['every bare Rust file name in code spans (like `chat.rs`) exists in src-tauri/src', (() => { const n = [...new Set([...readme.matchAll(/`([a-z_]+\.rs)`/g)].map((m) => m[1]))]; return n.length >= 6 && n.every((f) => existsSync('src-tauri/src/' + f)); })()],
+  ['the app icon is not used as a logo (it is still the default Tauri template icon)', !/icons\//.test(readme)],
+  ['What it is mentions the opening animation (the name alone on screen, then the window opens)', /opening animation|opens with/i.test(readme) && /ESCANOR/.test(readme.slice(readme.indexOf('## What it is'), readme.indexOf('## Install')))],
+  ['How it works has a mermaid diagram naming the real parts: Gemini, REA, Keychain, SQLite, Piper, Whisper, sandbox', heading('How it works') && ['Gemini', 'REA', 'Keychain', 'SQLite', 'Piper', 'Whisper', 'sandbox'].every((w) => mermaid.includes(w)) && /^(flowchart|graph) /m.test(mermaid)],
+  ['the diagram only names modules that exist (chat.rs, rea.rs, sandbox.rs, keystore.rs, store.rs, tts.rs, stt.rs when written)', [...mermaid.matchAll(/\b([a-z_]+\.rs)\b/g)].every((m) => existsSync('src-tauri/src/' + m[1]))],
+  ['Troubleshooting section exists', heading('Troubleshooting')],
+  ['Troubleshooting quotes the real "no key" message from api_key.rs and the real npx message from rea.rs', has('No Gemini API key is available') && read('src-tauri/src/api_key.rs').includes('No Gemini API key is available') && has('cannot start npx') && read('src-tauri/src/rea.rs').includes('cannot start npx')],
+  ['Troubleshooting covers: blocked app, no key, Node.js, voice parts Missing, microphone', /blocked/i.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /Missing/.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /microphone/i.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /Node\.js/.test(readme.slice(readme.indexOf('## Troubleshooting')))],
+  ['Project layout section lists the folders src, src-tauri/src, scripts, design, docs', heading('Project layout') && ['`src/`', '`src-tauri/src/`', '`scripts/`', '`design/`', '`docs/`'].every(has)],
   ['README is no longer the Tauri template', !has('Tauri + Vanilla') && !has('Recommended IDE Setup')],
-  ['README starts with the app name', /^# Escanor\b/.test(readme)],
-  ['sections: What it is, Install, First run, Needs, Where things are kept, Build, Credits, Limits', ['What it is', 'Install', 'First run', 'What it needs', 'Where things are kept', 'Build it yourself', 'Credits', 'Known limits'].every(heading)],
+  ['README starts with the app name (heading, banner may follow)', /^# Escanor\b/m.test(readme)],
+  ['sections: What it is, Install, First run, Needs, Where things are kept, Build, Credits, Limits', ['What it is', 'How it works', 'Install', 'First run', 'What it needs', 'Where things are kept', 'Build it yourself', 'Project layout', 'Credits', 'Known limits'].every(heading)],
   ['Install says Apple Silicon only (the shipped binary is arm64)', has('Apple Silicon') && /Intel/.test(readme)],
   ['Install says the app is not signed or notarized', /not signed/i.test(readme) && /not notarized/i.test(readme) && !/\b(is|are) (signed|notarized)\b/i.test(readme)],
   ['Install says how to allow a blocked app and says that it was not tested on another Mac', has('Privacy & Security') && /not (been )?tested on another Mac/i.test(readme)],
