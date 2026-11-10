@@ -6,6 +6,14 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 Version 0.1.0. Made with Tauri (Rust and plain JavaScript). Replies come from free Gemini models through your own API key.
 
+## Screenshots
+
+These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out.
+
+![The Escanor chat screen: the orb, the welcome text, three suggestions and the message box](docs/screenshots/chat.png)
+
+![The Settings window: API key, Voice, and Voice setup with every part Installed](docs/screenshots/settings.png)
+
 ## What it is
 
 - Chat with history and tabs, the Escanor orb, and a Skills map built from your saved analyses.

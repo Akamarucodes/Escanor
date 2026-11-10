@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 
 const readme = readFileSync('README.md', 'utf8');
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -13,6 +13,10 @@ const localLinks = [...readme.matchAll(/\]\((?!https?:|#|mailto:)([^)\s]+)\)/g)]
 const codePaths = [...new Set([...readme.matchAll(/`((?:src|src-tauri\/src|scripts|design|docs)\/[A-Za-z0-9_.\/-]*)`/g)].map((m) => m[1]))];
 const mermaid = (readme.match(/```mermaid\n([\s\S]*?)```/) || [])[1] || '';
 const banner = read('docs/banner.svg');
+const shotDir = 'docs/screenshots';
+const shots = existsSync(shotDir) ? readdirSync(shotDir) : [];
+const pngInfo = (f) => { try { const b = readFileSync(f); const ok = b.length > 24 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])); return ok ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20), bytes: b.length } : null; } catch (e) { return null; } };
+const shotSection = readme.includes('## Screenshots') ? readme.slice(readme.indexOf('## Screenshots'), readme.indexOf('## ', readme.indexOf('## Screenshots') + 3)) : '';
 
 const checks = [
   ['README opens with a banner image that has alt text, and the file exists as a valid SVG', imgs.length > 0 && imgs[0][2] === 'docs/banner.svg' && imgs[0][1].length >= 10 && /^<svg[\s>]/.test(banner.trim()) && /<\/svg>\s*$/.test(banner)],
@@ -28,6 +32,11 @@ const checks = [
   ['Troubleshooting quotes the real "no key" message from api_key.rs and the real npx message from rea.rs', has('No Gemini API key is available') && read('src-tauri/src/api_key.rs').includes('No Gemini API key is available') && has('cannot start npx') && read('src-tauri/src/rea.rs').includes('cannot start npx')],
   ['Troubleshooting covers: blocked app, no key, Node.js, voice parts Missing, microphone', /blocked/i.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /Missing/.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /microphone/i.test(readme.slice(readme.indexOf('## Troubleshooting'))) && /Node\.js/.test(readme.slice(readme.indexOf('## Troubleshooting')))],
   ['Project layout section lists the folders src, src-tauri/src, scripts, design, docs', heading('Project layout') && ['`src/`', '`src-tauri/src/`', '`scripts/`', '`design/`', '`docs/`'].every(has)],
+  ['Screenshots section exists and shows docs/screenshots/chat.png with alt text', heading('Screenshots') && /!\[[^\]]{10,}\]\(docs\/screenshots\/chat\.png\)/.test(shotSection)],
+  ['every file in docs/screenshots is a real PNG at least 800 px wide and under 1.5 MB, and is used in the README', shots.length >= 1 && shots.every((f) => { const i = pngInfo(shotDir + '/' + f); return i && i.w >= 800 && i.bytes < 1500000 && readme.includes('docs/screenshots/' + f); })],
+  ['Screenshots section also shows docs/screenshots/settings.png with alt text naming Settings', /!\[[^\]]*Settings[^\]]{10,}\]\(docs\/screenshots\/settings\.png\)/.test(shotSection)],
+  ['the Screenshots section says the Activity list is cropped out (it shows file paths) and the history and tabs too', /Activity/.test(shotSection) && /history/i.test(shotSection) && /tabs/i.test(shotSection) && /cropped/i.test(shotSection)],
+  ['the Screenshots section says these are real screenshots of the app, taken on a Mac', /real/i.test(shotSection) && /Mac/.test(shotSection)],
   ['README is no longer the Tauri template', !has('Tauri + Vanilla') && !has('Recommended IDE Setup')],
   ['README starts with the app name (heading, banner may follow)', /^# Escanor\b/m.test(readme)],
   ['sections: What it is, Install, First run, Needs, Where things are kept, Build, Credits, Limits', ['What it is', 'How it works', 'Install', 'First run', 'What it needs', 'Where things are kept', 'Build it yourself', 'Project layout', 'Credits', 'Known limits'].every(heading)],
