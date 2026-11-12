@@ -18,6 +18,12 @@ const shots = existsSync(shotDir) ? readdirSync(shotDir) : [];
 const pngInfo = (f) => { try { const b = readFileSync(f); const ok = b.length > 24 && b.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])); return ok ? { w: b.readUInt32BE(16), h: b.readUInt32BE(20), bytes: b.length } : null; } catch (e) { return null; } };
 const shotSection = readme.includes('## Screenshots') ? readme.slice(readme.indexOf('## Screenshots'), readme.indexOf('## ', readme.indexOf('## Screenshots') + 3)) : '';
 
+const sec = (name) => { const i = readme.indexOf('## ' + name); if (i < 0) return ''; const j = readme.indexOf('\n## ', i + 3); return readme.slice(i, j < 0 ? undefined : j); };
+const tables = (() => { const out = []; let cur = null; for (const line of readme.split('\n')) { if (/^\|/.test(line)) { (cur = cur || []).push(line); } else if (cur) { out.push(cur); cur = null; } } if (cur) out.push(cur); return out; })();
+const cells = (l) => l.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
+const tableOf = (name) => { const t = sec(name).split('\n').filter((l) => /^\|/.test(l)); return t; };
+const dataRows = (t) => t.slice(2);
+
 const checks = [
   ['README opens with a banner image that has alt text, and the file exists as a valid SVG', imgs.length > 0 && imgs[0][2] === 'docs/banner.svg' && imgs[0][1].length >= 10 && /^<svg[\s>]/.test(banner.trim()) && /<\/svg>\s*$/.test(banner)],
   ['banner: names ESCANOR, uses the app palette (void #05080c, glow #8fd8ff), no script, no external URL', /ESCANOR/.test(banner) && /#05080c/i.test(banner) && /#8fd8ff/i.test(banner) && !/<script/i.test(banner) && !/(href|src)="https?:/i.test(banner) && !/url\(https?:/i.test(banner)],
@@ -37,6 +43,14 @@ const checks = [
   ['Screenshots section also shows docs/screenshots/settings.png with alt text naming Settings', /!\[[^\]]*Settings[^\]]{10,}\]\(docs\/screenshots\/settings\.png\)/.test(shotSection)],
   ['the Screenshots section says the Activity list is cropped out (it shows file paths) and the history and tabs too', /Activity/.test(shotSection) && /history/i.test(shotSection) && /tabs/i.test(shotSection) && /cropped/i.test(shotSection)],
   ['the Screenshots section says these are real screenshots of the app, taken on a Mac', /real/i.test(shotSection) && /Mac/.test(shotSection)],
+  ['every table is valid GitHub markdown: a separator row, and every row has the same number of cells as the header', tables.length >= 4 && tables.every((t) => t.length >= 3 && /^\|(\s*:?-{3,}:?\s*\|)+$/.test(t[1].trim()) && t.every((r) => cells(r) === cells(t[0])))],
+  ['At a glance: a table with the version from tauri.conf.json, Apple Silicon, Tauri 2, Gemini, Piper, Whisper, and the unsigned status', heading('At a glance') && (() => { const t = sec('At a glance'); return t.includes('| Version | ' + conf.version + ' |') && /\| Platform \|[^|]*Apple Silicon/.test(t) && /\| Built with \|[^|]*Tauri 2/.test(t) && /\| AI \|[^|]*Gemini/.test(t) && /Piper/.test(t) && /Whisper/.test(t) && /not signed or notarized/i.test(t); })()],
+  ['What it is: a Feature / What you get table with at least 6 rows', (() => { const t = tableOf('What it is'); return t.length >= 8 && /^\|\s*Feature\s*\|\s*What you get\s*\|$/.test(t[0].trim()); })()],
+  ['Troubleshooting: a Problem / What to do table with at least 6 rows', (() => { const t = tableOf('Troubleshooting'); return t.length >= 8 && /^\|\s*Problem\s*\|\s*What to do\s*\|$/.test(t[0].trim()); })()],
+  ['Project layout: a Folder / What it is table; each folder in the first column exists, and src, src-tauri/src, scripts, design, docs are all listed', (() => { const t = tableOf('Project layout'); if (t.length < 7 || !/^\|\s*Folder\s*\|\s*What it is\s*\|$/.test(t[0].trim())) return false; const f = dataRows(t).map((r) => (r.match(/^\|\s*`([^`]+)`/) || [])[1]); return f.every((x) => x && existsSync(x)) && ['src/', 'src-tauri/src/', 'scripts/', 'design/', 'docs/'].every((x) => f.includes(x)); })()],
+  ['Build it yourself: a Prerequisites subsection and numbered steps 1 (run), 2 (build the dmg), 3 (checks) with code blocks', (() => { const b = sec('Build it yourself'); return /### Prerequisites/.test(b) && /### 1\. /.test(b) && /### 2\. /.test(b) && /### 3\. /.test(b) && (b.match(/```/g) || []).length >= 6; })()],
+  ['no emoji anywhere (plain, professional style)', !/\p{Extended_Pictographic}/u.test(readme)],
+  ['no licence is claimed while the repository has no LICENSE file', existsSync('LICENSE') || !/this project is (licensed|released) under|licensed under the mit/i.test(readme)],
   ['README is no longer the Tauri template', !has('Tauri + Vanilla') && !has('Recommended IDE Setup')],
   ['README starts with the app name (heading, banner may follow)', /^# Escanor\b/m.test(readme)],
   ['sections: What it is, Install, First run, Needs, Where things are kept, Build, Credits, Limits', ['What it is', 'How it works', 'Install', 'First run', 'What it needs', 'Where things are kept', 'Build it yourself', 'Project layout', 'Credits', 'Known limits'].every(heading)],

@@ -4,7 +4,17 @@
 
 Escanor is a desktop chat app for studying software. You point it at an app, a binary or a feature, it runs REA on it, shows the evidence REA found (with REA's own limits and confidence), and can write a small similar feature into a sandbox folder and run its tests. Every analysis, file write, test run, remember and forget waits for your Allow, and each one is listed under Settings > Activity.
 
-Version 0.1.0. Made with Tauri (Rust and plain JavaScript). Replies come from free Gemini models through your own API key.
+## At a glance
+
+| | |
+|---|---|
+| Version | 0.1.0 |
+| Platform | macOS on Apple Silicon (arm64) |
+| Built with | Tauri 2: a Rust core and a plain JavaScript window |
+| AI | Gemini models, through your own free API key |
+| Voice | Piper (speech out) and Whisper `small.en` (speech in), installed on first run |
+| Safety | Every tool call waits for your Allow |
+| Status | Not signed or notarized, and tested on one Mac so far |
 
 ## Screenshots
 
@@ -16,10 +26,14 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 
 ## What it is
 
-- Chat with history and tabs, the Escanor orb, and a Skills map built from your saved analyses.
-- Tools, each behind an Allow card: analyze a JavaScript or Electron app folder with REA, write a file into the sandbox, run the sandbox tests, remember a fact, forget a fact.
-- Optional voice: spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`).
-- An opening animation: when you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails.
+| Feature | What you get |
+|---|---|
+| Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. |
+| Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
+| Build | Writes a small similar feature into a sandbox folder and runs its tests. |
+| Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. Settings > Activity lists every one. |
+| Voice (optional) | Spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`). |
+| Opening animation | When you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails. |
 
 ## How it works
 
@@ -63,23 +77,36 @@ The first time you use the microphone, macOS asks for permission.
 
 ## Where things are kept
 
-- The API key is in the macOS Keychain (service `com.vivekkumar.escanor`, account `gemini-api-key`). It is never written to a file and is never shown again in the app.
-- Chats, facts, saved analyses and the activity log are in `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder).
-- Files the agent writes go only into the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing.
+| What | Where |
+|---|---|
+| The API key | The macOS Keychain (service `com.vivekkumar.escanor`, account `gemini-api-key`). It is never written to a file and is never shown again in the app. |
+| Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder). |
+| Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. |
 
 ## Build it yourself
 
-You need Rust, Node.js and Xcode Command Line Tools.
+### Prerequisites
+
+- Rust, installed with rustup.
+- Node.js (the author used Node 24).
+- Xcode Command Line Tools.
+
+### 1. Run it
 
 ```
 npm install
 npm run tauri dev
+```
+
+### 2. Build the .dmg
+
+```
 npm run tauri build -- --bundles dmg
 ```
 
 The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.1.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
-Tests:
+### 3. Run the checks
 
 ```
 cd src-tauri && cargo test --lib
@@ -89,22 +116,26 @@ npm run check:readme
 
 Every other `npm run check:*` script in `package.json` is a JavaScript check; the Rust build must also give no warnings (`bash scripts/check-rust-warnings.sh`).
 
-## Troubleshooting
-
-- **macOS says the app is blocked or cannot be opened.** The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again.
-- **Chat says "No Gemini API key is available".** Open Settings and add a key under API key.
-- **An analysis says "cannot start npx".** Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again.
-- **Voice is silent, or Settings > Voice setup shows Missing.** Click Install voice components. This needs an internet connection and Apple's Command Line Tools.
-- **The microphone button does nothing.** macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone.
-- **The opening animation shows the name in a plain font.** The display font (Michroma) is loaded from Google Fonts, so the first launch without internet uses a fallback font.
-
 ## Project layout
 
-- `src/` is the window: `index.html`, `main.js`, `styles.css`, and the opening animation (`splash.html`, `splash.css`, `reveal.js`).
-- `src-tauri/src/` is the Rust side: chat and tools (`chat.rs`, `agent.rs`), REA and the sandbox (`rea.rs`, `sandbox.rs`), the Keychain and the database (`keystore.rs`, `store.rs`), and voice (`tts.rs`, `stt.rs`).
-- `scripts/` holds the `check-*.mjs` check scripts, which `npm run check:*` runs.
-- `design/` holds a design reference file for the interface and the app icon (`icon.svg`, rendered to `icon-1024.png` by `scripts/make-icons.py`).
-- `docs/` holds the README banner.
+| Folder | What it is |
+|---|---|
+| `src/` | The window: `index.html`, `main.js`, `styles.css`, and the opening animation (`splash.html`, `splash.css`, `reveal.js`). |
+| `src-tauri/src/` | The Rust side: chat and tools (`chat.rs`, `agent.rs`), REA and the sandbox (`rea.rs`, `sandbox.rs`), the Keychain and the database (`keystore.rs`, `store.rs`), and voice (`tts.rs`, `stt.rs`). |
+| `scripts/` | The `check-*.mjs` check scripts, which `npm run check:*` runs, and `make-icons.py`, which builds the app icon. |
+| `design/` | A design reference file for the interface, and the app icon (`icon.svg`, rendered to `icon-1024.png`). |
+| `docs/` | The README banner and screenshots. |
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| macOS says the app is blocked or cannot be opened. | The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again. |
+| Chat says "No Gemini API key is available". | Open Settings and add a key under API key. |
+| An analysis says "cannot start npx". | Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again. |
+| Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |
+| The microphone button does nothing. | macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone. |
+| The opening animation shows the name in a plain font. | The display font (Michroma) is loaded from Google Fonts, so the first launch without internet uses a fallback font. |
 
 ## Credits
 
