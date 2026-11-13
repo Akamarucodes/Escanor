@@ -5,6 +5,7 @@ import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { setupState, renderSetupPanel } from "./setup-ui.js";
 import { keyState, renderKeyPanel } from "./key-ui.js";
 import { armReveal } from "./reveal.js";
+import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -777,7 +778,11 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   $("newChat").addEventListener("click", function () { newChat(); $("app").classList.remove("open"); });
   $("navChat").addEventListener("click", function () { setView("chat"); $("app").classList.remove("open"); });
   $("navMap").addEventListener("click", function () { setView("map"); $("app").classList.remove("open"); });
-  $("railToggle").addEventListener("click", function () { $("app").classList.toggle("open"); });
+  function railStorage() { try { return window.localStorage; } catch (e) { return null; } }
+  function railIsNarrow() { try { return window.matchMedia("(max-width: 760px)").matches; } catch (e) { return false; } }
+  applyRail($("app"), $("brandToggle"), readCollapsed(railStorage()));
+  $("brandToggle").addEventListener("click", function () { toggleRail($("app"), $("brandToggle"), railStorage(), railIsNarrow()); });
+  $("railToggle").addEventListener("click", function () { toggleRail($("app"), $("brandToggle"), railStorage(), true); });
   Array.prototype.forEach.call(document.querySelectorAll("#chips .chip"), function (b) { b.addEventListener("click", function () { send(b.textContent); }); });
 
   var last = performance.now();

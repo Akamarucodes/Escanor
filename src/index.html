@@ -11,12 +11,12 @@
   <body>
 <div class="app" id="app">
   <aside class="rail" aria-label="Navigation and history">
-    <div class="brand"><canvas id="brandOrb" aria-hidden="true"></canvas><span class="brand-name">ESCANOR</span></div>
-    <button class="new-chat" id="newChat" type="button"><span aria-hidden="true">+</span> New chat</button>
+    <button class="brand" id="brandToggle" type="button" title="Shrink or grow the sidebar" aria-expanded="true" aria-label="Collapse sidebar"><canvas id="brandOrb" aria-hidden="true"></canvas><span class="brand-name label">ESCANOR</span></button>
+    <button class="new-chat" id="newChat" title="New chat" type="button"><span aria-hidden="true">+</span> <span class="label">New chat</span></button>
     <nav class="nav" aria-label="Views">
-      <button type="button" id="navChat" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button>
-      <button type="button" id="navMap"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.8"/><circle cx="19" cy="7" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="18" cy="18" r="1.8"/><path d="M10 11 6.3 7.2M14 11l3.6-3M10.3 13.8 7.2 17.6M13.8 13.8l3 2.8"/></svg>Skills map</button>
-      <button type="button" id="navSettings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>Settings</button>
+      <button type="button" id="navChat" title="Chat" aria-current="page"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg><span class="label">Chat</span></button>
+      <button type="button" id="navMap" title="Skills map"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><circle cx="5" cy="6" r="1.8"/><circle cx="19" cy="7" r="1.8"/><circle cx="6" cy="19" r="1.8"/><circle cx="18" cy="18" r="1.8"/><path d="M10 11 6.3 7.2M14 11l3.6-3M10.3 13.8 7.2 17.6M13.8 13.8l3 2.8"/></svg><span class="label">Skills map</span></button>
+      <button type="button" id="navSettings" title="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg><span class="label">Settings</span></button>
     </nav>
     <h2>History</h2>
     <ul class="history" id="history"></ul>
@@ -24,7 +24,7 @@
 
   <section class="main">
     <div class="tabbar" id="tabbar" role="tablist" aria-label="Open chats">
-      <button class="rail-toggle" id="railToggle" type="button" aria-label="Toggle sidebar">☰</button>
+      <button class="rail-toggle" id="railToggle" type="button" aria-label="Open sidebar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg></button>
     </div>
 
     <div class="view on" id="viewChat">

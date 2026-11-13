@@ -34,10 +34,12 @@ button { cursor: pointer; }
 .app { opacity: 1; transition: opacity 500ms ease; height: 100%; display: grid; grid-template-columns: 264px minmax(0, 1fr); background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; position: relative; }
 
 /* rail */
-.rail { display: flex; flex-direction: column; gap: 12px; padding: 18px 14px; background: var(--void); border-right: 1px solid var(--line); min-height: 0; min-width: 0; }
-.brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; }
+.rail { display: flex; flex-direction: column; gap: 12px; padding: 18px 14px; background: var(--void); border-right: 1px solid var(--line); min-height: 0; min-width: 0; overflow: hidden; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 6px; background: none; border: 0; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.brand:hover canvas { border-color: var(--glow-soft); }
 .brand canvas { width: 32px; height: 32px; border-radius: 8px; background: #03060a; border: 1px solid var(--line); display: block; }
 .brand-name { font-family: var(--font-display); font-size: 13px; letter-spacing: 0.22em; }
+.label { display: inline-block; max-width: 200px; overflow: hidden; white-space: nowrap; opacity: 1; }
 .new-chat { display: flex; align-items: center; gap: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; text-align: left; }
 .new-chat:hover { border-color: var(--glow-soft); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
@@ -82,7 +84,9 @@ button { cursor: pointer; }
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tabbar { display: flex; align-items: flex-end; gap: 2px; padding: 8px 10px 0; background: var(--void); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; flex: 0 0 auto; }
 .tabbar::-webkit-scrollbar { display: none; }
-.rail-toggle { display: none; background: none; border: 0; padding: 6px 10px 8px; color: var(--ink-dim); }
+.rail-toggle { display: none; place-items: center; flex: 0 0 auto; background: none; border: 0; border-radius: 6px; padding: 6px 10px 8px; color: var(--ink-dim); }
+.rail-toggle:hover { color: var(--ink); }
+.rail-toggle svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .tab { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; max-width: 220px; padding: 8px 8px 8px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; color: var(--ink-dim); font-size: 13px; cursor: pointer; }
 .tab .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab:hover { color: var(--ink); }
@@ -184,7 +188,7 @@ button { cursor: pointer; }
   .app { grid-template-columns: minmax(0, 1fr); }
   .rail { position: absolute; z-index: 5; inset: 0 auto 0 0; width: 264px; max-width: 86%; transform: translateX(-102%); transition: transform 0.25s ease; }
   .app.open .rail { transform: none; }
-  .rail-toggle { display: block; }
+  .rail-toggle { display: grid; }
   .scroll { padding: 8px 14px; }
   .composer-wrap { padding: 8px 14px 12px; }
   .preview { max-width: 100%; left: 12px; right: 12px; justify-content: center; top: 4px; }
@@ -193,6 +197,21 @@ button { cursor: pointer; }
   .ev-row .k { grid-column: 1 / -1; }
 }
 @media (prefers-reduced-motion: reduce) { .orbzone, .rail { transition: none; } .tool .dot { animation: none; } }
+
+/* Sidebar shrink/grow (src/rail.js): wide windows only. The button in the tab bar shrinks the rail to a 64px icon strip
+   and grows it back. rail-anim is added by a click only, so restoring the saved state at start does not animate. */
+@media (min-width: 761px) {
+  .app.rail-anim { transition: grid-template-columns 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 500ms ease; }
+  .app.rail-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
+  .app.rail-anim .label { transition: max-width 0.32s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease; }
+  .app.rail-anim .brand, .app.rail-anim .new-chat, .app.rail-anim .nav button { transition: gap 0.32s cubic-bezier(0.4, 0, 0.2, 1), padding 0.32s cubic-bezier(0.4, 0, 0.2, 1); }
+  .app.rail-anim .history, .app.rail-anim .rail h2 { transition: opacity 0.2s ease, visibility 0s; }
+  .app.rail-anim.rail-collapsed .history, .app.rail-anim.rail-collapsed .rail h2 { transition: opacity 0.2s ease, visibility 0s linear 0.2s; }
+  .app.rail-collapsed .label { max-width: 0; opacity: 0; }
+  .app.rail-collapsed .brand, .app.rail-collapsed .new-chat, .app.rail-collapsed .nav button { gap: 0; justify-content: center; padding-inline: 0; }
+  .app.rail-collapsed .rail h2, .app.rail-collapsed .history { opacity: 0; visibility: hidden; pointer-events: none; }
+}
+@media (prefers-reduced-motion: reduce) { .app.rail-anim, .app.rail-anim .label, .app.rail-anim .brand, .app.rail-anim .new-chat, .app.rail-anim .nav button, .app.rail-anim .history, .app.rail-anim .rail h2 { transition: none; } }
 
 /* approval card for tool calls */
 .approval { border: 1px solid var(--line); background: var(--panel-2); border-radius: 10px; padding: 12px 14px; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
