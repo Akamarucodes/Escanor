@@ -3,7 +3,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: String,
-    pub content: String,
+    /// A plain string, or a JSON array of parts ({"type":"text",..} and {"type":"image_url",..}) when the message
+    /// carries an image. Either shape is passed to the model untouched.
+    pub content: serde_json::Value,
 }
 
 /// Builds the JSON body for an OpenAI-format streaming chat-completions request.
@@ -20,7 +22,7 @@ mod tests {
     use super::*;
 
     fn msg(role: &str, content: &str) -> ChatMessage {
-        ChatMessage { role: role.to_string(), content: content.to_string() }
+        ChatMessage { role: role.to_string(), content: serde_json::Value::String(content.to_string()) }
     }
 
     #[test]
@@ -134,8 +136,27 @@ pub fn is_hard_task(messages: &[serde_json::Value]) -> bool {
         .unwrap_or(false)
 }
 
-/// The models to try, in order: hard tasks start with SMART_MODEL, then the default models.
+/// The only model shown to read images on the free key: a real probe on 2026-11-14 got HTTP 200 and it named both
+/// colours of a red/blue test picture. gemma-4-26b-a4b-it answered HTTP 500 once and is unproven, gemini-3.5-flash
+/// was not probed.
+pub const IMAGE_MODEL: &str = "gemini-flash-lite-latest";
+
+/// True when any message carries an image part (a content array with an "image_url" item).
+pub fn has_image(messages: &[serde_json::Value]) -> bool {
+    messages.iter().any(|m| {
+        m["content"]
+            .as_array()
+            .map(|parts| parts.iter().any(|p| p["type"] == "image_url"))
+            .unwrap_or(false)
+    })
+}
+
+/// The models to try, in order: a request that carries an image uses only IMAGE_MODEL; hard tasks start with
+/// SMART_MODEL, then the default models.
 pub fn models_for(messages: &[serde_json::Value]) -> Vec<&'static str> {
+    if has_image(messages) {
+        return vec![IMAGE_MODEL];
+    }
     if is_hard_task(messages) {
         let mut models = vec![SMART_MODEL];
         models.extend(GEMINI_MODELS.iter().copied());
@@ -658,5 +679,94 @@ mod model_choice_tests {
         let models = models_for(&[user("analyze it"), tool_result_message("c1", "{}")]);
         assert_eq!(models[0], SMART_MODEL);
         assert_eq!(&models[1..], &GEMINI_MODELS[..]);
+    }
+}
+
+#[cfg(test)]
+mod image_message_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn image_message(text: &str) -> serde_json::Value {
+        json!({"role": "user", "content": [
+            {"type": "text", "text": text},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
+        ]})
+    }
+
+    fn as_chat_messages(values: &[serde_json::Value]) -> Vec<ChatMessage> {
+        serde_json::from_str(&serde_json::to_string(values).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_message_with_image_parts_comes_through_unchanged() {
+        let messages = as_chat_messages(&[image_message("what is this?")]);
+        assert_eq!(messages_to_values(&messages), vec![image_message("what is this?")]);
+    }
+
+    #[test]
+    fn plain_string_messages_still_come_through_unchanged() {
+        let plain = json!({"role": "assistant", "content": "hello"});
+        let messages = as_chat_messages(&[plain.clone(), image_message("x")]);
+        assert_eq!(messages_to_values(&messages)[0], plain);
+    }
+
+    #[test]
+    fn the_request_body_keeps_image_parts_untouched() {
+        let messages = as_chat_messages(&[image_message("hi")]);
+        let body = build_chat_body("m", &messages);
+        assert_eq!(body["messages"][0], image_message("hi"));
+    }
+
+    #[test]
+    fn has_image_is_true_when_any_message_has_an_image_part() {
+        assert!(has_image(&[json!({"role": "assistant", "content": "ok"}), image_message("x")]));
+    }
+
+    #[test]
+    fn has_image_is_false_for_plain_text_messages() {
+        assert!(!has_image(&[json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "ok"})]));
+    }
+
+    #[test]
+    fn has_image_is_false_for_parts_that_are_only_text() {
+        assert!(!has_image(&[json!({"role": "user", "content": [{"type": "text", "text": "hi"}]})]));
+    }
+
+    #[test]
+    fn has_image_does_not_trip_on_odd_messages() {
+        assert!(!has_image(&[]));
+        assert!(!has_image(&[
+            json!({}),
+            json!({"role": "tool", "content": null}),
+            json!({"role": "user", "content": 5}),
+            json!({"role": "user", "content": [1, "x", null]}),
+        ]));
+    }
+
+    #[test]
+    fn image_requests_use_only_the_image_model() {
+        assert_eq!(models_for(&[image_message("hi")]), vec![IMAGE_MODEL]);
+    }
+
+    #[test]
+    fn image_requests_stay_on_the_image_model_even_when_they_look_like_a_hard_task() {
+        let long_with_tool = vec![
+            image_message(&"x".repeat(HARD_TASK_MIN_CHARS + 100)),
+            tool_result_message("c1", "{}"),
+        ];
+        assert_eq!(models_for(&long_with_tool), vec![IMAGE_MODEL]);
+    }
+
+    #[test]
+    fn the_image_model_is_the_first_default_model_and_not_the_smart_model() {
+        assert_eq!(IMAGE_MODEL, "gemini-flash-lite-latest");
+        assert_eq!(IMAGE_MODEL, GEMINI_MODELS[0]);
+        assert_ne!(IMAGE_MODEL, SMART_MODEL);
+    }
+
+    #[test]
+    fn a_message_made_of_parts_is_not_a_hard_task_by_length_and_does_not_panic() {
+        assert!(!is_hard_task(&[image_message(&"x".repeat(HARD_TASK_MIN_CHARS + 100))]));
     }
 }

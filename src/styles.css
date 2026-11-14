@@ -176,6 +176,8 @@ button { cursor: pointer; }
 .att-x { background: none; border: 0; border-radius: 50%; width: 18px; height: 18px; padding: 0; line-height: 1; color: var(--ink-dim); }
 .att-x:hover { background: var(--void); color: var(--ink); }
 .attach-note { flex-basis: 100%; font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: #ffd59a; overflow-wrap: anywhere; }
+.att-thumb { width: 20px; height: 20px; flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
+.msg-img { display: block; max-width: min(320px, 100%); max-height: 220px; border-radius: 8px; margin-top: 8px; object-fit: contain; }
 .msg.user .att-chip { margin-top: 6px; margin-right: 6px; padding-right: 10px; }
 .msg.user .att-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 

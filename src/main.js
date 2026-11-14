@@ -6,6 +6,7 @@ import { setupState, renderSetupPanel } from "./setup-ui.js";
 import { keyState, renderKeyPanel } from "./key-ui.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
+import { loadImage } from "./image.js";
 import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
@@ -413,11 +414,12 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       if (m.r === "u") {
         el.className = "msg user";
         var parts = splitMessage(m.t);
-        if (!parts.files.length) el.textContent = m.t;
+        if (!parts.files.length && !parts.images.length) el.textContent = m.t;
         else {
           if (parts.text) { var tx = document.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
+          (m.imgs || []).forEach(function (im) { var pic = document.createElement("img"); pic.className = "msg-img"; pic.alt = im.name; pic.src = im.dataUrl; el.appendChild(pic); });
           var row = document.createElement("div");
-          parts.files.forEach(function (f) { var chip = document.createElement("span"); chip.className = "att-chip"; var lab = document.createElement("span"); lab.textContent = chipText(f); chip.appendChild(lab); row.appendChild(chip); });
+          parts.images.concat(parts.files).forEach(function (f) { var chip = document.createElement("span"); chip.className = "att-chip"; var lab = document.createElement("span"); lab.textContent = chipText(f); chip.appendChild(lab); row.appendChild(chip); });
           el.appendChild(row);
         }
       }
@@ -464,7 +466,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var c = byId(active); busy = true; stopPreview(); stopSpeech();
     var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
     if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
-    c.msgs.push({ r: "u", t: text }); renderMsgs();
+    c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
     T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
     $("input").value = ""; $("input").style.height = "auto";
     var history = buildHistory(c.msgs);
@@ -779,6 +781,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var tray = $("attachTray"); tray.textContent = "";
     pending.forEach(function (a) {
       var chip = document.createElement("span"); chip.className = "att-chip";
+      if (a.kind === "image") { var th = document.createElement("img"); th.className = "att-thumb"; th.alt = ""; th.src = a.dataUrl; chip.appendChild(th); }
       var lab = document.createElement("span"); lab.textContent = chipText(a); chip.appendChild(lab);
       var x = document.createElement("button"); x.type = "button"; x.className = "att-x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + a.name);
       x.addEventListener("click", function () { pending = pending.filter(function (p) { return p !== a; }); renderTray(); $("input").focus(); });
@@ -795,7 +798,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var notes = [];
     files.reduce(function (chain, file) {
       return chain.then(function () {
-        return readAttachment(file, function (f) { return f.text(); }).then(function (r) {
+        return readAttachment(file, function (f) { return f.text(); }, loadImage).then(function (r) {
           if (!r.ok) { notes.push(r.error); return; }
           var added = addPending(pending, r.att);
           if (added.error) notes.push(added.error); else pending = added.list;
