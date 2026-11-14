@@ -7,6 +7,8 @@ mod agent;
 mod approval;
 mod backend;
 mod chat;
+#[allow(dead_code)] // wired into the app in batch B
+mod provider;
 mod sse;
 mod store;
 mod toolpath;

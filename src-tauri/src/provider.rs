@@ -1,0 +1,177 @@
+// Provider table (P13, batch A): which model providers Escanor can talk to, and what is different about each one.
+// Tests are written before the code (red first). Nothing here reads or stores a key; the Keychain account name is only
+// the label the key is saved under (api_key_cmd.rs does the saving).
+
+use crate::chat::{GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, IMAGE_MODEL, SMART_MODEL};
+
+/// One model provider that speaks the OpenAI chat-completions format.
+#[derive(Debug)]
+pub struct Provider {
+    /// Short stable name, saved as the user's choice. Lowercase letters, digits and dashes only.
+    pub id: &'static str,
+    /// The name shown in Settings.
+    pub label: &'static str,
+    /// The full chat-completions URL.
+    pub url: &'static str,
+    /// The Keychain account the key is saved under (the service is always KEYCHAIN_SERVICE).
+    pub account: &'static str,
+    /// The models tried in order for an ordinary request.
+    pub models: &'static [&'static str],
+    /// Tried first for a hard task, when the provider has one.
+    pub smart_model: Option<&'static str>,
+    /// The only model used for a request that carries an image; None means images are not offered.
+    pub image_model: Option<&'static str>,
+    /// One short line shown under the key field.
+    pub key_hint: &'static str,
+}
+
+/// The provider used until the user chooses another one. It is the one Escanor has always used.
+pub const DEFAULT_PROVIDER_ID: &str = "gemini";
+
+/// Every provider Escanor can use, in the order Settings lists them. The first one is the default.
+/// Claude goes through Anthropic's OpenAI-compatible endpoint (documented as a layer for testing and comparison);
+/// it has not been tried with a real key yet.
+pub static PROVIDERS: [Provider; 2] = [
+    Provider {
+        id: "gemini",
+        label: "Google Gemini",
+        url: GEMINI_URL,
+        account: GEMINI_ACCOUNT,
+        models: &GEMINI_MODELS,
+        smart_model: Some(SMART_MODEL),
+        image_model: Some(IMAGE_MODEL),
+        key_hint: "Get a free key at aistudio.google.com/apikey. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+    },
+    Provider {
+        id: "claude",
+        label: "Anthropic Claude",
+        url: "https://api.anthropic.com/v1/chat/completions",
+        account: "anthropic-api-key",
+        models: &["claude-haiku-5-5"],
+        smart_model: Some("claude-sonnet-5-5"),
+        image_model: None,
+        key_hint: "Create an API key in the Claude Console; API use is billed separately from a Claude.ai plan. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+    },
+];
+
+/// The default provider.
+pub fn default_provider() -> &'static Provider {
+    &PROVIDERS[0]
+}
+
+/// The ids of all providers, in Settings order.
+pub fn provider_ids() -> Vec<&'static str> {
+    PROVIDERS.iter().map(|p| p.id).collect()
+}
+
+/// Looks a provider up by its exact id. An unknown id is refused; the message repeats at most 40 characters of it.
+pub fn provider_by_id(id: &str) -> Result<&'static Provider, String> {
+    PROVIDERS.iter().find(|p| p.id == id).ok_or_else(|| {
+        let shown: String = id.chars().take(40).collect();
+        format!("unknown provider: {shown}")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chat::{GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, IMAGE_MODEL, SMART_MODEL};
+    use std::collections::HashSet;
+
+    #[test]
+    fn the_default_provider_is_gemini_so_existing_installs_do_not_change() {
+        assert_eq!(DEFAULT_PROVIDER_ID, "gemini");
+        assert_eq!(default_provider().id, "gemini");
+        assert_eq!(provider_by_id("gemini").unwrap().id, "gemini");
+        assert_eq!(PROVIDERS[0].id, DEFAULT_PROVIDER_ID);
+    }
+
+    #[test]
+    fn the_gemini_entry_is_exactly_what_chat_rs_uses_today() {
+        let g = provider_by_id("gemini").unwrap();
+        assert_eq!(g.url, GEMINI_URL);
+        assert_eq!(g.account, GEMINI_ACCOUNT);
+        assert_eq!(g.models, &GEMINI_MODELS[..]);
+        assert_eq!(g.smart_model, Some(SMART_MODEL));
+        assert_eq!(g.image_model, Some(IMAGE_MODEL));
+    }
+
+    #[test]
+    fn the_claude_entry_uses_anthropics_openai_compatible_endpoint_and_its_own_key() {
+        let c = provider_by_id("claude").unwrap();
+        assert_eq!(c.url, "https://api.anthropic.com/v1/chat/completions");
+        assert_eq!(c.account, "anthropic-api-key");
+        assert_eq!(c.models, &["claude-haiku-5-5"][..]);
+        assert_eq!(c.smart_model, Some("claude-sonnet-5-5"));
+        // Not probed on this layer, so images stay off for it.
+        assert_eq!(c.image_model, None);
+    }
+
+    #[test]
+    fn the_ids_come_in_a_fixed_order_with_gemini_first() {
+        assert_eq!(provider_ids(), vec!["gemini", "claude"]);
+    }
+
+    #[test]
+    fn ids_labels_and_accounts_are_unique_and_not_empty() {
+        let mut ids = HashSet::new();
+        let mut labels = HashSet::new();
+        let mut accounts = HashSet::new();
+        for p in PROVIDERS.iter() {
+            assert!(!p.id.is_empty() && p.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'), "{}", p.id);
+            assert!(!p.label.trim().is_empty(), "{}", p.id);
+            assert!(!p.account.trim().is_empty(), "{}", p.id);
+            assert!(ids.insert(p.id), "duplicate id {}", p.id);
+            assert!(labels.insert(p.label), "duplicate label {}", p.label);
+            assert!(accounts.insert(p.account), "duplicate account {}", p.account);
+        }
+    }
+
+    #[test]
+    fn every_url_is_https_and_a_chat_completions_endpoint() {
+        for p in PROVIDERS.iter() {
+            assert!(p.url.starts_with("https://"), "{}: {}", p.id, p.url);
+            assert!(p.url.ends_with("/chat/completions"), "{}: {}", p.id, p.url);
+            assert!(!p.url.chars().any(|c| c.is_whitespace()), "{}: {}", p.id, p.url);
+        }
+    }
+
+    #[test]
+    fn every_provider_has_at_least_one_model_and_no_blank_or_repeated_names() {
+        for p in PROVIDERS.iter() {
+            assert!(!p.models.is_empty(), "{} has no model", p.id);
+            let mut seen = HashSet::new();
+            for m in p.models.iter() {
+                assert!(!m.trim().is_empty() && !m.chars().any(|c| c.is_whitespace()), "{}: {m:?}", p.id);
+                assert!(seen.insert(*m), "{}: repeated model {m}", p.id);
+            }
+            for extra in [p.smart_model, p.image_model].into_iter().flatten() {
+                assert!(!extra.trim().is_empty() && !extra.chars().any(|c| c.is_whitespace()), "{}: {extra:?}", p.id);
+            }
+        }
+    }
+
+    #[test]
+    fn every_key_hint_is_one_short_line() {
+        for p in PROVIDERS.iter() {
+            assert!(!p.key_hint.trim().is_empty(), "{}", p.id);
+            assert!(p.key_hint.chars().count() <= 200, "{}", p.id);
+            assert!(!p.key_hint.contains('\n'), "{}", p.id);
+        }
+    }
+
+    #[test]
+    fn an_unknown_id_is_refused_and_ids_must_match_exactly() {
+        assert_eq!(provider_by_id("nobody").unwrap_err(), "unknown provider: nobody");
+        assert!(provider_by_id("").is_err());
+        assert!(provider_by_id("Gemini").is_err());
+        assert!(provider_by_id(" gemini").is_err());
+    }
+
+    #[test]
+    fn a_refusal_cuts_a_very_long_id_short() {
+        let err = provider_by_id(&"x".repeat(500)).unwrap_err();
+        assert!(err.starts_with("unknown provider: "), "{err}");
+        assert!(err.chars().count() < 80, "{}", err.chars().count());
+    }
+}
