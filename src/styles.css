@@ -168,6 +168,16 @@ button { cursor: pointer; }
 .send { background: var(--glow); color: #04121b; font-weight: 600; font-size: 17px; }
 .send:hover { background: #b6e8ff; }
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); text-align: center; max-width: 740px; }
+.composer .icon-btn#attach { margin-left: -8px; }
+.attach-tray { width: min(740px, 100%); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.attach-tray[hidden] { display: none; }
+.att-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-family: var(--font-mono); font-size: 11px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 10px; }
+.att-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-x { background: none; border: 0; border-radius: 50%; width: 18px; height: 18px; padding: 0; line-height: 1; color: var(--ink-dim); }
+.att-x:hover { background: var(--void); color: var(--ink); }
+.attach-note { flex-basis: 100%; font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: #ffd59a; overflow-wrap: anywhere; }
+.msg.user .att-chip { margin-top: 6px; margin-right: 6px; padding-right: 10px; }
+.msg.user .att-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* skills map */
 .mapwrap { position: relative; flex: 1; min-height: 0; }

@@ -6,6 +6,7 @@ import { setupState, renderSetupPanel } from "./setup-ui.js";
 import { keyState, renderKeyPanel } from "./key-ui.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
+import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
 import { afterDelete } from "./chat-state.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -409,7 +410,17 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var c = byId(active), box = $("msgs"); box.textContent = "";
     c.msgs.forEach(function (m) {
       var el = document.createElement("div");
-      if (m.r === "u") { el.className = "msg user"; el.textContent = m.t; }
+      if (m.r === "u") {
+        el.className = "msg user";
+        var parts = splitMessage(m.t);
+        if (!parts.files.length) el.textContent = m.t;
+        else {
+          if (parts.text) { var tx = document.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
+          var row = document.createElement("div");
+          parts.files.forEach(function (f) { var chip = document.createElement("span"); chip.className = "att-chip"; var lab = document.createElement("span"); lab.textContent = chipText(f); chip.appendChild(lab); row.appendChild(chip); });
+          el.appendChild(row);
+        }
+      }
       else {
         el.className = "msg bot";
         (m.steps || []).forEach(function (s) { el.appendChild(chipEl(s, true)); });
@@ -447,14 +458,16 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   }
 
   function send(text) {
-    text = (text || "").trim(); if (!text || busy) return;
+    text = (text || "").trim(); var atts = pending;
+    if ((!text && !atts.length) || busy) return;
     if (view !== "chat") setView("chat");
     var c = byId(active); busy = true; stopPreview(); stopSpeech();
-    if (c.title === "New chat") { c.title = text.length > 30 ? text.slice(0, 30) + "…" : text; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
+    var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
+    if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text }); renderMsgs();
     T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
     $("input").value = ""; $("input").style.height = "auto";
-    var history = c.msgs.map(function (m) { return { role: m.r === "u" ? "user" : "assistant", content: m.t }; });
+    var history = buildHistory(c.msgs);
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
     var p = document.createElement("div"); p.className = "md"; el.appendChild(p);
     var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null;
@@ -760,6 +773,36 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   mapCanvas.addEventListener("pointerup", endDrag); mapCanvas.addEventListener("pointercancel", endDrag);
 
   /* ================= wiring ================= */
+  /* ---- file upload (batch 2): text files are read here, shown as chips, and sent inside the message ---- */
+  var pending = [];
+  function renderTray(note) {
+    var tray = $("attachTray"); tray.textContent = "";
+    pending.forEach(function (a) {
+      var chip = document.createElement("span"); chip.className = "att-chip";
+      var lab = document.createElement("span"); lab.textContent = chipText(a); chip.appendChild(lab);
+      var x = document.createElement("button"); x.type = "button"; x.className = "att-x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + a.name);
+      x.addEventListener("click", function () { pending = pending.filter(function (p) { return p !== a; }); renderTray(); $("input").focus(); });
+      chip.appendChild(x); tray.appendChild(chip);
+    });
+    if (note) { var n = document.createElement("div"); n.className = "attach-note"; n.textContent = note; tray.appendChild(n); }
+    tray.hidden = !pending.length && !note;
+  }
+  $("fileInput").setAttribute("accept", ACCEPT);
+  $("attach").addEventListener("click", function () { if (!busy) $("fileInput").click(); });
+  $("fileInput").addEventListener("change", function () {
+    var files = Array.prototype.slice.call($("fileInput").files || []);
+    $("fileInput").value = "";
+    var notes = [];
+    files.reduce(function (chain, file) {
+      return chain.then(function () {
+        return readAttachment(file, function (f) { return f.text(); }).then(function (r) {
+          if (!r.ok) { notes.push(r.error); return; }
+          var added = addPending(pending, r.att);
+          if (added.error) notes.push(added.error); else pending = added.list;
+        });
+      });
+    }, Promise.resolve()).then(function () { renderTray(notes.join(" ")); });
+  });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
