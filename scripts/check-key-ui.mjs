@@ -27,7 +27,12 @@ const t = (f) => { try { return f(); } catch (e) { return false; } };
 const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const find = (n, cls) => { const out = []; walk(n, (x) => { if ((' ' + x.className + ' ').includes(' ' + cls + ' ')) out.push(x); }); return out; };
 const one = (n, cls) => find(n, cls)[0];
-const render = (saved, run) => { const box = makeDoc().createElement('div'); m.renderKeyPanel(box, m.keyState(saved, run), makeDoc()); return box; };
+const render = (saved, run, providers) => { const box = makeDoc().createElement('div'); m.renderKeyPanel(box, m.keyState(saved, run, providers), makeDoc()); return box; };
+const PROVIDERS = [
+  { id: 'gemini', label: 'Google Gemini', key_hint: 'Get a free key at aistudio.google.com/apikey. It is kept in your Mac\'s Keychain.', selected: true, key_saved: true },
+  { id: 'claude', label: 'Anthropic Claude', key_hint: 'Create an API key in the Claude Console. It is kept in your Mac\'s Keychain.', selected: false, key_saved: false },
+];
+const CLAUDE_SELECTED = [{ ...PROVIDERS[0], selected: false }, { ...PROVIDERS[1], selected: true }];
 
 const checks = [
   ['keyState: saved is true only for exactly true', t(() => m.keyState(true, {}).saved === true && m.keyState('yes', {}).saved === false && m.keyState(null, {}).saved === false)],
@@ -37,12 +42,26 @@ const checks = [
   ['render: status says No key saved yet when there is none', t(() => one(render(false, {}), 'kp-status').textContent === 'No key saved yet.')],
   ['render: status says A key is saved when there is one', t(() => one(render(true, {}), 'kp-status').textContent === 'A key is saved.')],
   ['render: the input is a password field that browsers do not autofill or spell-check', t(() => { const i = one(render(false, {}), 'kp-input'); return i && i.tag === 'input' && i.attrs.type === 'password' && i.attrs.autocomplete === 'off' && i.attrs.spellcheck === 'false'; })],
-  ['render: the input has an accessible label', t(() => one(render(false, {}), 'kp-input').attrs['aria-label'] === 'Gemini API key')],
+  ['render: without provider data the input label is a plain API key', t(() => one(render(false, {}), 'kp-input').attrs['aria-label'] === 'API key')],
+  ['render: the input label names the selected provider', t(() => one(render(true, {}, PROVIDERS), 'kp-input').attrs['aria-label'] === 'Google Gemini API key' && one(render(false, {}, CLAUDE_SELECTED), 'kp-input').attrs['aria-label'] === 'Anthropic Claude API key')],
   ['render: Save button says Save key when none is saved and Replace key when one is', t(() => one(render(false, {}), 'kp-save').textContent === 'Save key' && one(render(true, {}), 'kp-save').textContent === 'Replace key')],
   ['render: Remove button only when a key is saved', t(() => !one(render(false, {}), 'kp-remove') && one(render(true, {}), 'kp-remove').textContent === 'Remove key')],
   ['render: buttons are type=button and disabled while busy', t(() => { const b = render(true, { busy: true }); return ['kp-save', 'kp-remove'].every((c) => one(b, c).disabled === true && one(b, c).attrs.type === 'button') && one(b, 'kp-input').disabled === true; })],
   ['render: buttons are enabled when not busy', t(() => { const b = render(true, {}); return one(b, 'kp-save').disabled === false && one(b, 'kp-remove').disabled === false; })],
-  ['render: the hint says where to get a free key and that it stays in the Keychain', t(() => { const h = one(render(false, {}), 'kp-hint').textContent; return h.includes('aistudio.google.com/apikey') && /Keychain/.test(h); })],
+  ['render: without provider data the hint only says the key stays in the Keychain and names no provider', t(() => { const h = one(render(false, {}), 'kp-hint').textContent; return /Keychain/.test(h) && !/Gemini|Claude|aistudio/i.test(h); })],
+  ['render: the hint comes from the selected provider', t(() => one(render(true, {}, PROVIDERS), 'kp-hint').textContent.includes('aistudio.google.com/apikey') && one(render(false, {}, CLAUDE_SELECTED), 'kp-hint').textContent.includes('Claude Console'))],
+  ['render: no provider list means no provider picker', t(() => !one(render(false, {}), 'kp-provider') && !one(render(false, {}, []), 'kp-provider'))],
+  ['render: the provider picker is a select with an accessible label, first in the panel', t(() => { const b = render(true, {}, PROVIDERS); const sel = one(b, 'kp-provider'); return sel && sel.tag === 'select' && sel.attrs['aria-label'] === 'Provider' && b.children.indexOf(sel) < b.children.indexOf(one(b, 'kp-status')); })],
+  ['render: one option per provider, value is the id, label is the name', t(() => { const o = find(render(true, {}, PROVIDERS), 'kp-option'); return o.length === 2 && o[0].tag === 'option' && o[0].attrs.value === 'gemini' && o[1].attrs.value === 'claude' && o[0].textContent.startsWith('Google Gemini') && o[1].textContent.startsWith('Anthropic Claude'); })],
+  ['render: an option says when a key is saved for that provider', t(() => { const o = find(render(true, {}, PROVIDERS), 'kp-option'); return o[0].textContent.includes('key saved') && !o[1].textContent.includes('key saved'); })],
+  ['render: exactly the selected provider option is selected', t(() => { const a = find(render(true, {}, PROVIDERS), 'kp-option'); const b = find(render(false, {}, CLAUDE_SELECTED), 'kp-option'); return a[0].selected === true && a[1].selected === false && b[0].selected === false && b[1].selected === true; })],
+  ['render: with no provider marked selected the first one is shown as selected', t(() => { const p = PROVIDERS.map((x) => ({ ...x, selected: false })); const o = find(render(false, {}, p), 'kp-option'); return o[0].selected === true && o[1].selected === false; })],
+  ['render: the picker is disabled while busy and enabled otherwise', t(() => one(render(true, { busy: true }, PROVIDERS), 'kp-provider').disabled === true && one(render(true, {}, PROVIDERS), 'kp-provider').disabled === false)],
+  ['providers: entries without a string id or label are ignored', t(() => m.keyState(true, {}, [null, 5, {}, { id: 'x' }, { label: 'y' }, PROVIDERS[0]]).providers.length === 1)],
+  ['providers: at most 8, labels cut at 100 and hints at 300 characters', t(() => { const many = Array.from({ length: 12 }, (_, i) => ({ id: 'p' + i, label: 'L'.repeat(150), key_hint: 'H'.repeat(400), selected: false, key_saved: false })); const s = m.keyState(false, {}, many); return s.providers.length === 8 && s.providers[0].label.length === 100 && s.providers[0].hint.length === 300; })],
+  ['providers: selected and saved are true only for exactly true', t(() => { const p = m.keyState(false, {}, [{ id: 'a', label: 'A', key_hint: '', selected: 'yes', key_saved: 1 }]).providers[0]; return p.selected === false && p.saved === false; })],
+  ['providers: not an array gives an empty list', t(() => m.keyState(false, {}, 'x').providers.length === 0 && m.keyState(false, {}).providers.length === 0)],
+
   ['render: an error is shown as an alert, a notice is not', t(() => { const e = one(render(false, { error: 'bad key' }), 'kp-error'); const n = one(render(false, { notice: 'Saved.' }), 'kp-notice'); return e && e.textContent === 'bad key' && e.attrs.role === 'alert' && n && n.textContent === 'Saved.'; })],
   ['render: no error or notice element when there is none', t(() => { const b = render(false, {}); return !one(b, 'kp-error') && !one(b, 'kp-notice'); })],
   ['render: drawing twice replaces the old content', t(() => { const box = makeDoc().createElement('div'); const d = makeDoc(); m.renderKeyPanel(box, m.keyState(false, {}), d); m.renderKeyPanel(box, m.keyState(false, {}), d); return find(box, 'kp-input').length === 1; })],

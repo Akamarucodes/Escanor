@@ -1,4 +1,4 @@
-/* Gemini API key panel (P11): shows whether a key is saved, lets the user paste a new one or remove it.
+/* API key panel (P11, P13): shows which provider is chosen, whether its key is saved, and lets the user paste a new key or remove it.
    State is plain data; the panel is built with createElement and textContent only (no HTML strings are ever parsed).
    The key itself never passes through this file: main.js reads it from the input when Save is clicked, sends it to the
    save_api_key command and clears the input. This file only builds the panel. */
@@ -9,9 +9,24 @@ function text(s) {
   return String(s === undefined || s === null ? "" : s).slice(0, MAX_TEXT);
 }
 
-export function keyState(saved, run) {
+var MAX_PROVIDERS = 8;
+
+/* The provider list comes from the app (list_providers). Entries without a text id and label are ignored. */
+function cleanProviders(list) {
+  var out = [];
+  if (!Array.isArray(list)) return out;
+  for (var i = 0; i < list.length && out.length < MAX_PROVIDERS; i++) {
+    var p = list[i];
+    if (typeof p !== "object" || p === null) continue;
+    if (typeof p.id !== "string" || typeof p.label !== "string" || p.id === "" || p.label === "") continue;
+    out.push({ id: p.id.slice(0, 64), label: p.label.slice(0, 100), hint: text(p.key_hint), selected: p.selected === true, saved: p.key_saved === true });
+  }
+  return out;
+}
+
+export function keyState(saved, run, providers) {
   var r = typeof run === "object" && run !== null ? run : {};
-  return { saved: saved === true, busy: r.busy === true, error: text(r.error), notice: text(r.notice) };
+  return { saved: saved === true, busy: r.busy === true, error: text(r.error), notice: text(r.notice), providers: cleanProviders(providers) };
 }
 
 export function renderKeyPanel(box, state, doc) {
@@ -25,6 +40,23 @@ export function renderKeyPanel(box, state, doc) {
   box.textContent = "";
   box.className = "keypanel";
 
+  var providers = state.providers || [];
+  var current = null;
+  for (var i = 0; i < providers.length; i++) if (providers[i].selected) { current = providers[i]; break; }
+  if (!current && providers.length > 0) current = providers[0];
+  if (current) {
+    var picker = node("select", "kp-provider");
+    picker.setAttribute("aria-label", "Provider");
+    picker.disabled = state.busy;
+    for (var j = 0; j < providers.length; j++) {
+      var opt = node("option", "kp-option", providers[j].label + (providers[j].saved ? " - key saved" : ""));
+      opt.setAttribute("value", providers[j].id);
+      opt.selected = providers[j] === current;
+      picker.appendChild(opt);
+    }
+    box.appendChild(picker);
+  }
+
   box.appendChild(node("div", "kp-status", state.saved ? "A key is saved." : "No key saved yet."));
 
   var row = node("div", "kp-row");
@@ -32,7 +64,7 @@ export function renderKeyPanel(box, state, doc) {
   input.setAttribute("type", "password");
   input.setAttribute("autocomplete", "off");
   input.setAttribute("spellcheck", "false");
-  input.setAttribute("aria-label", "Gemini API key");
+  input.setAttribute("aria-label", current ? current.label + " API key" : "API key");
   input.setAttribute("placeholder", "Paste your key here");
   input.disabled = state.busy;
   row.appendChild(input);
@@ -48,7 +80,7 @@ export function renderKeyPanel(box, state, doc) {
   }
   box.appendChild(row);
 
-  box.appendChild(node("div", "kp-hint", "Get a free key at aistudio.google.com/apikey. It is kept in your Mac's Keychain, never in a file or in the app's chats."));
+  box.appendChild(node("div", "kp-hint", current && current.hint ? current.hint : "The key is kept in your Mac's Keychain, never in a file or in the app's chats."));
   if (state.notice) box.appendChild(node("div", "kp-notice", state.notice));
   if (state.error) {
     var err = node("div", "kp-error", state.error);

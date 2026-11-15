@@ -200,12 +200,32 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
     });
   }
-  /* ================= Gemini API key (P11): the key is pasted in Settings and kept in the macOS Keychain ================= */
+  /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in the macOS Keychain ================= */
   var keySaved = false;
+  var keyProviders = [];
   var keyRun = { busy: false, error: "", notice: "" };
-  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun), document); }
+  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun, keyProviders), document); }
+  function loadProviders() {
+    return T.invoke("list_providers").then(function (list) {
+      keyProviders = Array.isArray(list) ? list : [];
+      drawKey();
+    }).catch(function (e) { console.error("list_providers failed", e); });
+  }
   function loadKey() {
-    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); }).catch(function (e) { console.error("api_key_status failed", e); });
+    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); return loadProviders(); }).catch(function (e) { console.error("api_key_status failed", e); });
+  }
+  function chooseProvider(id) {
+    if (keyRun.busy) return;
+    keyRun = { busy: true, error: "", notice: "" };
+    drawKey();
+    T.invoke("set_provider_choice", { id: id }).then(function () {
+      keyRun = { busy: false, error: "", notice: "" };
+      return loadKey();
+    }).catch(function (e) {
+      console.error("set_provider_choice failed", e);
+      keyRun = { busy: false, error: String(e), notice: "" };
+      return loadKey();
+    });
   }
   function saveKey() {
     if (keyRun.busy) return;
@@ -239,6 +259,9 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   $("keyBox").addEventListener("click", function (ev) {
     if (ev.target.className === "kp-save") saveKey();
     else if (ev.target.className === "kp-remove") removeKey();
+  });
+  $("keyBox").addEventListener("change", function (ev) {
+    if (ev.target.className === "kp-provider") chooseProvider(ev.target.value);
   });
   $("keyBox").addEventListener("keydown", function (ev) {
     if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); saveKey(); }
