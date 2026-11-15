@@ -24,10 +24,11 @@ pub fn clean_key(raw: &str) -> Result<String, String> {
     Ok(key.to_string())
 }
 
-/// The message shown when the saved key cannot be read: where to fix it, plus the real reason (cut short).
-pub fn missing_key_message(reason: &str) -> String {
+/// The message shown when the saved key of the provider in use (`label`, for example "Anthropic Claude") cannot be read:
+/// where to fix it, plus the real reason (cut short).
+pub fn missing_key_message(label: &str, reason: &str) -> String {
     let reason: String = reason.trim().chars().take(200).collect();
-    format!("No Gemini API key is available. Open Settings and add one under API key. ({reason})")
+    format!("No {label} API key is available. Open Settings and add one under API key. ({reason})")
 }
 
 #[cfg(test)]
@@ -85,7 +86,7 @@ mod tests {
 
     #[test]
     fn the_missing_key_message_points_to_settings_and_keeps_the_real_reason() {
-        let m = missing_key_message("No matching entry found in secure storage");
+        let m = missing_key_message("Google Gemini", "No matching entry found in secure storage");
         assert!(m.contains("Settings"), "{m}");
         assert!(m.contains("Gemini API key"), "{m}");
         assert!(m.contains("under API key"), "{m}");
@@ -93,8 +94,19 @@ mod tests {
     }
 
     #[test]
+    fn the_missing_key_message_names_the_chosen_provider_and_only_that_one() {
+        let m = missing_key_message("Anthropic Claude", "No matching entry found in secure storage");
+        assert!(m.contains("No Anthropic Claude API key is available."), "{m}");
+        assert!(!m.contains("Gemini"), "{m}");
+        assert!(m.contains("Settings") && m.contains("under API key"), "{m}");
+        let g = missing_key_message("Google Gemini", "x");
+        assert!(g.contains("No Google Gemini API key is available."), "{g}");
+        assert!(!g.contains("Claude"), "{g}");
+    }
+
+    #[test]
     fn the_missing_key_message_is_short_even_for_a_long_reason() {
-        let m = missing_key_message(&"r".repeat(5000));
+        let m = missing_key_message("Google Gemini", &"r".repeat(5000));
         assert!(m.chars().count() < 600, "{}", m.chars().count());
     }
 }

@@ -62,7 +62,7 @@ Gemini decides which tool to call. The app then shows an Allow card, and the too
 
 Open Settings. It has these sections, in this order:
 
-1. **API key.** Paste a free Gemini key (get one at aistudio.google.com/apikey) and click Save key. Without a key, chat shows "No Gemini API key is available". Use Replace key or Remove key to change it later.
+1. **API key.** Paste a free Gemini key (get one at aistudio.google.com/apikey) and click Save key. Without a key, chat shows "No Google Gemini API key is available". Use Replace key or Remove key to change it later.
 2. **Voice.** Choose the voice and use Preview. "Speak replies" turns spoken answers on or off.
 3. **Voice setup.** Voice needs extra parts that are not inside the app. Each shows Installed or Missing. Click Install voice components to install what is missing. This needs an internet connection: it creates a Python environment, installs the speech packages with pip using `/usr/bin/python3` (the Python that comes with Apple's Command Line Tools), and downloads the two voices and the Whisper model. On the author's Mac this took about 3 minutes.
 4. **Activity.** The log of every tool call that reached an Allow prompt, with what you chose and the result.
@@ -131,7 +131,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 | Problem | What to do |
 |---|---|
 | macOS says the app is blocked or cannot be opened. | The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again. |
-| Chat says "No Gemini API key is available". | Open Settings and add a key under API key. |
+| Chat says "No Google Gemini API key is available". | Open Settings and add a key under API key. |
 | An analysis says "cannot start npx". | Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again. |
 | Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |
 | The microphone button does nothing. | macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone. |

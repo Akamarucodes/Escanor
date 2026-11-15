@@ -7,8 +7,8 @@ mod agent;
 mod approval;
 mod backend;
 mod chat;
-#[allow(dead_code)] // wired into the app in batch B
 mod provider;
+mod provider_cmd;
 mod sse;
 mod store;
 mod toolpath;
@@ -58,7 +58,9 @@ pub fn run() {
             voice_setup_cmd::run_voice_setup,
             api_key_cmd::api_key_status,
             api_key_cmd::save_api_key,
-            api_key_cmd::remove_api_key
+            api_key_cmd::remove_api_key,
+            provider_cmd::list_providers,
+            provider_cmd::set_provider_choice
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

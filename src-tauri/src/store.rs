@@ -226,6 +226,17 @@ impl Store {
         self.meta_set("voice", id)
     }
 
+    /// The provider id saved by the user, if any (it may be stale: callers use `provider::provider_or_default`).
+    pub fn saved_provider(&self) -> R<Option<String>> {
+        self.meta_get("provider")
+    }
+
+    /// Saves the chosen provider; only ids listed in `provider::PROVIDERS` are accepted.
+    pub fn set_provider(&self, id: &str) -> R<()> {
+        crate::provider::provider_by_id(id)?;
+        self.meta_set("provider", id)
+    }
+
     pub fn add_analysis(&self, name: &str, folder: &str, card: &serde_json::Value, created_ms: i64) -> R<i64> {
         let text = serde_json::to_string(card).map_err(err)?;
         self.conn
@@ -943,6 +954,69 @@ mod voice_choice_tests {
         }
         let again = Store::open_file(&path).unwrap();
         assert_eq!(again.saved_voice().unwrap().as_deref(), Some("en_GB-jenny_dioco-medium"));
+        let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod provider_choice_tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-provider-{}-{}.db", std::process::id(), name));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_new_store_has_no_saved_provider() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.saved_provider().unwrap(), None);
+    }
+
+    #[test]
+    fn a_saved_provider_comes_back() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_provider("claude").unwrap();
+        assert_eq!(store.saved_provider().unwrap().as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn the_latest_provider_choice_wins() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_provider("claude").unwrap();
+        store.set_provider("gemini").unwrap();
+        assert_eq!(store.saved_provider().unwrap().as_deref(), Some("gemini"));
+    }
+
+    #[test]
+    fn an_unlisted_provider_is_refused_and_not_saved() {
+        let store = Store::open_in_memory().unwrap();
+        let err = store.set_provider("nobody").unwrap_err();
+        assert_eq!(err, "unknown provider: nobody");
+        assert_eq!(store.saved_provider().unwrap(), None);
+        store.set_provider("claude").unwrap();
+        assert!(store.set_provider("Claude").is_err());
+        assert_eq!(store.saved_provider().unwrap().as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn the_provider_choice_does_not_touch_the_voice_choice() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_voice("en_GB-jenny_dioco-medium").unwrap();
+        store.set_provider("claude").unwrap();
+        assert_eq!(store.saved_voice().unwrap().as_deref(), Some("en_GB-jenny_dioco-medium"));
+    }
+
+    #[test]
+    fn the_provider_choice_survives_closing_and_reopening_the_database() {
+        let path = temp_db("reopen");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.set_provider("claude").unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        assert_eq!(again.saved_provider().unwrap().as_deref(), Some("claude"));
         let _ = std::fs::remove_file(&path);
     }
 }

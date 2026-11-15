@@ -1,8 +1,11 @@
-// API key commands (P11): save, check and remove the Gemini key in the macOS Keychain from Settings.
+// API key commands (P11, P13): save, check and remove the key of the chosen provider in the macOS Keychain from Settings.
 // The rules for a pasted key live in api_key.rs (tested there). Tests are written before the code (red first).
 
-use crate::chat::{GEMINI_ACCOUNT, KEYCHAIN_SERVICE};
+use crate::chat::KEYCHAIN_SERVICE;
 use crate::keystore::{delete_secret, load_secret, save_secret};
+use crate::provider::selected_provider;
+use crate::store::Store;
+use std::sync::Mutex;
 
 /// Is a key saved under `service`/`account`?
 pub fn key_saved(service: &str, account: &str) -> bool {
@@ -23,22 +26,22 @@ pub fn remove_key(service: &str, account: &str) -> Result<(), String> {
     delete_secret(service, account)
 }
 
-/// True when a Gemini key is saved (the key itself is never sent to the UI).
+/// True when a key is saved for the provider chosen in Settings (the key itself is never sent to the UI).
 #[tauri::command]
-pub fn api_key_status() -> bool {
-    key_saved(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+pub fn api_key_status(store: tauri::State<'_, Mutex<Store>>) -> bool {
+    key_saved(KEYCHAIN_SERVICE, selected_provider(store.inner()).account)
 }
 
-/// Saves the Gemini key the user pasted into Settings.
+/// Saves the key the user pasted into Settings for the chosen provider.
 #[tauri::command]
-pub fn save_api_key(key: String) -> Result<(), String> {
-    save_key(KEYCHAIN_SERVICE, GEMINI_ACCOUNT, &key)
+pub fn save_api_key(store: tauri::State<'_, Mutex<Store>>, key: String) -> Result<(), String> {
+    save_key(KEYCHAIN_SERVICE, selected_provider(store.inner()).account, &key)
 }
 
-/// Removes the saved Gemini key.
+/// Removes the saved key of the chosen provider.
 #[tauri::command]
-pub fn remove_api_key() -> Result<(), String> {
-    remove_key(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+pub fn remove_api_key(store: tauri::State<'_, Mutex<Store>>) -> Result<(), String> {
+    remove_key(KEYCHAIN_SERVICE, selected_provider(store.inner()).account)
 }
 
 #[cfg(test)]

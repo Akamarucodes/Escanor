@@ -3,7 +3,8 @@ use crate::approval::Approvals;
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
-use crate::chat::{build_agent_body, models_for, should_try_next_model, GEMINI_ACCOUNT, GEMINI_URL, KEYCHAIN_SERVICE};
+use crate::chat::{build_agent_body, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
+use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox, write_file_tool_definition};
 use crate::sse::StreamDecoder;
@@ -41,11 +42,24 @@ pub struct RealBackend<'a> {
     sandbox_root: PathBuf,
     waiting: HashMap<String, Receiver<bool>>,
     facts: Option<&'a Mutex<Store>>,
+    /// The provider every model call goes to (its URL, key and models). Gemini unless `with_provider` says otherwise.
+    provider: &'static Provider,
+}
+
+/// The message for a key that cannot be read, naming the provider in use.
+pub fn key_error(provider: &Provider, reason: &str) -> String {
+    crate::api_key::missing_key_message(provider.label, reason)
 }
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None }
+        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None, provider: default_provider() }
+    }
+
+    /// Sends every model call to `provider` instead of the default one.
+    pub fn with_provider(mut self, provider: &'static Provider) -> Self {
+        self.provider = provider;
+        self
     }
 
     /// Gives the backend the store that the remember tool saves into.
@@ -57,9 +71,10 @@ impl<'a> RealBackend<'a> {
 
 impl Backend for RealBackend<'_> {
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
-        let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT).map_err(|e| crate::api_key::missing_key_message(&e))?;
+        let provider = self.provider;
+        let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, provider.account).map_err(|e| key_error(provider, &e))?;
         let tools = tool_definitions();
-        tauri::async_runtime::block_on(complete_async(&key, messages, &tools, on_text))
+        tauri::async_runtime::block_on(complete_async(provider, &key, messages, &tools, on_text))
     }
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
@@ -135,10 +150,11 @@ impl Backend for RealBackend<'_> {
     }
 }
 
-/// One streamed model call. The models come from `models_for` (a hard task starts with the smart model) and the
-/// next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer arrives.
-/// Each failure and the model that answered are logged to stderr.
+/// One streamed model call to `provider`. The models come from `models_for` (a hard task starts with the smart model)
+/// and the next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer
+/// arrives. Each failure and the model that answered are logged to stderr.
 async fn complete_async(
+    provider: &Provider,
     key: &str,
     messages: &[Value],
     tools: &[Value],
@@ -146,9 +162,13 @@ async fn complete_async(
 ) -> Result<Vec<Value>, String> {
     let client = reqwest::Client::new();
     let mut last_error = String::from("no model was tried");
-    for model in models_for(messages) {
+    let models = models_for(provider, messages);
+    if models.is_empty() {
+        return Err(no_model_error(provider));
+    }
+    for model in models {
         let body = build_agent_body(model, messages, tools);
-        let response = match client.post(GEMINI_URL).bearer_auth(key).json(&body).send().await {
+        let response = match client.post(provider.url).bearer_auth(key).json(&body).send().await {
             Ok(r) => r,
             Err(e) => {
                 last_error = format!("{model}: {e}");
@@ -232,11 +252,12 @@ pub async fn chat_agent(
     let sandbox_root = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
     std::fs::create_dir_all(&sandbox_root).map_err(|e| e.to_string())?;
     let approvals = approvals.inner().clone();
+    let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
     let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), &prompt);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner());
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider);
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
         crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
@@ -708,5 +729,35 @@ mod log_action_tests {
         let mut rec = ActionRecorder::new();
         log_action(&mut rec, &store, &request("c1", "run_tests", ""), 1);
         log_action(&mut rec, &store, &AgentEvent::ToolDenied { id: "c1".into() }, 2);
+    }
+}
+
+#[cfg(test)]
+mod provider_backend_tests {
+    use super::*;
+    use crate::provider::provider_by_id;
+
+    #[test]
+    fn a_new_backend_uses_the_default_provider() {
+        let approvals = Approvals::new();
+        let backend = RealBackend::new(&approvals, std::env::temp_dir().join("escanor-pb-a"), std::env::temp_dir().join("escanor-pb-s"));
+        assert_eq!(backend.provider.id, "gemini");
+    }
+
+    #[test]
+    fn with_provider_switches_the_backend_to_that_provider() {
+        let approvals = Approvals::new();
+        let backend = RealBackend::new(&approvals, std::env::temp_dir().join("escanor-pb-a"), std::env::temp_dir().join("escanor-pb-s"))
+            .with_provider(provider_by_id("claude").unwrap());
+        assert_eq!(backend.provider.id, "claude");
+        assert_eq!(backend.provider.account, "anthropic-api-key");
+    }
+
+    #[test]
+    fn a_missing_key_error_names_the_provider_that_is_in_use() {
+        let e = key_error(provider_by_id("claude").unwrap(), "no entry");
+        assert!(e.contains("Anthropic Claude"), "{e}");
+        assert!(!e.contains("Gemini"), "{e}");
+        assert!(e.contains("no entry"), "{e}");
     }
 }

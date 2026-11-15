@@ -3,6 +3,8 @@
 // the label the key is saved under (api_key_cmd.rs does the saving).
 
 use crate::chat::{GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, IMAGE_MODEL, SMART_MODEL};
+use crate::store::Store;
+use std::sync::Mutex;
 
 /// One model provider that speaks the OpenAI chat-completions format.
 #[derive(Debug)]
@@ -56,10 +58,11 @@ pub static PROVIDERS: [Provider; 2] = [
 
 /// The default provider.
 pub fn default_provider() -> &'static Provider {
-    &PROVIDERS[0]
+    PROVIDERS.iter().find(|p| p.id == DEFAULT_PROVIDER_ID).unwrap_or(&PROVIDERS[0])
 }
 
 /// The ids of all providers, in Settings order.
+#[allow(dead_code)] // only the tests list the ids; Settings gets the full list from provider_cmd.rs
 pub fn provider_ids() -> Vec<&'static str> {
     PROVIDERS.iter().map(|p| p.id).collect()
 }
@@ -70,6 +73,27 @@ pub fn provider_by_id(id: &str) -> Result<&'static Provider, String> {
         let shown: String = id.chars().take(40).collect();
         format!("unknown provider: {shown}")
     })
+}
+
+/// The provider for a saved id. A missing or stale id (one no longer in the table) gives the default provider.
+pub fn provider_or_default(saved: Option<&str>) -> &'static Provider {
+    saved.and_then(|id| provider_by_id(id).ok()).unwrap_or_else(default_provider)
+}
+
+/// The provider the user chose in Settings. If nothing is saved, the saved id is stale or the store cannot be read,
+/// the default provider is used, so a database problem never breaks the chat.
+pub fn selected_provider(store: &Mutex<Store>) -> &'static Provider {
+    let saved = match store.lock() {
+        Ok(guard) => guard.saved_provider().ok().flatten(),
+        Err(_) => None,
+    };
+    provider_or_default(saved.as_deref())
+}
+
+/// Saves the provider the user picked. Only ids in the table are accepted.
+pub fn choose_provider(store: &Mutex<Store>, id: &str) -> Result<(), String> {
+    let guard = store.lock().map_err(|_| "the settings store is busy".to_string())?;
+    guard.set_provider(id)
 }
 
 #[cfg(test)]
@@ -173,5 +197,65 @@ mod tests {
         let err = provider_by_id(&"x".repeat(500)).unwrap_err();
         assert!(err.starts_with("unknown provider: "), "{err}");
         assert!(err.chars().count() < 80, "{}", err.chars().count());
+    }
+
+    #[test]
+    fn a_missing_or_stale_saved_id_gives_the_default_provider() {
+        assert_eq!(provider_or_default(None).id, "gemini");
+        assert_eq!(provider_or_default(Some("gone")).id, "gemini");
+        assert_eq!(provider_or_default(Some("")).id, "gemini");
+        assert_eq!(provider_or_default(Some("Claude")).id, "gemini");
+    }
+
+    #[test]
+    fn a_saved_id_gives_that_provider() {
+        assert_eq!(provider_or_default(Some("claude")).id, "claude");
+        assert_eq!(provider_or_default(Some("gemini")).id, "gemini");
+    }
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+    use crate::store::Store;
+    use std::sync::Mutex;
+
+    fn store() -> Mutex<Store> {
+        Mutex::new(Store::open_in_memory().unwrap())
+    }
+
+    #[test]
+    fn a_new_install_uses_gemini() {
+        assert_eq!(selected_provider(&store()).id, "gemini");
+    }
+
+    #[test]
+    fn a_chosen_provider_is_the_selected_one() {
+        let s = store();
+        choose_provider(&s, "claude").unwrap();
+        assert_eq!(selected_provider(&s).id, "claude");
+        choose_provider(&s, "gemini").unwrap();
+        assert_eq!(selected_provider(&s).id, "gemini");
+    }
+
+    #[test]
+    fn an_unknown_choice_is_refused_and_the_selection_stays() {
+        let s = store();
+        choose_provider(&s, "claude").unwrap();
+        let err = choose_provider(&s, "nobody").unwrap_err();
+        assert_eq!(err, "unknown provider: nobody");
+        assert_eq!(selected_provider(&s).id, "claude");
+    }
+
+    #[test]
+    fn a_poisoned_store_falls_back_to_the_default_and_refuses_a_choice() {
+        let s = store();
+        choose_provider(&s, "claude").unwrap();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _guard = s.lock().unwrap();
+            panic!("poison the lock");
+        }));
+        assert_eq!(selected_provider(&s).id, "gemini");
+        assert!(choose_provider(&s, "claude").is_err());
     }
 }

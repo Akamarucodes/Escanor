@@ -53,6 +53,7 @@ mod tests {
     }
 }
 
+use crate::provider::Provider;
 use futures_util::StreamExt;
 use tauri::ipc::Channel;
 
@@ -66,7 +67,8 @@ pub const GEMINI_MODELS: [&str; 2] = ["gemini-flash-lite-latest", "gemma-4-26b-a
 /// If a model fails with a retryable error before any text arrives, the next model is tried.
 #[tauri::command]
 pub async fn chat_stream(messages: Vec<ChatMessage>, on_text: Channel<String>) -> Result<(), String> {
-    let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT).map_err(|e| crate::api_key::missing_key_message(&e))?;
+    let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+        .map_err(|e| crate::api_key::missing_key_message(crate::provider::default_provider().label, &e))?;
     let client = reqwest::Client::new();
     let mut last_error = String::from("no model was tried");
     for model in GEMINI_MODELS.iter() {
@@ -151,19 +153,27 @@ pub fn has_image(messages: &[serde_json::Value]) -> bool {
     })
 }
 
-/// The models to try, in order: a request that carries an image uses only IMAGE_MODEL; hard tasks start with
-/// SMART_MODEL, then the default models.
-pub fn models_for(messages: &[serde_json::Value]) -> Vec<&'static str> {
+/// The models of `provider` to try, in order: a request that carries an image uses only the provider's image model
+/// (none at all when it has none, see `no_model_error`); a hard task starts with the provider's smart model, if it has
+/// one, then the ordinary models.
+pub fn models_for(provider: &Provider, messages: &[serde_json::Value]) -> Vec<&'static str> {
     if has_image(messages) {
-        return vec![IMAGE_MODEL];
+        return provider.image_model.into_iter().collect();
     }
+    let mut models: Vec<&'static str> = Vec::new();
     if is_hard_task(messages) {
-        let mut models = vec![SMART_MODEL];
-        models.extend(GEMINI_MODELS.iter().copied());
-        models
-    } else {
-        GEMINI_MODELS.to_vec()
+        models.extend(provider.smart_model);
     }
+    models.extend(provider.models.iter().copied());
+    models
+}
+
+/// What the user is told when the request carries a picture and the provider has no model that reads pictures.
+pub fn no_model_error(provider: &Provider) -> String {
+    format!(
+        "{} has no model that can read pictures. Remove the picture from your message, or choose a provider that can read pictures in Settings.",
+        provider.label
+    )
 }
 
 #[cfg(test)]
@@ -597,6 +607,7 @@ mod facts_prompt_tests {
 #[cfg(test)]
 mod model_choice_tests {
     use super::*;
+    use crate::provider::default_provider;
     use serde_json::json;
 
     fn user(text: &str) -> serde_json::Value {
@@ -671,12 +682,12 @@ mod model_choice_tests {
 
     #[test]
     fn normal_tasks_use_the_default_models_in_order() {
-        assert_eq!(models_for(&[user("hi")]), GEMINI_MODELS.to_vec());
+        assert_eq!(models_for(default_provider(), &[user("hi")]), GEMINI_MODELS.to_vec());
     }
 
     #[test]
     fn hard_tasks_try_the_smart_model_first_then_the_defaults_in_order() {
-        let models = models_for(&[user("analyze it"), tool_result_message("c1", "{}")]);
+        let models = models_for(default_provider(), &[user("analyze it"), tool_result_message("c1", "{}")]);
         assert_eq!(models[0], SMART_MODEL);
         assert_eq!(&models[1..], &GEMINI_MODELS[..]);
     }
@@ -685,6 +696,7 @@ mod model_choice_tests {
 #[cfg(test)]
 mod image_message_tests {
     use super::*;
+    use crate::provider::default_provider;
     use serde_json::json;
 
     fn image_message(text: &str) -> serde_json::Value {
@@ -746,7 +758,7 @@ mod image_message_tests {
 
     #[test]
     fn image_requests_use_only_the_image_model() {
-        assert_eq!(models_for(&[image_message("hi")]), vec![IMAGE_MODEL]);
+        assert_eq!(models_for(default_provider(), &[image_message("hi")]), vec![IMAGE_MODEL]);
     }
 
     #[test]
@@ -755,7 +767,7 @@ mod image_message_tests {
             image_message(&"x".repeat(HARD_TASK_MIN_CHARS + 100)),
             tool_result_message("c1", "{}"),
         ];
-        assert_eq!(models_for(&long_with_tool), vec![IMAGE_MODEL]);
+        assert_eq!(models_for(default_provider(), &long_with_tool), vec![IMAGE_MODEL]);
     }
 
     #[test]
@@ -768,5 +780,90 @@ mod image_message_tests {
     #[test]
     fn a_message_made_of_parts_is_not_a_hard_task_by_length_and_does_not_panic() {
         assert!(!is_hard_task(&[image_message(&"x".repeat(HARD_TASK_MIN_CHARS + 100))]));
+    }
+}
+
+#[cfg(test)]
+mod provider_models_tests {
+    use super::*;
+    use crate::provider::{provider_by_id, Provider};
+    use serde_json::json;
+
+    fn user(text: &str) -> serde_json::Value {
+        json!({"role": "user", "content": text})
+    }
+
+    fn image_message() -> serde_json::Value {
+        json!({"role": "user", "content": [
+            {"type": "text", "text": "what is this?"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
+        ]})
+    }
+
+    fn hard() -> Vec<serde_json::Value> {
+        vec![user("analyze it"), tool_result_message("c1", "{}")]
+    }
+
+    /// A provider with no smart model and no image model, to test those two gaps on their own.
+    static PLAIN: Provider = Provider {
+        id: "plain",
+        label: "Plain Test Provider",
+        url: "https://example.test/v1/chat/completions",
+        account: "plain-api-key",
+        models: &["plain-one", "plain-two"],
+        smart_model: None,
+        image_model: None,
+        key_hint: "test",
+    };
+
+    #[test]
+    fn claude_uses_its_own_model_for_an_ordinary_message() {
+        let claude = provider_by_id("claude").unwrap();
+        assert_eq!(models_for(claude, &[user("hi")]), vec!["claude-haiku-5-5"]);
+    }
+
+    #[test]
+    fn claude_tries_its_smart_model_first_on_a_hard_task() {
+        let claude = provider_by_id("claude").unwrap();
+        assert_eq!(models_for(claude, &hard()), vec!["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    }
+
+    #[test]
+    fn no_claude_request_ever_names_a_gemini_model() {
+        let claude = provider_by_id("claude").unwrap();
+        for messages in [vec![user("hi")], hard(), vec![image_message()]] {
+            for model in models_for(claude, &messages) {
+                assert!(model.starts_with("claude-"), "{model}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_picture_with_a_provider_that_has_no_image_model_tries_no_model_at_all() {
+        let claude = provider_by_id("claude").unwrap();
+        assert!(models_for(claude, &[image_message()]).is_empty());
+        assert!(models_for(&PLAIN, &[image_message()]).is_empty());
+    }
+
+    #[test]
+    fn a_picture_with_gemini_still_uses_only_the_image_model() {
+        let gemini = provider_by_id("gemini").unwrap();
+        assert_eq!(models_for(gemini, &[image_message()]), vec![IMAGE_MODEL]);
+    }
+
+    #[test]
+    fn a_provider_without_a_smart_model_uses_its_ordinary_models_for_a_hard_task() {
+        assert_eq!(models_for(&PLAIN, &hard()), vec!["plain-one", "plain-two"]);
+        assert_eq!(models_for(&PLAIN, &[user("hi")]), vec!["plain-one", "plain-two"]);
+    }
+
+    #[test]
+    fn the_no_model_error_names_the_provider_and_the_way_out() {
+        let claude = provider_by_id("claude").unwrap();
+        let e = no_model_error(claude);
+        assert!(e.contains("Anthropic Claude"), "{e}");
+        assert!(e.contains("picture"), "{e}");
+        assert!(e.contains("Settings"), "{e}");
+        assert!(!e.contains("Gemini"), "{e}");
     }
 }
