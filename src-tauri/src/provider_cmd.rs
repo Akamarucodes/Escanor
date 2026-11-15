@@ -58,7 +58,7 @@ mod tests {
     fn every_provider_is_listed_in_settings_order() {
         let views = provider_views(provider_by_id("gemini").unwrap(), &|_| false);
         let ids: Vec<&str> = views.iter().map(|v| v.id.as_str()).collect();
-        assert_eq!(ids, vec!["gemini", "claude"]);
+        assert_eq!(ids, vec!["gemini", "claude", "openai"]);
         assert_eq!(views.len(), PROVIDERS.len());
     }
 

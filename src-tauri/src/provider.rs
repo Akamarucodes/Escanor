@@ -33,7 +33,9 @@ pub const DEFAULT_PROVIDER_ID: &str = "gemini";
 /// Every provider Escanor can use, in the order Settings lists them. The first one is the default.
 /// Claude goes through Anthropic's OpenAI-compatible endpoint (documented as a layer for testing and comparison);
 /// it has not been tried with a real key yet.
-pub static PROVIDERS: [Provider; 2] = [
+/// OpenAI uses its own chat-completions endpoint. The model names come from the model list returned for the user's key
+/// (probe run 2026-11-15), but no chat request has succeeded yet (HTTP 429, no credits), so it is untested end to end.
+pub static PROVIDERS: [Provider; 3] = [
     Provider {
         id: "gemini",
         label: "Google Gemini",
@@ -53,6 +55,16 @@ pub static PROVIDERS: [Provider; 2] = [
         smart_model: Some("claude-sonnet-5-5"),
         image_model: None,
         key_hint: "Create an API key in the Claude Console; API use is billed separately from a Claude.ai plan. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+    },
+    Provider {
+        id: "openai",
+        label: "OpenAI GPT",
+        url: "https://api.openai.com/v1/chat/completions",
+        account: "openai-api-key",
+        models: &["gpt-4.1-mini"],
+        smart_model: Some("gpt-4.1"),
+        image_model: None,
+        key_hint: "Create an API key in the OpenAI dashboard; API use is billed separately from a ChatGPT plan. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
     },
 ];
 
@@ -132,8 +144,23 @@ mod tests {
     }
 
     #[test]
+    fn the_openai_entry_uses_openais_chat_completions_endpoint_and_its_own_key() {
+        let o = provider_by_id("openai").unwrap();
+        assert_eq!(o.label, "OpenAI GPT");
+        assert_eq!(o.url, "https://api.openai.com/v1/chat/completions");
+        // The same Keychain account the earlier OpenAI key test already used.
+        assert_eq!(o.account, "openai-api-key");
+        // Both names were in the model list returned for the user's own key (probe run 2026-11-15).
+        assert_eq!(o.models, &["gpt-4.1-mini"][..]);
+        assert_eq!(o.smart_model, Some("gpt-4.1"));
+        // No image request has been probed on this provider, so images stay off for it.
+        assert_eq!(o.image_model, None);
+        assert!(o.key_hint.contains("OpenAI"), "{}", o.key_hint);
+    }
+
+    #[test]
     fn the_ids_come_in_a_fixed_order_with_gemini_first() {
-        assert_eq!(provider_ids(), vec!["gemini", "claude"]);
+        assert_eq!(provider_ids(), vec!["gemini", "claude", "openai"]);
     }
 
     #[test]
@@ -210,6 +237,7 @@ mod tests {
     #[test]
     fn a_saved_id_gives_that_provider() {
         assert_eq!(provider_or_default(Some("claude")).id, "claude");
+        assert_eq!(provider_or_default(Some("openai")).id, "openai");
         assert_eq!(provider_or_default(Some("gemini")).id, "gemini");
     }
 }
@@ -234,6 +262,8 @@ mod choice_tests {
         let s = store();
         choose_provider(&s, "claude").unwrap();
         assert_eq!(selected_provider(&s).id, "claude");
+        choose_provider(&s, "openai").unwrap();
+        assert_eq!(selected_provider(&s).id, "openai");
         choose_provider(&s, "gemini").unwrap();
         assert_eq!(selected_provider(&s).id, "gemini");
     }
