@@ -70,6 +70,18 @@ const checks = [
   ['Known limits: no Windows, no Intel, no per-finding REA list claims, chat needs a key', /Windows/.test(readme) && /Intel/.test(readme) && /key/.test(readme)],
   ['the version in the README matches tauri.conf.json', has(conf.version) && has('escanor_' + conf.version + '_aarch64.dmg')],
   ['README never contains an API key shape (AIza...) or a path of the author’s home folder', !/AIza[0-9A-Za-z_-]{10,}/.test(readme) && !/\/Users\/vivekkumar/.test(readme)],
+  // Providers (P13): the README must follow provider.rs, not say that Gemini is the only choice.
+  ['README names every provider label from provider.rs (so a new provider forces a README update)', (() => { const labels = [...read('src-tauri/src/provider.rs').matchAll(/label: "([^"]+)"/g)].map((m) => m[1]); return labels.length >= 3 && labels.every((l) => readme.includes(l)); })()],
+  ['At a glance: the AI row names Gemini, Claude and OpenAI and says it is your own key', /\| AI \|[^|]*Gemini[^|]*Claude[^|]*OpenAI[^|]*your own/.test(sec('At a glance'))],
+  ['What it is: a Providers row and an Attach row', (() => { const t = dataRows(tableOf('What it is')); return t.some((r) => /^\|\s*Providers?\s*\|/.test(r)) && t.some((r) => /^\|\s*Attach\s*\|/.test(r)); })()],
+  ['What it is: the Attach row names files and the four picture types (PNG, JPEG, WebP, GIF) and says pictures are not saved in the chat', (() => { const r = dataRows(tableOf('What it is')).find((x) => /^\|\s*Attach\s*\|/.test(x)) || ''; return /files/i.test(r) && ['PNG', 'JPEG', 'WebP', 'GIF'].every((w) => r.includes(w)) && /not saved/i.test(r); })()],
+  ['the diagram names the model providers (Gemini, Claude, OpenAI) and the prose no longer says Gemini decides', ['Gemini', 'Claude', 'OpenAI'].every((w) => mermaid.includes(w)) && !/Gemini decides/.test(readme)],
+  ['First run: the API key step says to choose a provider, lists Claude and OpenAI, and says those two have not been tried with a working chat', (() => { const f = sec('First run'); return /provider/i.test(f) && /Claude/.test(f) && /OpenAI/.test(f) && /not been tried/i.test(f) && f.includes('aistudio.google.com/apikey'); })()],
+  ['What it needs asks for an API key for the chosen provider, not only a Gemini key', (() => { const n = sec('What it needs'); return /provider/i.test(n) && !/and a Gemini API key/.test(n); })()],
+  ['Where things are kept names all three Keychain accounts, and each exists in the source', (() => { const src = read('src-tauri/src/provider.rs') + read('src-tauri/src/chat.rs'); return ['gemini-api-key', 'anthropic-api-key', 'openai-api-key'].every((a) => has(a) && src.includes(a)); })()],
+  ['Troubleshooting has the real "no model that can read pictures" message from chat.rs and a row for HTTP 429 or no credit', has('has no model that can read pictures') && read('src-tauri/src/chat.rs').includes('has no model that can read pictures') && /429/.test(sec('Troubleshooting')) && /credit/i.test(sec('Troubleshooting'))],
+  ['Known limits: pictures are read by Gemini only, Claude and OpenAI have not been tried, and chat needs a key for the chosen provider', (() => { const k = sec('Known limits'); return /picture/i.test(k) && /Gemini/.test(k) && /Claude/.test(k) && /OpenAI/.test(k) && /not been tried/i.test(k) && /chosen provider|selected provider/i.test(k) && !/without a Gemini key/.test(k); })()],
+  ['Screenshots: says the Settings screenshot was taken before the provider picker was added', /before the provider picker/i.test(shotSection)],
 ];
 
 let failed = 0;

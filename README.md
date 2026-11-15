@@ -11,14 +11,14 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 | Version | 0.1.0 |
 | Platform | macOS on Apple Silicon (arm64) |
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
-| AI | Gemini models, through your own free API key |
+| AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
 | Voice | Piper (speech out) and Whisper `small.en` (speech in), installed on first run |
 | Safety | Every tool call waits for your Allow |
 | Status | Not signed or notarized, and tested on one Mac so far |
 
 ## Screenshots
 
-These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out.
+These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out. The Settings screenshot was taken before the provider picker was added above the API key.
 
 ![The Escanor chat screen: the orb, the welcome text, three suggestions and the message box](docs/screenshots/chat.png)
 
@@ -29,6 +29,8 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 | Feature | What you get |
 |---|---|
 | Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. |
+| Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude and OpenAI have not been tried with a working chat yet. |
+| Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and are not saved in the chat, only a note that a picture was attached. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
 | Build | Writes a small similar feature into a sandbox folder and runs its tests. |
 | Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. Settings > Activity lists every one. |
@@ -40,7 +42,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 ```mermaid
 flowchart LR
   W["Window<br/>chat, Skills map, Settings"] -->|commands| R["Rust core"]
-  R -->|chat.rs| G["Gemini<br/>your own API key"]
+  R -->|chat.rs| G["Model provider<br/>Gemini, Claude or OpenAI<br/>your own API key"]
   R -->|approval.rs| A["Allow card<br/>nothing runs before you click"]
   A -->|rea.rs| E["REA<br/>run with npx"]
   A -->|sandbox.rs| S["sandbox folder<br/>files and tests"]
@@ -50,7 +52,7 @@ flowchart LR
   R -->|stt.rs| H["Whisper<br/>voice input"]
 ```
 
-Gemini decides which tool to call. The app then shows an Allow card, and the tool runs only after you click Allow. Replies, tool results and your choices are saved in a local database on your Mac.
+The model decides which tool to call. The app then shows an Allow card, and the tool runs only after you click Allow. Replies, tool results and your choices are saved in a local database on your Mac.
 
 ## Install
 
@@ -62,7 +64,7 @@ Gemini decides which tool to call. The app then shows an Allow card, and the too
 
 Open Settings. It has these sections, in this order:
 
-1. **API key.** Paste a free Gemini key (get one at aistudio.google.com/apikey) and click Save key. Without a key, chat shows "No Google Gemini API key is available". Use Replace key or Remove key to change it later.
+1. **API key.** Choose a provider (Google Gemini is the default; Anthropic Claude and OpenAI GPT are also listed), paste that provider's key and click Save key. A free Gemini key comes from aistudio.google.com/apikey. Claude and OpenAI bill API use separately, and those two entries have not been tried with a working chat yet. Without a key for the chosen provider, chat shows "No Google Gemini API key is available" (the name in the message is the chosen provider's). Use Replace key or Remove key to change it later.
 2. **Voice.** Choose the voice and use Preview. "Speak replies" turns spoken answers on or off.
 3. **Voice setup.** Voice needs extra parts that are not inside the app. Each shows Installed or Missing. Click Install voice components to install what is missing. This needs an internet connection: it creates a Python environment, installs the speech packages with pip using `/usr/bin/python3` (the Python that comes with Apple's Command Line Tools), and downloads the two voices and the Whisper model. On the author's Mac this took about 3 minutes.
 4. **Activity.** The log of every tool call that reached an Allow prompt, with what you chose and the result.
@@ -71,7 +73,7 @@ The first time you use the microphone, macOS asks for permission.
 
 ## What it needs
 
-- macOS on Apple Silicon, an internet connection, and a Gemini API key.
+- macOS on Apple Silicon, an internet connection, and an API key for the provider you choose (a free Gemini key is enough to start).
 - Node.js for analyses (`npx` runs REA) and for the sandbox tests (`node`). Node.js is not bundled; install it yourself. The author used Node 24.
 - For voice: Apple's Command Line Tools (for `/usr/bin/python3`) and the Voice setup step above.
 
@@ -79,7 +81,7 @@ The first time you use the microphone, macOS asks for permission.
 
 | What | Where |
 |---|---|
-| The API key | The macOS Keychain (service `com.vivekkumar.escanor`, account `gemini-api-key`). It is never written to a file and is never shown again in the app. |
+| The API keys | The macOS Keychain (service `com.vivekkumar.escanor`), one account per provider: `gemini-api-key`, `anthropic-api-key` and `openai-api-key`. A key is never written to a file and is never shown again in the app. |
 | Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder). |
 | Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. |
 
@@ -131,7 +133,9 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 | Problem | What to do |
 |---|---|
 | macOS says the app is blocked or cannot be opened. | The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again. |
-| Chat says "No Google Gemini API key is available". | Open Settings and add a key under API key. |
+| Chat says "No Google Gemini API key is available". | Open Settings and add a key under API key. The name in the message is the chosen provider's. |
+| Chat shows an error that starts with a model name and "HTTP 429". | The provider refused the request: the key is over its rate limit or out of credit. OpenAI and Claude bill API use separately, so add credit with that provider, or choose another provider in Settings. |
+| Chat says "OpenAI GPT has no model that can read pictures" (or the same with Anthropic Claude). | Only Gemini reads pictures in this version. Remove the picture from your message, or choose Google Gemini in Settings. |
 | An analysis says "cannot start npx". | Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again. |
 | Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |
 | The microphone button does nothing. | macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone. |
@@ -147,6 +151,8 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 ## Known limits
 
 - macOS on Apple Silicon only. There is no Windows build and none for Intel Macs; parts of the code use macOS-only programs.
-- Chat does not work without a Gemini key, and the free Gemini models have daily limits.
+- Chat does not work without a key for the chosen provider, and the free Gemini models have daily limits.
+- Pictures are read by Gemini only; the Claude and OpenAI entries have no picture model.
+- The Claude and OpenAI entries have not been tried with a working chat: the OpenAI request reaches OpenAI, but the key used for testing had no credit, and no Claude key was tried.
 - Analyses of whole large apps can hit REA's own time limit. The sandbox test runner can reach the network.
 - Voice setup was run for real only on one Mac, once.
