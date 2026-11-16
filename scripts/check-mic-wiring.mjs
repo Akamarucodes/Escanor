@@ -10,7 +10,6 @@ const start = main.indexOf('/* ================= Mic input (P11)');
 const end = main.indexOf('/* ================= Skills map');
 const mic = start >= 0 && end > start ? main.slice(start, end) : '';
 const onEndBody = (mic.match(/function \(why\) \{[\s\S]*?\n  \}\);/) || [''])[0];
-const setPreview = (main.match(/function setPreview\(p\) \{[\s\S]*?\n  \}\n/) || [''])[0];
 
 const importLine = (main.match(/import\s*\{([^}]*)\}\s*from\s*"\.\/mic\.js"/) || [null, ''])[1];
 const imported = (name) => new RegExp('\\b' + name + '\\b').test(importLine);
@@ -24,7 +23,7 @@ const checks = [
   ['mic: a click while transcribing or starting does nothing', /micState === "transcribing"[^)]*\|\|[^)]*micState === "starting"\) return|micState === "starting"[^)]*\|\|[^)]*micState === "transcribing"\) return/.test(mic)],
   ['mic: a click while recording ends the take', /micState === "recording"\) \{ endTake\(\); return; \}/.test(mic)],
   ['mic: starting a take is refused while a reply is being made', /if \(busy\) return;\s*\n?\s*startTake\(\)/.test(mic)],
-  ['mic: starting a take stops the preview and any speech first, so the mic does not hear Escanor', /function startTake\(\) \{[\s\S]{0,300}stopPreview\(\);[\s\S]{0,100}stopSpeech\(\)/.test(mic)],
+  ['mic: starting a take clears the orb and stops any speech first, so the mic does not hear Escanor', /function startTake\(\) \{[\s\S]{0,300}clearOrbActivity\(\);[\s\S]{0,100}stopSpeech\(\)/.test(mic)],
   ['mic: starting calls recorder.start and shows the error text of explainMicError when it fails', /recorder\.start\(\)[\s\S]{0,500}setStatus\(explainMicError\(err\)\)/.test(mic) && /console\.error\("mic start failed"/.test(mic)],
   ['mic: while recording the orb listens and the mic button is pressed', /setMic\("recording"\);[\s\S]{0,120}world\.mode = "listening"/.test(mic) && /setAttribute\("aria-pressed", state === "recording" \? "true" : "false"\)/.test(mic)],
   ['mic: ending a take stops the recorder and judges the samples before anything is sent', /function endTake\(\) \{[\s\S]{0,400}recorder\.stop\(\)[\s\S]{0,300}judgeTake\(samples\)/.test(mic)],
@@ -38,8 +37,6 @@ const checks = [
   ['mic: after transcribing the mic goes back to idle in every case', /\.then\(function \(\) \{ setMic\("idle"\);/.test(mic) || /finally\(function \(\) \{ setMic\("idle"\);/.test(mic)],
   ['mic: the orb and status line are only reset when no reply is being made', /function idleIfFree\(\) \{ if \(!busy\) \{ world\.mode = "idle"; setStatus\(""\); \} \}/.test(mic)],
   ['mic: a take that reaches the 60 s limit is ended like a click', /createRecorder\([\s\S]{0,600}function \(\) \{ if \(micState === "recording"\) endTake\(\); \}[,)]/.test(mic)],
-  ['mic: cancelTake throws a running take away', /function cancelTake\(\) \{[\s\S]{0,200}micState === "recording"[\s\S]{0,100}recorder\.cancel\(\)/.test(mic)],
-  ['main.js: the orb preview buttons cancel a running take instead of using the old flag', /cancelTake\(\)/.test(setPreview)],
   ['mic: the recorder gets a third callback that ends the take by itself after speech and a pause', /createRecorder\([\s\S]{0,900}function \(why\) \{[\s\S]{0,400}endTake\(\)/.test(mic)],
   ['mic: that callback ignores a call when no take is running', /function \(why\) \{\s*if \(micState !== "recording"\) return;/.test(mic)],
   ['mic: a take that ends by itself, after a pause OR after no speech was found, goes through endTake and never through cancelTake, so Whisper (with its own voice filter) decides and a misjudged quiet take is not thrown away unheard', onEndBody.length > 50 && /endTake\(\)/.test(onEndBody) && !/cancelTake/.test(onEndBody) && !/"no-speech"/.test(onEndBody)],

@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+
+// Two leftovers from the design mockup must not ship in the real app:
+//  1. the "Explain what updater.exe does" starter chip (updater.exe is a Windows file, and Escanor's analysis tool only reads
+//     JavaScript/Electron folders on this Mac), and
+//  2. the Preview orb group (Idle / Working / Speaking / Tool): its Tool button showed made-up status lines such as
+//     "INSPECTING Notes.app BUNDLE..." that no real tool call produced.
+// The VOICE Preview button (class vp-preview, in Settings) is a different, real feature and stays.
+const read = (p) => readFileSync(new URL('../' + p, import.meta.url), 'utf8');
+const html = read('src/index.html');
+const main = read('src/main.js');
+const css = read('src/styles.css');
+const pkg = read('package.json');
+const chips = [...html.matchAll(/<button class="chip" type="button">([^<]*)<\/button>/g)].map((m) => m[1]);
+
+const checks = [
+  ['index.html has no updater.exe suggestion', !/updater\.exe/i.test(html)],
+  ['index.html still offers exactly three starter chips', chips.length === 3],
+  ['index.html offers the chip "What can you analyze for me?"', chips.includes('What can you analyze for me?')],
+  ['index.html has no orb Preview group (id="preview")', !/id="preview"/.test(html)],
+  ['index.html has no Idle/Working/Speaking/Tool orb buttons (data-p)', !/data-p=/.test(html)],
+  ['index.html keeps the status line and the orb canvas', /id="status"/.test(html) && /id="orb"/.test(html)],
+  ['main.js has no setPreview, stopPreview, previewTimer or toolCycle', !/setPreview|stopPreview|previewTimer|toolCycle/.test(main)],
+  ['main.js does not look up #preview buttons', !/#preview/.test(main)],
+  ['main.js has no made-up tool status lines (Notes.app BUNDLE)', !/Notes\.app BUNDLE/.test(main)],
+  ['main.js has no cancelTake (only the orb Preview buttons used it)', !/cancelTake/.test(main)],
+  ['main.js clears the orb tool and status through clearOrbActivity when a message is sent', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
+  ['main.js clears the orb tool and status through clearOrbActivity when a mic take starts', /function startTake\(\) \{\s*clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
+  ['main.js defines clearOrbActivity as orb.clearTool plus an empty status', /function clearOrbActivity\(\) \{\s*orb\.clearTool\(performance\.now\(\)\); setStatus\(""\);\s*\}/.test(main)],
+  ['main.js still sets the speaking orb state for a real streamed reply', /if \(world\.mode !== "speaking"\) \{ world\.mode = "speaking"; setStatus\(""\); \}/.test(main)],
+  ['main.js keeps the voice Preview button handler (vp-preview)', /vp-preview/.test(main)],
+  ['styles.css has no .preview group rules', !/(^|\n)\s*\.preview[\s{.\[]/.test(css)],
+  ['styles.css keeps the voice .vp-preview rules', /\.vp-preview \{/.test(css)],
+  ['package.json lists this check as check:ui-cleanup', /"check:ui-cleanup":\s*"node scripts\/check-ui-cleanup\.mjs"/.test(pkg)],
+];
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);

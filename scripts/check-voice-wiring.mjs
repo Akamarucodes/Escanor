@@ -19,7 +19,7 @@ const checks = [
   ['main.js: stopSpeech calls stop_speaking and logs a failure', /function stopSpeech\(\) \{[\s\S]{0,200}T\.invoke\("stop_speaking"\)[\s\S]{0,120}console\.error/.test(main)],
   ['main.js: a finished reply is spoken only when it did not fail, has text and the switch is on', /function finish\(failed\) \{[\s\S]{0,1500}if \(!failed && reply && speakOn\) speakReply\(reply, el\)/.test(main)],
   ['main.js: speakReply calls speak and shows the credit under the reply when it was spoken', /function speakReply\(text, host\) \{[\s\S]{0,700}T\.invoke\("speak", \{ text: text \}\)[\s\S]{0,400}r\.spoken[\s\S]{0,300}voice-note[\s\S]{0,200}r\.credit/.test(main)],
-  ['main.js: sending a new message cuts off speech that is still playing', /busy = true; stopPreview\(\); stopSpeech\(\);/.test(main)],
+  ['main.js: sending a new message clears the orb and cuts off speech that is still playing', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js: a speak failure is logged and shown on the status line', /console\.error\("speak failed"[\s\S]{0,300}setStatus\("VOICE ERROR/.test(main)],
   ['main.js: the four voice commands are all used', ['list_voices', 'set_voice_choice', '"speak"', 'stop_speaking'].every((s) => main.includes(s))],
   ['main.js: markdown rendering of replies is still there', main.includes('renderMarkdown(p, reply)')],

@@ -8,6 +8,7 @@
     "check:port": "node scripts/check-port.mjs",
     "check:no-opener": "node scripts/check-no-opener.mjs",
     "check:no-chat-stream": "node scripts/check-no-chat-stream.mjs",
+    "check:ui-cleanup": "node scripts/check-ui-cleanup.mjs",
     "check:index": "node scripts/check-index.mjs",
     "check:tools": "node scripts/check-tools-ui.mjs",
     "check:markdown": "node scripts/check-markdown.mjs",

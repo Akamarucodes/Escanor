@@ -486,7 +486,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     text = (text || "").trim(); var atts = pending;
     if ((!text && !atts.length) || busy) return;
     if (view !== "chat") setView("chat");
-    var c = byId(active); busy = true; stopPreview(); stopSpeech();
+    var c = byId(active); busy = true; clearOrbActivity(); stopSpeech();
     var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
     if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
@@ -567,27 +567,10 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     if (a) e.preventDefault();
   });
 
-  /* orb state preview buttons */
-  var previewTimer = null, toolCycle = [["inspect_desktop_application", "INSPECTING Notes.app BUNDLE..."], ["trace_references", "FOLLOWING THE RANKING CALL..."], ["write_implementation", "WRITING A SIMILAR MODULE..."], ["run_tests", "RUNNING TESTS..."], ["fetch_docs", "FETCHING API DOCS..."], ["capture_screenshot", "CAPTURING THE WINDOW..."]], toolIdx = 0;
-  function stopPreview() {
-    if (previewTimer) { clearInterval(previewTimer); previewTimer = null; }
+  /* a new message or a mic take starts from a clean orb: no tool diamond and no status text */
+  function clearOrbActivity() {
     orb.clearTool(performance.now()); setStatus("");
   }
-  function setPreview(p) {
-    if (busy) return;
-    stopPreview();
-    Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.setAttribute("aria-pressed", b.getAttribute("data-p") === p ? "true" : "false"); });
-    cancelTake();
-    if (p === "idle") world.mode = "idle";
-    else if (p === "working") { world.mode = "processing"; setStatus("ANALYZING..."); }
-    else if (p === "speaking") world.mode = "speaking";
-    else if (p === "tool") {
-      world.mode = "processing";
-      var go = function () { var t = toolCycle[toolIdx++ % toolCycle.length]; orb.setTool(t[0], performance.now()); setStatus(t[1]); };
-      go(); previewTimer = setInterval(go, 1800);
-    }
-  }
-  Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.addEventListener("click", function () { setPreview(b.getAttribute("data-p")); }); });
 
   /* ================= Mic input (P11) ================= */
   /* Click the mic, speak, click it again: the take becomes text through the transcribe_audio command (Whisper) and is put
@@ -612,8 +595,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   function idleIfFree() { if (!busy) { world.mode = "idle"; setStatus(""); } }
 
   function startTake() {
-    stopPreview(); stopSpeech();
-    Array.prototype.forEach.call(document.querySelectorAll("#preview button"), function (b) { b.setAttribute("aria-pressed", "false"); });
+    clearOrbActivity(); stopSpeech();
     setMic("starting"); setStatus("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
       setMic("recording");
@@ -642,10 +624,6 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       console.error("transcribe failed", err);
       setStatus(explainTranscribeError(err));
     }).then(function () { setMic("idle"); if (!busy) world.mode = "idle"; });
-  }
-
-  function cancelTake() {
-    if (micState === "recording") { recorder.cancel(); setMic("idle"); idleIfFree(); }
   }
 
   $("mic").addEventListener("click", function () {
