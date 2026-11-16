@@ -98,8 +98,13 @@ mod tests {
     }
 
     #[test]
-    fn both_places_that_read_the_key_explain_a_missing_key() {
-        assert!(include_str!("chat.rs").contains("missing_key_message"));
+    fn the_place_that_reads_the_key_explains_a_missing_key() {
         assert!(include_str!("backend.rs").contains("missing_key_message"));
+    }
+
+    #[test]
+    fn chat_rs_does_not_read_the_key_itself() {
+        // Only backend.rs loads the key for a chat request; a second reader would need its own missing-key message.
+        assert!(!include_str!("chat.rs").contains("load_secret"));
     }
 }

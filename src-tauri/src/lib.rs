@@ -37,7 +37,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            chat::chat_stream,
             store::load_state,
             store::create_chat,
             store::rename_chat,
