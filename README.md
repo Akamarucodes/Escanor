@@ -134,7 +134,9 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 |---|---|
 | macOS says the app is blocked or cannot be opened. | The app is not signed or notarized. Allow it under System Settings > Privacy & Security, then open it again. |
 | Chat says "No Google Gemini API key is available". | Open Settings and add a key under API key. The name in the message is the chosen provider's. |
-| Chat shows an error that starts with a model name and "HTTP 429". | The provider refused the request: the key is over its rate limit or out of credit. OpenAI and Claude bill API use separately, so add credit with that provider, or choose another provider in Settings. |
+| Chat says "OpenAI GPT has no credits left on this key" (or the same with another provider's name). | The provider's account is out of credit (OpenAI answered HTTP 429 when tested). OpenAI and Claude bill API use separately, so add credit with that provider, or choose another provider in Settings. |
+| Chat says "Google Gemini is rate limiting this key". | The provider answered HTTP 429: a rate limit or the free daily quota was reached. Wait a minute and try again, or choose another provider in Settings. |
+| Chat says "Google Gemini rejected the API key". | The provider answered HTTP 401 or 403. Check the key in Settings under API key and replace it if needed. |
 | Chat says "OpenAI GPT has no model that can read pictures" (or the same with Anthropic Claude). | Only Gemini reads pictures in this version. Remove the picture from your message, or choose Google Gemini in Settings. |
 | An analysis says "cannot start npx". | Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again. |
 | Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |

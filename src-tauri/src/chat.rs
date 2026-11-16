@@ -123,6 +123,56 @@ pub fn should_try_next_model(status: u16) -> bool {
     is_retryable(status) || status == 400 || status == 404
 }
 
+/// The provider's own error text from a failed response, cut to 200 characters. Reads {"error":{"message":..}} and the
+/// same wrapped in an array (Gemini does that); any other body is shown as it is, trimmed and cut.
+fn error_detail(body: &str) -> String {
+    let parsed = serde_json::from_str::<serde_json::Value>(body).ok();
+    let first = match &parsed {
+        Some(serde_json::Value::Array(items)) => items.first(),
+        Some(other) => Some(other),
+        None => None,
+    };
+    let message = first
+        .and_then(|v| v.get("error"))
+        .and_then(|e| e.get("message"))
+        .and_then(|m| m.as_str())
+        .unwrap_or(body)
+        .trim();
+    let short: String = message.chars().take(200).collect();
+    if message.chars().count() > 200 {
+        format!("{short}...")
+    } else {
+        short
+    }
+}
+
+/// One plain sentence for a failed provider request, shown in the chat instead of the raw JSON. It always keeps the
+/// HTTP status and the model so a problem can still be traced; the full response goes to stderr in backend.rs.
+pub fn describe_failure(label: &str, model: &str, status: u16, body: &str) -> String {
+    let lower = body.to_lowercase();
+    let no_credits = lower.contains("insufficient_quota") || lower.contains("no credits") || lower.contains("credit_balance");
+    match status {
+        401 | 403 => format!(
+            "{label} rejected the API key (HTTP {status}, model {model}). Open Settings and check the key under API key."
+        ),
+        429 if no_credits => format!(
+            "{label} has no credits left on this key (HTTP 429, model {model}). Add credit with the provider or choose another provider in Settings."
+        ),
+        429 => format!(
+            "{label} is rate limiting this key (HTTP 429, model {model}). Please wait a minute and try again."
+        ),
+        500..=599 => format!("{label} is having trouble right now (HTTP {status}, model {model}). Try again shortly."),
+        _ => {
+            let detail = error_detail(body);
+            if detail.is_empty() {
+                format!("{label} refused the request (HTTP {status}, model {model}).")
+            } else {
+                format!("{label} refused the request (HTTP {status}, model {model}): {detail}")
+            }
+        }
+    }
+}
+
 /// A task is hard when a tool result is already in the conversation (the model has to read real output)
 /// or the latest user message is long. Only the latest user message counts.
 pub fn is_hard_task(messages: &[serde_json::Value]) -> bool {
@@ -865,5 +915,79 @@ mod provider_models_tests {
         assert!(e.contains("picture"), "{e}");
         assert!(e.contains("Settings"), "{e}");
         assert!(!e.contains("Gemini"), "{e}");
+    }
+}
+
+#[cfg(test)]
+mod failure_message_tests {
+    use super::describe_failure;
+
+    const NO_CREDITS: &str = r#"{ "error": { "message": "You have no credits remaining. Add credit.", "type": "insufficient_quota", "code": "credit_balance_exhausted" } }"#;
+
+    #[test]
+    fn no_credits_is_said_in_plain_words_and_keeps_the_status() {
+        let text = describe_failure("OpenAI GPT", "gpt-4.1-mini", 429, NO_CREDITS);
+        assert!(text.contains("OpenAI GPT has no credits left"), "{text}");
+        assert!(text.contains("429"), "{text}");
+        assert!(text.contains("gpt-4.1-mini"), "{text}");
+        assert!(!text.contains('{'), "no raw JSON: {text}");
+    }
+
+    #[test]
+    fn a_plain_rate_limit_says_to_wait() {
+        let body = r#"{"error":{"message":"Resource has been exhausted (e.g. check quota).","status":"RESOURCE_EXHAUSTED"}}"#;
+        let text = describe_failure("Google Gemini", "gemini-flash-lite-latest", 429, body);
+        assert!(text.contains("Google Gemini is rate limiting this key"), "{text}");
+        assert!(text.contains("wait"), "{text}");
+        assert!(!text.contains("no credits"), "{text}");
+    }
+
+    #[test]
+    fn a_rejected_key_points_to_settings() {
+        for status in [401u16, 403] {
+            let text = describe_failure("Anthropic Claude", "claude-haiku-5-5", status, "{}");
+            assert!(text.contains("Anthropic Claude rejected the API key"), "{text}");
+            assert!(text.contains("Settings"), "{text}");
+            assert!(text.contains(&status.to_string()), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_server_error_says_it_is_the_provider() {
+        let text = describe_failure("Google Gemini", "gemini-3.5-flash", 503, "high demand");
+        assert!(text.contains("Google Gemini is having trouble right now"), "{text}");
+        assert!(text.contains("503"), "{text}");
+    }
+
+    #[test]
+    fn a_refused_request_shows_the_providers_own_message() {
+        let body = r#"{"error":{"message":"model not found","type":"invalid_request_error"}}"#;
+        let text = describe_failure("OpenAI GPT", "gpt-4.1", 404, body);
+        assert!(text.contains("OpenAI GPT refused the request"), "{text}");
+        assert!(text.contains("model not found"), "{text}");
+        assert!(text.contains("404"), "{text}");
+    }
+
+    #[test]
+    fn gemini_style_error_arrays_are_read_too() {
+        let body = r#"[{"error":{"code":400,"message":"Request contains an invalid argument."}}]"#;
+        let text = describe_failure("Google Gemini", "gemma-4-26b-a4b-it", 400, body);
+        assert!(text.contains("Request contains an invalid argument."), "{text}");
+        assert!(!text.contains('['), "{text}");
+    }
+
+    #[test]
+    fn a_body_that_is_not_json_is_shown_cut_short() {
+        let body = "x".repeat(1000);
+        let text = describe_failure("OpenAI GPT", "gpt-4.1", 418, &body);
+        assert!(text.contains("418"), "{text}");
+        assert!(text.chars().count() < 400, "too long: {}", text.chars().count());
+    }
+
+    #[test]
+    fn an_empty_body_still_gives_a_sentence() {
+        let text = describe_failure("OpenAI GPT", "gpt-4.1", 400, "");
+        assert!(text.contains("OpenAI GPT refused the request"), "{text}");
+        assert!(text.contains("400"), "{text}");
     }
 }

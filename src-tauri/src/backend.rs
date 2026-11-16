@@ -3,7 +3,7 @@ use crate::approval::Approvals;
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
-use crate::chat::{build_agent_body, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
+use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox, write_file_tool_definition};
@@ -179,8 +179,8 @@ async fn complete_async(
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
-            last_error = format!("{model}: HTTP {status}: {text}");
-            eprintln!("escanor: {}", last_error.chars().take(300).collect::<String>());
+            eprintln!("escanor: {model}: HTTP {status}: {}", text.chars().take(300).collect::<String>());
+            last_error = describe_failure(provider.label, model, status.as_u16(), &text);
             if should_try_next_model(status.as_u16()) {
                 continue;
             }
