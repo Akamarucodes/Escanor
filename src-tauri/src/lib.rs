@@ -24,7 +24,6 @@ mod voice_setup_cmd;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             use tauri::Manager;
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;

@@ -6,6 +6,7 @@
   "scripts": {
     "tauri": "tauri",
     "check:port": "node scripts/check-port.mjs",
+    "check:no-opener": "node scripts/check-no-opener.mjs",
     "check:index": "node scripts/check-index.mjs",
     "check:tools": "node scripts/check-tools-ui.mjs",
     "check:markdown": "node scripts/check-markdown.mjs",
