@@ -15,7 +15,7 @@ Conditions (the first one is the reference):
   noise3+norm    the same at 3 dB (very noisy)
 Then 5 s of silence and 5 s of low noise are run through both settings: they must come back empty.
 
-Run on the Mac, from the repo root:  ~/Library/Application\\ Support/com.vivekkumar.escanor/voice/venv/bin/python3 scripts/probe-robustness.py
+Run on the Mac, from the repo root:  ~/Library/Application\\ Support/com.vivekkumar.escanor/voice/venv/bin/python3 scripts/probes/probe-robustness.py
 Needs faster-whisper and numpy (both are in the voice venv) and the installed Alba voice. FAST=1 uses base.en instead of
 small.en. The damaged audio is synthetic, so this measures how much the settings help or hurt, not accuracy on a real room."""
 import os

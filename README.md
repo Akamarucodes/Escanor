@@ -125,6 +125,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 | `src/` | The window: `index.html`, `main.js`, `styles.css`, and the opening animation (`splash.html`, `splash.css`, `reveal.js`). |
 | `src-tauri/src/` | The Rust side: chat and tools (`chat.rs`, `agent.rs`), REA and the sandbox (`rea.rs`, `sandbox.rs`), the Keychain and the database (`keystore.rs`, `store.rs`), and voice (`tts.rs`, `stt.rs`). |
 | `scripts/` | The `check-*.mjs` check scripts, which `npm run check:*` runs, and `make-icons.py`, which builds the app icon. |
+| `scripts/probes/` | Measuring and diagnosing scripts kept as evidence for the Whisper settings and the tool-calling wording (for example `probe-roundtrip.py`, `probe-greeting.mjs`). They need a Mac with the app's voice setup or a saved API key, and nothing in the build runs them. |
 | `design/` | A design reference file for the interface, and the app icon (`icon.svg`, rendered to `icon-1024.png`). |
 | `docs/` | The README banner and screenshots. |
 

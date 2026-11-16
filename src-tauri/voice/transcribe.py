@@ -9,7 +9,7 @@ Exit codes:
   10  faster-whisper is not installed (install hint on stderr)
   11  the wav file is missing, the model could not be loaded, or transcription failed (reason on stderr)
 
-The settings are the ones measured by scripts/probe-roundtrip.py: CPU, int8, English only, beam size 5,
+The settings are the ones measured by scripts/probes/probe-roundtrip.py: CPU, int8, English only, beam size 5,
 voice-activity filtering on (silence and noise produced the invented text "You" without it) and a short
 vocabulary prompt with the app's own words."""
 import os

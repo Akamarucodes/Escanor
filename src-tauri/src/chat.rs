@@ -438,7 +438,7 @@ mod system_prompt_text_tests {
         assert!(!SYSTEM_PROMPT.contains("begin your first message"));
     }
 
-    // The next two tests pin the tool-calling wording that scripts/probe-greeting.mjs measured: with the old wording
+    // The next two tests pin the tool-calling wording that scripts/probes/probe-greeting.mjs measured: with the old wording
     // flash-lite answered "analyze <path>" with plain text in 3 of 8 attempts; with this wording it never did in the runs we made.
 
     #[test]

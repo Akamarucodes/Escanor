@@ -2,7 +2,7 @@
 // Rebuilds the real history shape: system prompt, user request, assistant text + tool call (from a real
 // gemini-flash-lite-latest call, so its extra_content/thought_signature is kept verbatim), tool result.
 // Reads the system prompt from src-tauri/src/chat.rs (or PROMPT_FILE=path to test another prompt) and the key
-// from the macOS Keychain (never printed). Usage: node scripts/probe-greeting.mjs [--dry] [runs] [model ...]
+// from the macOS Keychain (never printed). Usage: node scripts/probes/probe-greeting.mjs [--dry] [runs] [model ...]
 // REAL=1 runs REA on PROBE_PATH (default: the VS Code media-preview folder) and sends the same condensed summary the app
 // sends as the tool message (same fields as condense_summary in src-tauri/src/rea.rs, keys sorted like serde_json).
 // STEP1_ONLY=1 STEP1_RUNS=8 only counts how often gemini-flash-lite-latest asks for a tool (no REA run, no second call).

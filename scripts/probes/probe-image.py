@@ -7,8 +7,8 @@ Escanor itself uses); the key is never printed and never put on a command line (
 
 Only the two default models are probed, not gemini-3.5-flash (its free quota is 20 requests a day).
 
-  python3 scripts/probe-image.py          real probe (2 requests)
-  python3 scripts/probe-image.py --dry    only builds and checks the PNG and the request body, no network
+  python3 scripts/probes/probe-image.py          real probe (2 requests)
+  python3 scripts/probes/probe-image.py --dry    only builds and checks the PNG and the request body, no network
 """
 import base64, json, struct, subprocess, sys, tempfile, zlib, os
 

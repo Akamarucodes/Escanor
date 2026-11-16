@@ -1,11 +1,11 @@
 """Runs Whisper on a recorded take in several settings and prints what each one hears, to find out why a take comes back empty.
 Run with the voice environment's Python:
-  ~/Library/Application\\ Support/com.vivekkumar.escanor/voice/venv/bin/python3 scripts/try-take.py [take.wav]
+  ~/Library/Application\\ Support/com.vivekkumar.escanor/voice/venv/bin/python3 scripts/probes/try-take.py [take.wav]
 Default take: the voice folder's takes/last-empty-take.wav (the newest take the app got no text from)."""
 import array, importlib.util, os, sys, wave
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-HELPER = os.path.join(HERE, "..", "src-tauri", "voice", "transcribe.py")
+HELPER = os.path.join(HERE, "..", "..", "src-tauri", "voice", "transcribe.py")
 VOICE = os.path.expanduser("~/Library/Application Support/com.vivekkumar.escanor/voice")
 
 
