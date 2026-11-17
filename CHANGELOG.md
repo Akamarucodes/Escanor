@@ -21,6 +21,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
 - The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).
 - The sandbox tests now run under macOS `sandbox-exec` with every network operation denied. Before, test code that was allowed to run could open network connections.
+- Writes to the sandbox folder now refuse names that start with `.` (such as `.git/hooks/pre-commit` or `.npmrc`), backslashes and invisible or direction-changing characters. Before, those names were accepted.
 
 ### Removed
 

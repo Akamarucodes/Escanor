@@ -85,6 +85,7 @@ const checks = [
   ['Screenshots: says the Settings screenshot was taken before the provider picker was added', /before the provider picker/i.test(shotSection)],
   ['Known limits no longer says the sandbox test runner can reach the network', !/test runner can reach the network/i.test(readme)],
   ['the Build row says the sandbox tests run without network access', /Build \|[^\n]*without (any )?network/i.test(readme)],
+  ['Where things are kept says hidden names (starting with a dot) are refused for written files', /Files the agent writes[^\n]*(start(s|ing)? with a dot|hidden)/i.test(readme)],
 ];
 
 let failed = 0;

@@ -2,8 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
+/// Characters that are not control characters but are invisible or change how text is shown: the soft hyphen,
+/// zero-width characters, line and paragraph separators, direction overrides and isolates, and the byte order mark.
+fn is_invisible_or_direction(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}'
+    )
+}
+
 /// Turns a relative path from the model into a real path inside the sandbox folder, or explains why it is refused.
-/// Refused: empty, absolute, `.`/`..`/empty parts, control characters, and any existing part that is a symlink.
+/// Refused: empty, absolute, `.`/`..`/empty parts, any part that starts with `.` (hidden files and folders),
+/// control, invisible and direction-changing characters, backslashes, and any existing part that is a symlink.
 pub fn resolve_in_sandbox(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let root = root
         .canonicalize()
@@ -14,12 +24,21 @@ pub fn resolve_in_sandbox(root: &Path, relative: &str) -> Result<PathBuf, String
     if relative.chars().any(|c| c.is_control()) {
         return Err("path contains control characters".to_string());
     }
+    if relative.chars().any(is_invisible_or_direction) {
+        return Err("path contains invisible or direction-changing characters".to_string());
+    }
+    if relative.contains('\\') {
+        return Err("path must not contain backslashes".to_string());
+    }
     if relative.starts_with('/') {
         return Err("path must be relative to the sandbox folder".to_string());
     }
     let parts: Vec<&str> = relative.split('/').collect();
     if parts.iter().any(|p| p.is_empty() || *p == "." || *p == "..") {
         return Err("path must not contain empty, '.' or '..' parts".to_string());
+    }
+    if let Some(hidden) = parts.iter().find(|p| p.starts_with('.')) {
+        return Err(format!("{hidden:?} starts with '.', and hidden files and folders are not allowed in the sandbox"));
     }
     let mut current = root.clone();
     let mut checking = true;
@@ -216,7 +235,7 @@ pub fn write_file_tool_definition() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "write_file",
-            "description": "Write a text file inside the Escanor sandbox project folder (creating parent folders). The path must be relative to the sandbox, for example \"src/add.js\" or \"add.test.js\". Absolute paths, \"..\" and symlinks are refused. The user sees the full content and must approve every write. Writing to an existing file replaces it.",
+            "description": "Write a text file inside the Escanor sandbox project folder (creating parent folders). The path must be relative to the sandbox, for example \"src/add.js\" or \"add.test.js\". Absolute paths, \"..\" and symlinks are refused, and so are names that start with \".\" (such as .npmrc or .git/hooks), backslashes and invisible characters. The user sees the full content and must approve every write. Writing to an existing file replaces it.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -296,6 +315,49 @@ mod tests {
     }
 
     #[test]
+    fn refuses_hidden_files_and_folders() {
+        let root = fresh_dir("hidden");
+        for bad in [
+            ".npmrc",
+            ".envrc",
+            ".git/hooks/pre-commit",
+            ".vscode/tasks.json",
+            "src/.env",
+            "a/.hidden/b.js",
+            ".github/workflows/x.yml",
+        ] {
+            assert!(resolve_in_sandbox(&root, bad).is_err(), "should refuse {bad:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_invisible_and_direction_changing_characters() {
+        let root = fresh_dir("invisible");
+        for c in ['\u{202E}', '\u{200B}', '\u{2028}', '\u{FEFF}', '\u{00AD}', '\u{2066}'] {
+            let bad = format!("a{c}b.js");
+            assert!(resolve_in_sandbox(&root, &bad).is_err(), "should refuse {bad:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn refuses_backslashes() {
+        let root = fresh_dir("backslash");
+        assert!(resolve_in_sandbox(&root, "a\\b.js").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn still_accepts_ordinary_names() {
+        let root = fresh_dir("ordinary");
+        for good in ["a.test.js", "src/app-v2.js", "dir.with.dots/x.js", "my_file.name", "caf\u{e9}/na\u{ef}ve.js", "UPPER/Case.JS"] {
+            assert_eq!(resolve_in_sandbox(&root, good), Ok(root.join(good)), "should accept {good:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn rejects_a_path_through_a_symlink_that_leaves_the_sandbox() {
         let root = fresh_dir("link");
         let outside = fresh_dir("outside");
@@ -323,6 +385,16 @@ mod write_tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn a_refused_hidden_path_writes_nothing() {
+        let root = fresh_dir("hidden");
+        assert!(write_file_in_sandbox(&root, ".npmrc", "x").is_err());
+        assert!(write_file_in_sandbox(&root, ".git/hooks/pre-commit", "x").is_err());
+        assert!(!root.join(".npmrc").exists());
+        assert!(!root.join(".git").exists());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

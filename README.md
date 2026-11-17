@@ -83,7 +83,7 @@ The first time you use the microphone, macOS asks for permission.
 |---|---|
 | The API keys | The macOS Keychain (service `com.vivekkumar.escanor`), one account per provider: `gemini-api-key`, `anthropic-api-key` and `openai-api-key`. A key is never written to a file and is never shown again in the app. |
 | Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder). |
-| Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. |
+| Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. Names that start with a dot (hidden files and folders) are refused. |
 
 ## Build it yourself
 
