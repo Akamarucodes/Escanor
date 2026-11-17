@@ -120,9 +120,14 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
     })
 }
 
+/// macOS `sandbox-exec` and the profile that denies every network operation. The profile allows everything
+/// else, because node's own permission model already limits the files; this closes the one gap it leaves.
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
+
 /// Runs `node --test` inside the sandbox folder with node's permission model
-/// limited to that folder, a cleared environment (only PATH), a timeout that
-/// kills the whole process group, and a cap on how much output is kept.
+/// limited to that folder, no network (macOS `sandbox-exec`), a cleared environment (only PATH), a timeout
+/// that kills the whole process group, and a cap on how much output is kept.
 pub fn run_node_tests(
     root: &Path,
     timeout: std::time::Duration,
@@ -137,7 +142,10 @@ pub fn run_node_tests(
         .to_str()
         .ok_or_else(|| "the sandbox path is not valid UTF-8".to_string())?;
 
-    let mut child = Command::new("node")
+    let mut child = Command::new(SANDBOX_EXEC)
+        .arg("-p")
+        .arg(NO_NETWORK_PROFILE)
+        .arg("node")
         .arg("--permission")
         .arg(format!("--allow-fs-read={root_str}"))
         .arg(format!("--allow-fs-write={root_str}"))
@@ -151,7 +159,7 @@ pub fn run_node_tests(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot start node (is Node installed and on PATH?): {e}"))?;
+        .map_err(|e| format!("cannot start the sandboxed test run ({SANDBOX_EXEC}): {e}"))?;
 
     let shared = Arc::new(Mutex::new((Vec::<u8>::new(), false)));
     let out = child.stdout.take().ok_or_else(|| "no stdout pipe".to_string())?;
@@ -418,6 +426,44 @@ mod run_tests_tests {
         assert!(!run.passed);
         assert!(run.output.contains("ERR_ACCESS_DENIED"), "output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The macOS sandbox must stop test code from opening any network connection. The test binds its own
+    // listener on 127.0.0.1, so nothing leaves the machine; if the sandbox works, the connect fails with
+    // EPERM and the listener never sees a connection.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_test_cannot_open_a_network_connection() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let root = fresh_dir("net");
+        put(
+            &root,
+            "net.test.js",
+            &format!(
+                "test(\"connect\", () => new Promise((resolve, reject) => {{ const s = require(\"node:net\").connect({{ host: \"127.0.0.1\", port: {port} }}); s.setTimeout(3000, () => {{ s.destroy(); reject(new Error(\"timeout\")); }}); s.on(\"connect\", () => {{ s.destroy(); resolve(); }}); s.on(\"error\", reject); }}));"
+            ),
+        );
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(!run.passed, "the test code connected to a local port. output: {}", run.output);
+        assert!(run.output.contains("EPERM"), "expected EPERM from the sandbox. output: {}", run.output);
+        match listener.accept() {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            other => panic!("the listener saw a connection from the test code: {other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // run_node_tests must never start node without sandbox-exec around it. If sandbox-exec is missing the spawn
+    // fails and no tests run. The strings are built with concat! so this test does not match its own text.
+    #[test]
+    fn node_is_never_started_without_the_sandbox() {
+        let src = include_str!("sandbox.rs");
+        let bare = concat!("Command::new(\"", "node\")");
+        let wrapped = concat!("Command::new(", "SANDBOX_EXEC)");
+        assert!(!src.contains(bare), "node is started without sandbox-exec");
+        assert!(src.contains(wrapped), "run_node_tests no longer starts sandbox-exec");
     }
 
     #[test]

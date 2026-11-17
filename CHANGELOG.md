@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Escanor. Each entry cites the commit it came from in parentheses. Versions are listed newest first.
+All notable changes to Escanor. Entries cite the commit they came from in parentheses where there is one. Versions are listed newest first.
 
 ## Unreleased
 
@@ -20,6 +20,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - README restructured, then updated for the provider setting, attach and images (8070185, a3ce2f6).
 - Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
 - The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).
+- The sandbox tests now run under macOS `sandbox-exec` with every network operation denied. Before, test code that was allowed to run could open network connections.
 
 ### Removed
 

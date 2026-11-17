@@ -32,7 +32,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 | Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude and OpenAI have not been tried with a working chat yet. |
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and are not saved in the chat, only a note that a picture was attached. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
-| Build | Writes a small similar feature into a sandbox folder and runs its tests. |
+| Build | Writes a small similar feature into a sandbox folder and runs its tests without network access. |
 | Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. Settings > Activity lists every one. |
 | Voice (optional) | Spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`). |
 | Opening animation | When you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails. |
@@ -157,5 +157,5 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 - Chat does not work without a key for the chosen provider, and the free Gemini models have daily limits.
 - Pictures are read by Gemini only; the Claude and OpenAI entries have no picture model.
 - The Claude and OpenAI entries have not been tried with a working chat: the OpenAI request reaches OpenAI, but the key used for testing had no credit, and no Claude key was tried.
-- Analyses of whole large apps can hit REA's own time limit. The sandbox test runner can reach the network.
+- Analyses of whole large apps can hit REA's own time limit.
 - Voice setup was run for real only on one Mac, once.

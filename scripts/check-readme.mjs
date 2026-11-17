@@ -83,6 +83,8 @@ const checks = [
   ['Known limits: pictures are read by Gemini only, Claude and OpenAI have not been tried, and chat needs a key for the chosen provider', (() => { const k = sec('Known limits'); return /picture/i.test(k) && /Gemini/.test(k) && /Claude/.test(k) && /OpenAI/.test(k) && /not been tried/i.test(k) && /chosen provider|selected provider/i.test(k) && !/without a Gemini key/.test(k); })()],
   ['Troubleshooting quotes the real provider-error sentences from chat.rs ("has no credits left", "is rate limiting this key", "rejected the API key") and no longer describes a raw "HTTP 429" dump', (() => { const t = sec('Troubleshooting'); const src = read('src-tauri/src/chat.rs'); return ['has no credits left', 'is rate limiting this key', 'rejected the API key'].every((p) => t.includes(p) && src.includes(p)) && !/starts with a model name/.test(t); })()],
   ['Screenshots: says the Settings screenshot was taken before the provider picker was added', /before the provider picker/i.test(shotSection)],
+  ['Known limits no longer says the sandbox test runner can reach the network', !/test runner can reach the network/i.test(readme)],
+  ['the Build row says the sandbox tests run without network access', /Build \|[^\n]*without (any )?network/i.test(readme)],
 ];
 
 let failed = 0;

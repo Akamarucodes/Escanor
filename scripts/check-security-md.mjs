@@ -2,7 +2,8 @@ import { readFileSync, existsSync } from 'node:fs';
 
 // SECURITY.md must say how to report a problem and describe the security model as the code really is:
 // what is protected, and the limits that are known today. It must not promise things the app does not do
-// (signing, a network-proof sandbox, a content-security policy) and must not contain a private email address.
+// (signing, a content-security policy, an offline app) and must not contain a private email address.
+// The sandbox tests run under macOS sandbox-exec with every network operation denied (see sandbox.rs, proven by a Rust test).
 const root = new URL('../', import.meta.url);
 const exists = existsSync(new URL('SECURITY.md', root));
 const text = exists ? readFileSync(new URL('SECURITY.md', root), 'utf8') : '';
@@ -23,14 +24,17 @@ const checks = [
   ['it says every tool call waits for Allow and is logged under Settings > Activity', has(/Allow/) && has(/Settings > Activity/)],
   ['it says keys live in the macOS Keychain (service com.vivekkumar.escanor)', has(/Keychain/) && has(/com\.vivekkumar\.escanor/)],
   ['it says file writes are limited to ~/Projects/escanor-sandbox', has(/~\/Projects\/escanor-sandbox/)],
-  ['limit: the test runner can reach the network', has(/test runner[^.]*network|network[^.]*test runner/i)],
+  ['protected: the sandbox tests run under sandbox-exec with every network operation denied', has(/sandbox-exec/) && has(/network operation/i)],
+  ['it says the test run fails instead of starting without sandbox-exec', has(/sandbox-exec[^.]*(missing|unavailable|not available)[^.]*(not run|does not run|fails|refuses)/i)],
+  ['it no longer says the test runner can reach the network', !/test runner can reach the network/i.test(text)],
+  ['limit: the network denial covers only the test run, not analyses or model requests', has(/only the (sandbox )?test run/i)],
   ['limit: hidden files and folders such as .git/hooks are not blocked in the sandbox', has(/\.git\/hooks/) && has(/\.npmrc/)],
   ['limit: the run-tests card does not list which files will run', has(/run[- ]tests[^.]*(card|prompt)[^.]*(file|list)/i)],
   ['limit: REA runs through npx -y with the inherited environment', has(/npx -y/) && has(/environment/i)],
   ['limit: no content-security policy (csp is null)', has(/content-security policy|CSP/)],
   ['limit: the interface font is loaded from Google Fonts', has(/Google Fonts/)],
   ['limit: the app is not signed or notarized', has(/not signed/i) && has(/notarized/i)],
-  ['it does not claim the sandbox blocks the network', !/(blocks|prevents|stops) (all )?(network|internet)/i.test(text)],
+  ['it does not claim the whole app works offline', !/(works|runs) offline|no network access at all/i.test(text)],
   ['it does not claim a security audit or a guarantee', !/\b(audited|guarantee[sd]?|unbreakable|fully secure)\b/i.test(text)],
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
 ];

@@ -29,6 +29,7 @@ const checks = [
   ['at least 30 different commits are cited', hashes.length >= 30],
   [shallow ? 'every cited commit exists (skipped: shallow clone)' : 'every cited commit exists in this repository' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''), missing.length === 0],
   ['Unreleased says the Claude and OpenAI providers are untested end to end', /Unreleased[\s\S]*?untested/i.test(text.split('\n## ' + version)[0] || '')],
+  ['Unreleased records that the sandbox tests run under sandbox-exec with the network denied', (() => { const u = text.split('\n## ' + version)[0]; return /sandbox-exec/.test(u) && /network/i.test(u); })()],
   ['the released section says it is the published download', new RegExp('## ' + version.replace(/\./g, '\\.') + ' - [\\s\\S]*?(published|GitHub Release)', 'i').test(text)],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
