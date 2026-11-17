@@ -36,7 +36,8 @@
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
-    "check:security-md": "node scripts/check-security-md.mjs"
+    "check:security-md": "node scripts/check-security-md.mjs",
+    "check:changelog": "node scripts/check-changelog.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

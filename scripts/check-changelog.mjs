@@ -1,0 +1,41 @@
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+
+// CHANGELOG.md keeps a short, true history: an "Unreleased" section on top, then released versions newest first.
+// Every commit it cites (short hash in parentheses) must exist in the repo, so an entry cannot point at nothing.
+const root = new URL('../', import.meta.url);
+const exists = existsSync(new URL('CHANGELOG.md', root));
+const text = exists ? readFileSync(new URL('CHANGELOG.md', root), 'utf8') : '';
+const pkg = readFileSync(new URL('package.json', root), 'utf8');
+const version = JSON.parse(pkg).version;
+const lines = text.split('\n');
+const h2 = lines.filter((l) => l.startsWith('## '));
+const h3 = lines.filter((l) => l.startsWith('### ')).map((l) => l.slice(4).trim());
+const hashes = [...new Set([...text.matchAll(/\(([0-9a-f]{7})(?:[, ][^)]*)?\)/g)].map((m) => m[1]))];
+
+const git = (...args) => { try { return execFileSync('git', args, { cwd: root.pathname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
+const shallow = git('rev-parse', '--is-shallow-repository') !== 'false';
+const missing = shallow ? [] : hashes.filter((h) => git('cat-file', '-e', h + '^{commit}') === null);
+
+const releaseDates = h2.map((l) => (l.match(/^## [^-]+ - (\d{4}-\d{2}-\d{2})$/) || [])[1]).filter(Boolean);
+
+const checks = [
+  ['CHANGELOG.md exists', exists],
+  ['it starts with the title "# Changelog"', lines[0] === '# Changelog'],
+  ['the first version section is "## Unreleased"', h2[0] === '## Unreleased'],
+  ['the current package.json version has a dated section', h2.includes('## ' + version + ' - 2026-11-12')],
+  ['released sections are dated YYYY-MM-DD and newest first', releaseDates.length >= 1 && releaseDates.every((d, i) => i === 0 || releaseDates[i - 1] >= d)],
+  ['sections use only Added, Changed, Removed or Fixed', h3.length > 0 && h3.every((h) => ['Added', 'Changed', 'Removed', 'Fixed'].includes(h))],
+  ['at least 30 different commits are cited', hashes.length >= 30],
+  [shallow ? 'every cited commit exists (skipped: shallow clone)' : 'every cited commit exists in this repository' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''), missing.length === 0],
+  ['Unreleased says the Claude and OpenAI providers are untested end to end', /Unreleased[\s\S]*?untested/i.test(text.split('\n## ' + version)[0] || '')],
+  ['the released section says it is the published download', new RegExp('## ' + version.replace(/\./g, '\\.') + ' - [\\s\\S]*?(published|GitHub Release)', 'i').test(text)],
+  ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
+  ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
+  ['package.json lists this check as check:changelog', /"check:changelog":\s*"node scripts\/check-changelog\.mjs"/.test(pkg)],
+];
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);

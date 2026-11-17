@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to Escanor. Each entry cites the commit it came from in parentheses. Versions are listed newest first.
+
+## Unreleased
+
+Everything on `main` after the published 0.1.0 download. The Claude and OpenAI providers are untested end to end: the OpenAI request reaches OpenAI but the maintainer's key had no credits, and no Anthropic key has been tried.
+
+### Added
+
+- Provider setting: a provider table with Gemini, Claude and OpenAI GPT entries, a saved choice that drives the models, URL and Keychain key, and a picker in Settings (655a0af, 94f0778, 415cf77, ecda1ab).
+- Readable provider errors in the chat, such as "has no credits left" and "is rate limiting this key", with matching Troubleshooting rows (a6bb9d3).
+- Attach text and code files to a message (ad4fa87).
+- Attach images (PNG, JPEG, WebP, GIF), shrunk in the page and sent to the image model (8dec3c9).
+- Click the ESCANOR logo to shrink or grow the sidebar (60002e8).
+- SECURITY.md with how to report a problem, what is protected and the known limits (ed94296).
+
+### Changed
+
+- README restructured, then updated for the provider setting, attach and images (8070185, a3ce2f6).
+- Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
+- The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).
+
+### Removed
+
+- The unused opener plugin (1ab68a7).
+- The unused `chat_stream` command and the helpers only it used (cbc6432).
+- The updater.exe starter suggestion and the orb Preview buttons that showed fake status lines (af46a05).
+
+## 0.1.0 - 2026-11-12
+
+The first release, published as a GitHub Release with an Apple Silicon `.dmg`. It is not signed or notarized.
+
+### Added
+
+- Tauri app with the Escanor interface: orb, tabs, history and a Skills map (9b1276a, e7c70d3).
+- Streamed chat through Gemini's OpenAI-compatible endpoint, with a fallback model on 429 and 5xx errors (c2e591a, b835d76).
+- Chats, tabs and history saved in a local SQLite database (d971d81, 9fb8915).
+- REA analysis as a tool: an Allow card first, live progress, then an evidence card built from REA's own numbers and limits (d023246, 51eadbd, 11cac3b, 2c3e5ff).
+- Sandbox tools: `write_file` limited to the sandbox folder and `run_tests` with a limited Node, each behind its own Allow card (3413683, 63194dd, 16827f5, 2f1c457).
+- Skills map built from saved analyses (c7e3672).
+- Assistant answers rendered as markdown, built with DOM calls only (d030a89).
+- Remember and forget tools; remembered facts are added to the system prompt within a size budget (7adb9d7, 12542d9, 210e707, c6e00a3).
+- Model choice per task, with a next-model fallback on 400 and 404 (8a650f8).
+- Analysis overlay with real progress lines and success and failure screens (82e2c8b).
+- Piper voices (Alba and Jenny) with a picker, a Preview button and auto-speak, a Settings dialog, a footer note and delete chat (ec67a3a).
+- Action log: every tool call that reaches Allow or Deny is saved and listed in Settings > Activity (163e238).
+- Microphone input with Whisper transcription and auto-stop after a pause (68520ad, 2281520).
+- First-run voice setup with a Settings panel and progress (2d4b926).
+- In-app API key section that saves to the macOS Keychain, and a clear message when no key is saved (a11c001).
+- Opening animation in its own transparent window (1dc4452).
+- README with install, first run, build and credits, then a banner, diagram, Troubleshooting and screenshots (25524af, 29f2660, adf90e9).
+- App icon: the Escanor orb replaced the default Tauri icon, then a total solar eclipse replaced the orb (a278972, 9e5c9f1).
+
+### Changed
+
+- System prompt: warm companion personality, tone requests allowed, instructions never quoted, and no fixed greeting (151f394, c4ef321).
+- Voice pace and variation set per voice, and the spoken text leaves out the greeting (bcf8a07).
+- Test-only functions are `#[cfg(test)]` so the build has no warnings (3088e06).
+
+### Fixed
+
+- The text the model says before a tool call is kept in the history, which stopped the greeting from showing twice (291d077).
+- Microphone input works with a real voice: the Finder PATH, the microphone permission text and no-speech takes that still go to Whisper (2281520).
