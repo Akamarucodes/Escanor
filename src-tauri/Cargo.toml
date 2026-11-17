@@ -1,8 +1,11 @@
 [package]
 name = "escanor"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
+description = "Escanor: a desktop assistant that analyzes JavaScript apps with REA and rebuilds features in a sandbox"
+authors = ["Akamarucodes"]
+repository = "https://github.com/Akamarucodes/escanor"
+readme = "../README.md"
+publish = false
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
