@@ -110,6 +110,86 @@ pub struct TestRun {
     pub truncated: bool,
 }
 
+// --- test listing: begin (scripts and notes extract this block to run it on its own)
+
+/// One test file a run will start: its path relative to the sandbox folder (always written with `/`) and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TestFile {
+    pub path: String,
+    pub bytes: u64,
+}
+
+/// At most this many test files are listed, shown on the Allow card and run in one call.
+pub const MAX_TEST_FILES: usize = 50;
+/// Folders deeper than this many levels below the sandbox folder are not searched.
+const MAX_TEST_DEPTH: usize = 8;
+const TEST_SUFFIX: &str = ".test.js";
+/// node reads each `--test` argument as a glob pattern, so a test file whose path has one of these is refused.
+const PATTERN_CHARS: &[char] = &['*', '?', '[', ']', '{', '}', '(', ')', '!', '\\'];
+/// The refusal when the sandbox holds nothing to run.
+pub const NO_TEST_FILES: &str = "there are no *.test.js files in the sandbox to run";
+
+/// Lists the files a test run starts: every regular file whose name ends in `.test.js`, sorted by path.
+/// Names that start with `.`, `node_modules` folders, symlinks (never followed), names that are not valid UTF-8 and
+/// folders deeper than `MAX_TEST_DEPTH` are skipped. A missing sandbox folder has no test files. More than
+/// `MAX_TEST_FILES` files, or a test file whose path has a pattern character, is an error, so the Allow card never
+/// shows a partial list.
+pub fn list_test_files(root: &Path) -> Result<Vec<TestFile>, String> {
+    let mut found: Vec<TestFile> = Vec::new();
+    collect_test_files(root, "", 0, &mut found)?;
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(found)
+}
+
+fn collect_test_files(dir: &Path, prefix: &str, depth: usize, found: &mut Vec<TestFile>) -> Result<(), String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(format!("cannot read {}: {e}", dir.display())),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("cannot read {}: {e}", dir.display()))?;
+        let file_name = entry.file_name();
+        let Some(name) = file_name.to_str() else { continue };
+        if name.starts_with('.') || name == "node_modules" {
+            continue;
+        }
+        let relative = if prefix.is_empty() { name.to_string() } else { format!("{prefix}/{name}") };
+        // DirEntry::file_type does not follow symlinks, so a link is neither a file nor a folder here.
+        let kind = entry.file_type().map_err(|e| format!("cannot read {relative}: {e}"))?;
+        if kind.is_dir() {
+            if depth < MAX_TEST_DEPTH {
+                collect_test_files(&entry.path(), &relative, depth + 1, found)?;
+            }
+        } else if kind.is_file() && name.ends_with(TEST_SUFFIX) {
+            if relative.contains(PATTERN_CHARS) {
+                return Err(format!(
+                    "the test file {relative} has a character that node would read as a file pattern (* ? [ ] {{ }} ( ) ! \\); rename or remove it"
+                ));
+            }
+            let bytes = entry.metadata().map_err(|e| format!("cannot read {relative}: {e}"))?.len();
+            found.push(TestFile { path: relative, bytes });
+            if found.len() > MAX_TEST_FILES {
+                return Err(format!(
+                    "the sandbox has more than {MAX_TEST_FILES} test files; delete some before running them"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The text of the Allow card: one line per file, `path (N bytes)`.
+pub fn describe_test_files(files: &[TestFile]) -> String {
+    files
+        .iter()
+        .map(|f| format!("{} ({} {})", f.path, f.bytes, if f.bytes == 1 { "byte" } else { "bytes" }))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+// --- test listing: end
+
 /// Keeps reading a pipe until it closes, storing at most `cap` bytes in total.
 /// It keeps draining after the cap so the child never blocks on a full pipe.
 fn drain_capped<R: std::io::Read + Send + 'static>(
@@ -144,7 +224,8 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
-/// Runs `node --test` inside the sandbox folder with node's permission model
+/// Runs `node --test` on exactly the files `list_test_files` returns (an error when there are none), inside the
+/// sandbox folder with node's permission model
 /// limited to that folder, no network (macOS `sandbox-exec`), a cleared environment (only PATH), a timeout
 /// that kills the whole process group, and a cap on how much output is kept.
 pub fn run_node_tests(
@@ -157,11 +238,24 @@ pub fn run_node_tests(
     use std::sync::{Arc, Mutex};
     use std::time::Instant;
 
+    if !root.is_absolute() {
+        return Err("the sandbox path must be absolute".to_string());
+    }
     let root_str = root
         .to_str()
         .ok_or_else(|| "the sandbox path is not valid UTF-8".to_string())?;
 
-    let mut child = Command::new(SANDBOX_EXEC)
+    // The same list the Allow card shows, passed to node as `./relative/path` (the current folder is the sandbox):
+    // node's own discovery is not used, a name that starts with "-" cannot be read as an option, and the paths work
+    // under --permission. Absolute paths do not: node answered "Could not find" for every one of them on the Mac,
+    // because it resolves them from folders the permission model does not allow it to read.
+    let files = list_test_files(root)?;
+    if files.is_empty() {
+        return Err(NO_TEST_FILES.to_string());
+    }
+
+    let mut command = Command::new(SANDBOX_EXEC);
+    command
         .arg("-p")
         .arg(NO_NETWORK_PROFILE)
         .arg("node")
@@ -169,7 +263,11 @@ pub fn run_node_tests(
         .arg(format!("--allow-fs-read={root_str}"))
         .arg(format!("--allow-fs-write={root_str}"))
         .arg("--test-isolation=none")
-        .arg("--test")
+        .arg("--test");
+    for file in &files {
+        command.arg(format!("./{}", file.path));
+    }
+    let mut child = command
         .current_dir(root)
         .env_clear()
         .env("PATH", crate::toolpath::cached_app_path())
@@ -527,6 +625,44 @@ mod run_tests_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // The run starts exactly the files `list_test_files` lists, so the Allow card and the run cannot differ.
+    // node's own discovery would also start test-extra.js (its default patterns include test-*.js); proven on
+    // Node 22 with a failing test-extra.js next to a passing ok.test.js: default `node --test` = 1 pass 1 fail,
+    // `node --test <abs path of ok.test.js>` = 1 pass 0 fail.
+    #[test]
+    fn only_the_listed_test_files_are_run() {
+        let root = fresh_dir("only-listed");
+        put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
+        put(&root, "test-extra.js", "test(\"extra\", () => { assert.strictEqual(1, 2); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(run.passed, "a file that is not *.test.js was run. output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_test_file_whose_name_starts_with_a_dash_is_run_as_a_file() {
+        let root = fresh_dir("dash");
+        put(&root, "-x.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(run.passed, "output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn running_with_no_test_files_is_an_error_and_starts_nothing() {
+        let root = fresh_dir("none");
+        put(&root, "helper.js", "module.exports = 1;");
+        let err = run_node_tests(&root, T, 50_000).unwrap_err();
+        assert!(err.contains("no *.test.js files"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_relative_sandbox_path_is_refused() {
+        let err = run_node_tests(Path::new("relative-sandbox"), T, 50_000).unwrap_err();
+        assert!(err.contains("absolute"), "{err}");
+    }
+
     // run_node_tests must never start node without sandbox-exec around it. If sandbox-exec is missing the spawn
     // fails and no tests run. The strings are built with concat! so this test does not match its own text.
     #[test]
@@ -615,5 +751,154 @@ mod tool_definition_tests {
         let text = d["function"]["description"].as_str().unwrap();
         assert!(text.contains("*.test.js"), "{text}");
         assert!(text.contains("node:test"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod test_listing_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn fresh_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-list-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn put(root: &Path, rel: &str, body: &str) {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+
+    fn paths(files: &[TestFile]) -> Vec<String> {
+        files.iter().map(|f| f.path.clone()).collect()
+    }
+
+    #[test]
+    fn lists_nested_test_files_sorted_with_their_sizes() {
+        let root = fresh_dir("nested");
+        put(&root, "src/b.test.js", "hello");
+        put(&root, "a.test.js", "abc");
+        let files = list_test_files(&root).unwrap();
+        assert_eq!(
+            files,
+            vec![
+                TestFile { path: "a.test.js".to_string(), bytes: 3 },
+                TestFile { path: "src/b.test.js".to_string(), bytes: 5 },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_names_ending_in_dot_test_dot_js_are_test_files() {
+        let root = fresh_dir("names");
+        for name in ["helper.js", "test-extra.js", "test.js", "x.test.mjs", "x.test.cjs", "notes.test.js.txt", "a-test.js", "a_test.js", "A.TEST.JS"] {
+            put(&root, name, "x");
+        }
+        put(&root, "good.test.js", "x");
+        assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["good.test.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_directory_named_like_a_test_file_is_not_listed_but_its_contents_are() {
+        let root = fresh_dir("dirname");
+        put(&root, "x.test.js/inner.test.js", "x");
+        assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["x.test.js/inner.test.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn hidden_names_and_node_modules_are_skipped() {
+        let root = fresh_dir("hidden");
+        put(&root, ".test.js", "x");
+        put(&root, ".git/x.test.js", "x");
+        put(&root, ".hidden/y.test.js", "x");
+        put(&root, "node_modules/z.test.js", "x");
+        put(&root, "src/.secret.test.js", "x");
+        assert_eq!(list_test_files(&root).unwrap(), vec![]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinks_are_not_followed() {
+        let root = fresh_dir("links");
+        let outside = fresh_dir("links-outside");
+        put(&outside, "secret.test.js", "x");
+        put(&root, "real/a.test.js", "x");
+        std::os::unix::fs::symlink(outside.join("secret.test.js"), root.join("file-link.test.js")).unwrap();
+        std::os::unix::fs::symlink(&outside, root.join("dir-link")).unwrap();
+        assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["real/a.test.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_missing_sandbox_folder_has_no_test_files() {
+        let root = std::env::temp_dir().join(format!("escanor-list-{}-missing", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(list_test_files(&root).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn exactly_the_limit_is_listed_and_one_more_is_an_error() {
+        assert_eq!(MAX_TEST_FILES, 50);
+        let root = fresh_dir("limit");
+        for i in 0..MAX_TEST_FILES {
+            put(&root, &format!("t{i:03}.test.js"), "x");
+        }
+        assert_eq!(list_test_files(&root).unwrap().len(), 50);
+        put(&root, "t999.test.js", "x");
+        let err = list_test_files(&root).unwrap_err();
+        assert!(err.contains("more than 50"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn folders_deeper_than_eight_levels_are_not_searched() {
+        let root = fresh_dir("deep");
+        put(&root, "a/b/c/d/e/f/g/h/ok.test.js", "x");
+        put(&root, "a/b/c/d/e/f/g/h/i/too-deep.test.js", "x");
+        assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["a/b/c/d/e/f/g/h/ok.test.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_description_has_one_line_per_file() {
+        let files = vec![
+            TestFile { path: "a.test.js".to_string(), bytes: 3 },
+            TestFile { path: "src/b.test.js".to_string(), bytes: 1 },
+        ];
+        assert_eq!(describe_test_files(&files), "a.test.js (3 bytes)\nsrc/b.test.js (1 byte)");
+        assert_eq!(describe_test_files(&[]), "");
+    }
+
+    // node reads each `--test` argument as a glob pattern (proven on Node 22: an argument `./*.test.js` ran all 5
+    // test files in the folder, not one). A test file whose path has a pattern character would pull in other files,
+    // so the list refuses it instead of hiding it: the card must show exactly what runs.
+    #[test]
+    fn a_test_file_with_a_pattern_character_in_its_path_is_refused() {
+        for name in ["a[1].test.js", "*.test.js", "a?.test.js", "{a,b}.test.js", "a(1).test.js", "!x.test.js", "dir[1]/a.test.js", "q*/b.test.js"] {
+            let root = fresh_dir("pattern");
+            put(&root, name, "x");
+            let err = list_test_files(&root).unwrap_err();
+            assert!(err.contains("file pattern") && err.contains(name), "{name}: {err}");
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+
+    #[test]
+    fn pattern_characters_in_names_that_are_not_test_files_are_fine() {
+        let root = fresh_dir("pattern-ok");
+        put(&root, "notes[1].txt", "x");
+        put(&root, "x(1).js", "x");
+        put(&root, "dir[1]/readme.md", "x");
+        put(&root, "ok.test.js", "x");
+        assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["ok.test.js".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

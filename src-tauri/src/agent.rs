@@ -36,6 +36,11 @@ pub trait Backend {
     fn check(&mut self, _call: &ToolCall) -> Result<(), String> {
         Ok(())
     }
+    /// Text for the Allow card of a call that carries no content of its own, for example the test files a run will
+    /// start. It never replaces content the call carries. None means the card shows only what the call carries.
+    fn details(&mut self, _call: &ToolCall) -> Option<String> {
+        None
+    }
     /// Asks the user whether this tool call may run.
     fn approve(&mut self, id: &str, call: &ToolCall) -> bool;
     /// Runs the tool and returns its condensed result.
@@ -98,6 +103,7 @@ fn handle_call(
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
     };
+    let content = content.or_else(|| backend.details(&call));
     backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
     if !backend.approve(id, &call) {
@@ -340,6 +346,7 @@ mod tests {
         progress: Vec<Progress>,
         prepared: Vec<String>,
         check_error: Option<String>,
+        details: Option<String>,
     }
 
     impl Fake {
@@ -357,6 +364,7 @@ mod tests {
                 progress: vec![],
                 prepared: vec![],
                 check_error: None,
+                details: None,
             }
         }
     }
@@ -381,6 +389,9 @@ mod tests {
                 Some(e) => Err(e.clone()),
                 None => Ok(()),
             }
+        }
+        fn details(&mut self, _call: &ToolCall) -> Option<String> {
+            self.details.clone()
         }
         fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
             self.approvals.push(id.to_string());
@@ -675,6 +686,38 @@ mod tests {
             AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
+    }
+
+    #[test]
+    fn details_from_the_backend_fill_the_card_of_a_call_that_carries_no_content() {
+        let c = call("c1", "run_tests", "{}");
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        f.details = Some("a.test.js (3 bytes)".to_string());
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "run_tests".into(),
+                path: "".into(),
+                content: Some("a.test.js (3 bytes)".into())
+            }
+        );
+        assert_eq!(f.ran, vec!["run_tests".to_string()]);
+    }
+
+    #[test]
+    fn details_never_replace_the_content_a_call_carries() {
+        let c = call("c1", "write_file", r#"{"path":"a.js","content":"x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["ok"], vec![])]);
+        f.details = Some("something else".to_string());
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()) }
+        );
     }
 
     #[test]

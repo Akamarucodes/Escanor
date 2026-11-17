@@ -12,6 +12,7 @@ If you find a security problem, please do not post the details in a public issue
 - **API keys live in the macOS Keychain** (service `com.vivekkumar.escanor`, one account per provider). A key is never written to a file and is never shown again in the app.
 - **File writes stay in one folder.** The agent writes only inside `~/Projects/escanor-sandbox`. Absolute paths, `..` parts, any name that starts with `.` (such as `.git/hooks` or `.npmrc`), backslashes, control and invisible characters, and symlinks are refused, and one write is limited to 200,000 bytes.
 - **Sandbox tests run with a limited Node and no network.** The test runner starts Node with `--permission`, so it can read and write only the sandbox folder, and it runs under macOS `sandbox-exec` with every network operation denied. Its environment is cleared except `PATH`, its output is capped, and it is stopped at a timeout. If `sandbox-exec` is missing, the tests are not run: the call fails instead of starting without it.
+- **The run-tests card lists what will run.** The run-tests card lists every `*.test.js` file in the sandbox folder with its size, and the run starts only those files; Node's own file discovery is not used. With no test file, or a test file whose path has a pattern character such as `*` or `[` (Node would read it as a pattern and could run other files), the call is refused before you are asked.
 - **Saved data stays on your Mac.** Chats, facts and the activity log are stored in a local database. The app sends your messages (and any file or picture you attach) to the model provider you chose, using your own key.
 
 ## Known limits
@@ -20,7 +21,7 @@ These are real gaps in the current version. They are listed so you can decide wh
 
 - **The network denial covers only the test run.** Analyses (REA through `npx`) and your model requests use the network normally.
 - **Other file names are accepted.** A file such as `run.sh` or `package.json` can be written inside the sandbox folder, and a tool that later runs there could act on it. Read the path and the content on the Allow card before you click.
-- **The run-tests card does not list which files will run.** It shows no path or file list, so you approve "run the tests in the sandbox" without seeing which test files are there.
+- **The run-tests card shows file names and sizes, not what is inside the files.** Test files are code. They run with no network and only inside the sandbox folder, but the card does not show their content, so read the earlier write cards.
 - **REA is started with `npx -y`.** The pinned REA version is downloaded and run through `npx`, which inherits your normal environment apart from `PATH`. Only analyze folders you are allowed to analyze.
 - **There is no content-security policy.** The window's `csp` setting is `null`, so the page is not restricted by one.
 - **The interface font comes from Google Fonts.** The first launch contacts Google to load it; without internet a fallback font is used.

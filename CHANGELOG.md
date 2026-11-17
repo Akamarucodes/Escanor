@@ -14,6 +14,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - Attach images (PNG, JPEG, WebP, GIF), shrunk in the page and sent to the image model (8dec3c9).
 - Click the ESCANOR logo to shrink or grow the sidebar (60002e8).
 - SECURITY.md with how to report a problem, what is protected and the known limits (ed94296).
+- The run-tests card lists every `*.test.js` file in the sandbox with its size, and the run starts only those files. Before, the card showed nothing and `node --test` chose the files itself. With no test file, or a test file whose path has a pattern character such as `*` or `[`, the call is refused before you are asked.
 
 ### Changed
 
@@ -21,6 +22,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
 - The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).
 - The sandbox tests now run under macOS `sandbox-exec` with every network operation denied. Before, test code that was allowed to run could open network connections.
+- The run-tests card no longer says test files can use the network, which stopped being true when `sandbox-exec` denied it.
 - Writes to the sandbox folder now refuse names that start with `.` (such as `.git/hooks/pre-commit` or `.npmrc`), backslashes and invisible or direction-changing characters. Before, those names were accepted.
 
 ### Removed

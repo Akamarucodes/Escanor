@@ -34,8 +34,9 @@ export function approvalView(req) {
       note: "If a file already exists at this path it will be replaced. The full content is shown below; nothing is written until you allow it." };
   }
   if (name === RUN_TESTS) {
-    return { title: "Escanor wants to run the tests in its sandbox folder", path: "", content: null,
-      note: "Runs node --test on the files in the sandbox. Test files can read and write only inside the sandbox, but they can still use the network." };
+    return { title: "Escanor wants to run the tests in its sandbox folder", path: "",
+      content: req && typeof req.content === "string" && req.content ? req.content : null,
+      note: "Runs node --test on exactly the files listed below, nothing else. They can read and write only inside the sandbox and cannot use the network (macOS blocks it). Nothing runs until you allow it." };
   }
   if (name === REMEMBER) {
     return { title: "Escanor wants to remember this", path: "",

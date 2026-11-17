@@ -27,10 +27,18 @@ const checks = [
     return v.content === 'line1\nline2' && v.path === 'src/a.js' && /write/i.test(v.title) && /replaced/.test(v.note);
   })()],
   ['approval: write_file with empty content still shows a content box', m.approvalView({ name: 'write_file', path: 'a.js', content: '' }).content === ''],
-  ['approval: run_tests has no path or content and warns about the network', (() => {
-    const v = m.approvalView({ name: 'run_tests', path: '' });
-    return v.content === null && v.path === '' && /network/i.test(v.note) && /test/i.test(v.title);
+  ['approval: run_tests shows the files that will run and says the network is denied', (() => {
+    const list = 'a.test.js (3 bytes)\nsrc/b.test.js (5 bytes)';
+    const v = m.approvalView({ name: 'run_tests', path: '', content: list });
+    return v.content === list && v.path === '' && /test/i.test(v.title)
+      && /cannot use the network/i.test(v.note) && !/can still use the network/i.test(v.note)
+      && /only the files listed|exactly the files listed/i.test(v.note);
   })()],
+  ['approval: run_tests without a file list shows no content box', (() => {
+    const v = m.approvalView({ name: 'run_tests', path: '' });
+    return v.content === null && v.path === '';
+  })()],
+  ['approval: run_tests with an empty file list shows no content box', m.approvalView({ name: 'run_tests', path: '', content: '' }).content === null],
   ['approval: analyze keeps the REA authorisation wording', (() => {
     const v = m.approvalView({ name: A, path: '/x' });
     return v.content === null && v.path === '/x' && /authorised/.test(v.note) && /REA/.test(v.title);

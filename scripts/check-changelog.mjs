@@ -31,6 +31,7 @@ const checks = [
   ['Unreleased says the Claude and OpenAI providers are untested end to end', /Unreleased[\s\S]*?untested/i.test(text.split('\n## ' + version)[0] || '')],
   ['Unreleased records that the sandbox tests run under sandbox-exec with the network denied', (() => { const u = text.split('\n## ' + version)[0]; return /sandbox-exec/.test(u) && /network/i.test(u); })()],
   ['Unreleased records that sandbox writes refuse names that start with a dot', (() => { const u = text.split('\n## ' + version)[0]; return /starts? with `\.`/.test(u) && /backslash/i.test(u); })()],
+  ['Unreleased records that the run-tests card lists the test files and that only those files run', (() => { const u = text.split('\n## ' + version)[0]; return /run-tests card/i.test(u) && /\*\.test\.js/.test(u) && /only those files/i.test(u); })()],
   ['the released section says it is the published download', new RegExp('## ' + version.replace(/\./g, '\\.') + ' - [\\s\\S]*?(published|GitHub Release)', 'i').test(text)],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],

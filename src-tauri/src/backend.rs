@@ -6,7 +6,10 @@ use std::sync::Mutex;
 use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
-use crate::sandbox::{resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox, write_file_tool_definition};
+use crate::sandbox::{
+    describe_test_files, list_test_files, resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox,
+    write_file_tool_definition, NO_TEST_FILES,
+};
 use crate::sse::StreamDecoder;
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -79,7 +82,14 @@ impl Backend for RealBackend<'_> {
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
         match call {
-            ToolCall::Analyze { .. } | ToolCall::RunTests => Ok(()),
+            ToolCall::Analyze { .. } => Ok(()),
+            ToolCall::RunTests => {
+                if list_test_files(&self.sandbox_root)?.is_empty() {
+                    Err(NO_TEST_FILES.to_string())
+                } else {
+                    Ok(())
+                }
+            }
             ToolCall::WriteFile { path, .. } => resolve_in_sandbox(&self.sandbox_root, path).map(|_| ()),
             ToolCall::Remember { text } => {
                 let text = text.trim();
@@ -98,6 +108,13 @@ impl Backend for RealBackend<'_> {
                     Ok(())
                 }
             }
+        }
+    }
+
+    fn details(&mut self, call: &ToolCall) -> Option<String> {
+        match call {
+            ToolCall::RunTests => list_test_files(&self.sandbox_root).ok().map(|files| describe_test_files(&files)),
+            _ => None,
         }
     }
 
@@ -364,11 +381,42 @@ mod sandbox_backend_tests {
     }
 
     #[test]
-    fn check_accepts_run_tests() {
+    fn check_accepts_run_tests_when_the_sandbox_has_a_test_file() {
         let approvals = Approvals::new();
         let root = temp_root("check-tests");
         let mut backend = RealBackend::new(&approvals, root.join("analyses"), root.join("sandbox"));
+        backend.run_tool("1", &write("a.test.js", "x"), &mut |_p: Progress| {}).unwrap();
         assert_eq!(backend.check(&ToolCall::RunTests), Ok(()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn check_rejects_run_tests_when_there_is_no_test_file() {
+        let approvals = Approvals::new();
+        let root = temp_root("check-no-tests");
+        let mut backend = RealBackend::new(&approvals, root.join("analyses"), root.join("sandbox"));
+        let empty = backend.check(&ToolCall::RunTests).unwrap_err();
+        assert!(empty.contains("no *.test.js files"), "{empty}");
+        backend.run_tool("1", &write("helper.js", "x"), &mut |_p: Progress| {}).unwrap();
+        let helper_only = backend.check(&ToolCall::RunTests).unwrap_err();
+        assert!(helper_only.contains("no *.test.js files"), "{helper_only}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn details_list_the_test_files_for_run_tests_and_nothing_for_other_calls() {
+        let approvals = Approvals::new();
+        let root = temp_root("details");
+        let mut backend = RealBackend::new(&approvals, root.join("analyses"), root.join("sandbox"));
+        backend.run_tool("1", &write("src/b.test.js", "hello"), &mut |_p: Progress| {}).unwrap();
+        backend.run_tool("2", &write("a.test.js", "abc"), &mut |_p: Progress| {}).unwrap();
+        backend.run_tool("3", &write("helper.js", "x"), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(
+            backend.details(&ToolCall::RunTests),
+            Some("a.test.js (3 bytes)\nsrc/b.test.js (5 bytes)".to_string())
+        );
+        assert_eq!(backend.details(&write("x.js", "y")), None);
+        assert_eq!(backend.details(&ToolCall::Remember { text: "t".to_string() }), None);
         let _ = std::fs::remove_dir_all(&root);
     }
 
