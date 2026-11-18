@@ -224,6 +224,59 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
+/// Parses the text `node --version` prints, such as "v24.21.0". A tag after the patch number (a nightly build) is ignored.
+pub fn parse_node_version(text: &str) -> Option<(u32, u32, u32)> {
+    let text = text.trim();
+    let text = text.strip_prefix('v').unwrap_or(text);
+    let mut parts = text.splitn(3, '.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let digits: String = parts.next()?.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let patch = digits.parse().ok()?;
+    Some((major, minor, patch))
+}
+
+/// The flag that turns off node's per-file test processes, spelled the way the installed node knows it. The run needs
+/// it because the permission model would otherwise refuse the child processes. Node 22 (from 22.13, where the
+/// permission model became stable) and 23.5 spell it `--experimental-test-isolation`; from 23.6 it is
+/// `--test-isolation`. Anything older is refused with the version in the message.
+pub fn isolation_flag(version: (u32, u32, u32)) -> Result<&'static str, String> {
+    if version >= (23, 6, 0) {
+        Ok("--test-isolation=none")
+    } else if version >= (23, 5, 0) || (version >= (22, 13, 0) && version < (23, 0, 0)) {
+        Ok("--experimental-test-isolation=none")
+    } else {
+        Err(format!(
+            "the test runner needs Node 22.13 or newer (23.0 to 23.4 are not supported), but the installed Node is {}.{}.{}; install a newer Node.js and open the app again",
+            version.0, version.1, version.2
+        ))
+    }
+}
+
+/// Asks the installed node for its version, started the same way the tests are (under sandbox-exec, with only PATH).
+fn installed_node_version() -> Result<(u32, u32, u32), String> {
+    let output = std::process::Command::new(SANDBOX_EXEC)
+        .arg("-p")
+        .arg(NO_NETWORK_PROFILE)
+        .arg("node")
+        .arg("--version")
+        .env_clear()
+        .env("PATH", crate::toolpath::cached_app_path())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot start node to read its version ({SANDBOX_EXEC}): {e}"))?;
+    if !output.status.success() {
+        return Err("cannot run `node --version`; is Node.js installed? Install it and open the app again".to_string());
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_node_version(&text).ok_or_else(|| format!("cannot read the Node version from {:?}", text.trim()))
+}
+
+/// Refuses early (before the user is asked) when the installed node cannot run the sandbox tests.
+pub fn check_node() -> Result<(), String> {
+    isolation_flag(installed_node_version()?).map(|_| ())
+}
+
 /// Runs `node --test` on exactly the files `list_test_files` returns (an error when there are none), inside the
 /// sandbox folder with node's permission model
 /// limited to that folder, no network (macOS `sandbox-exec`), a cleared environment (only PATH), a timeout
@@ -253,6 +306,7 @@ pub fn run_node_tests(
     if files.is_empty() {
         return Err(NO_TEST_FILES.to_string());
     }
+    let flag = isolation_flag(installed_node_version()?)?;
 
     let mut command = Command::new(SANDBOX_EXEC);
     command
@@ -262,7 +316,7 @@ pub fn run_node_tests(
         .arg("--permission")
         .arg(format!("--allow-fs-read={root_str}"))
         .arg(format!("--allow-fs-write={root_str}"))
-        .arg("--test-isolation=none")
+        .arg(flag)
         .arg("--test");
     for file in &files {
         command.arg(format!("./{}", file.path));
@@ -900,5 +954,64 @@ mod test_listing_tests {
         put(&root, "ok.test.js", "x");
         assert_eq!(paths(&list_test_files(&root).unwrap()), vec!["ok.test.js".to_string()]);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod node_gate_tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_version_node_prints() {
+        assert_eq!(parse_node_version("v24.21.0\n"), Some((24, 21, 0)));
+        assert_eq!(parse_node_version("v22.23.5"), Some((22, 23, 5)));
+        assert_eq!(parse_node_version("v26.0.0-nightly20260101abc\n"), Some((26, 0, 0)));
+    }
+
+    #[test]
+    fn refuses_text_that_is_not_a_version() {
+        assert_eq!(parse_node_version(""), None);
+        assert_eq!(parse_node_version("garbage"), None);
+        assert_eq!(parse_node_version("v24.21"), None);
+        assert_eq!(parse_node_version("v24.x.0"), None);
+        assert_eq!(parse_node_version("bash: node: command not found"), None);
+    }
+
+    // Node 22 spells the flag --experimental-test-isolation: on v22.23.5 "--test-isolation=none" gave
+    // "node: bad option" (exit 9). The Node docs say the rename came in v23.6.0 and the permission model
+    // became stable (--permission) in v22.13.0 and v23.5.0.
+    #[test]
+    fn node_24_and_23_6_use_the_plain_flag() {
+        assert_eq!(isolation_flag((24, 21, 0)), Ok("--test-isolation=none"));
+        assert_eq!(isolation_flag((23, 6, 0)), Ok("--test-isolation=none"));
+        assert_eq!(isolation_flag((26, 0, 0)), Ok("--test-isolation=none"));
+    }
+
+    #[test]
+    fn node_22_13_and_up_use_the_experimental_flag() {
+        assert_eq!(isolation_flag((22, 23, 5)), Ok("--experimental-test-isolation=none"));
+        assert_eq!(isolation_flag((22, 13, 0)), Ok("--experimental-test-isolation=none"));
+        assert_eq!(isolation_flag((23, 5, 0)), Ok("--experimental-test-isolation=none"));
+    }
+
+    #[test]
+    fn older_nodes_are_refused_with_the_version_and_what_is_needed() {
+        for old in [(22, 12, 9), (23, 4, 0), (20, 19, 0), (18, 20, 4)] {
+            let err = isolation_flag(old).unwrap_err();
+            assert!(err.contains(&format!("{}.{}.{}", old.0, old.1, old.2)), "{err}");
+            assert!(err.contains("22.13"), "{err}");
+            assert!(err.contains("Node"), "{err}");
+        }
+    }
+
+    #[test]
+    fn the_gate_asks_the_installed_node_and_the_run_uses_its_flag() {
+        let src = include_str!("sandbox.rs");
+        let asks = concat!("installed_node_", "version()");
+        let uses = concat!(".arg(", "flag)");
+        assert!(src.matches(asks).count() >= 2, "run_node_tests and check_node must both ask the installed node");
+        assert!(src.contains(uses), "run_node_tests must pass the flag the version gate chose");
+        let hard_coded = concat!(".arg(\"--test-", "isolation=none\")");
+        assert!(!src.contains(hard_coded), "the isolation flag is still hard-coded");
     }
 }

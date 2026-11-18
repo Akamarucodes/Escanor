@@ -85,10 +85,9 @@ impl Backend for RealBackend<'_> {
             ToolCall::Analyze { .. } => Ok(()),
             ToolCall::RunTests => {
                 if list_test_files(&self.sandbox_root)?.is_empty() {
-                    Err(NO_TEST_FILES.to_string())
-                } else {
-                    Ok(())
+                    return Err(NO_TEST_FILES.to_string());
                 }
+                crate::sandbox::check_node()
             }
             ToolCall::WriteFile { path, .. } => resolve_in_sandbox(&self.sandbox_root, path).map(|_| ()),
             ToolCall::Remember { text } => {

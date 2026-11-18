@@ -25,6 +25,8 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - The run-tests card no longer says test files can use the network, which stopped being true when `sandbox-exec` denied it.
 - Writes to the sandbox folder now refuse names that start with `.` (such as `.git/hooks/pre-commit` or `.npmrc`), backslashes and invisible or direction-changing characters. Before, those names were accepted.
 
+- The sandbox test run now asks the installed Node for its version first and picks the flag that Node knows (`--test-isolation` from Node 23.6, `--experimental-test-isolation` on Node 22.13 to 23.5). Node older than 22.13, or 23.0 to 23.4, is refused before you are asked, with the installed version in the message. Before, the run on Node 22 failed with `node: bad option: --test-isolation=none`.
+
 ### Removed
 
 - The unused opener plugin (1ab68a7).
