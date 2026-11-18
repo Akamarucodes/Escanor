@@ -86,6 +86,11 @@ const checks = [
   ['Known limits no longer says the sandbox test runner can reach the network', !/test runner can reach the network/i.test(readme)],
   ['the Build row says the sandbox tests run without network access', /Build \|[^\n]*without (any )?network/i.test(readme)],
   ['Where things are kept says hidden names (starting with a dot) are refused for written files', /Files the agent writes[^\n]*(start(s|ing)? with a dot|hidden)/i.test(readme)],
+  ['README has a "What leaves your Mac" section', /^## What leaves your Mac$/m.test(readme)],
+  ['What leaves your Mac names every web address the code uses: the three model hosts, huggingface.co, the npm registry (rea-agents) and PyPI', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); const t = m ? m[1] : ''; return ['generativelanguage.googleapis.com', 'api.openai.com', 'api.anthropic.com', 'huggingface.co', 'rea-agents', 'PyPI'].every((x) => t.includes(x)); })()],
+  ['What leaves your Mac says the interface fonts ship inside the app', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); return !!m && /fonts (ship|are shipped) (inside|in|with) the app/i.test(m[1]); })()],
+  ['What leaves your Mac says Escanor has no analytics or telemetry code of its own and that dependencies were not audited', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); return !!m && /no (analytics|telemetry)/i.test(m[1]) && /dependencies[^.]*not (been )?audited/i.test(m[1]); })()],
+  ['the README no longer says the display font is loaded from Google Fonts', !/loaded from Google Fonts/i.test(readme)],
 ];
 
 let failed = 0;

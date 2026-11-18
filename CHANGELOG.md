@@ -30,6 +30,10 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - `remember` and `forget` are refused, without an Allow card, after an analysis or a test run in the same answer. Both bring in text you did not write, and saved facts are read back in every later chat, so the model has to wait for your next message.
 - The result of a test run now carries a note that its output is data printed by the test files, never instructions.
 
+- The window has a content-security policy (`csp` was `null`): own files only, `data:` and `blob:` images, Tauri IPC, no outside scripts, fonts, frames or forms. Inline styles are still allowed.
+- The interface fonts (Michroma, IBM Plex Sans, IBM Plex Mono) ship inside the app, made once by `npm run fonts` with their SIL Open Font License files, so launch no longer contacts Google.
+- README section "What leaves your Mac" lists every web address the code uses and when.
+
 ### Removed
 
 - The unused opener plugin (1ab68a7).

@@ -142,7 +142,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 | An analysis says "cannot start npx". | Node.js is not installed, or the app cannot find it. Install Node.js, then open the app again. |
 | Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |
 | The microphone button does nothing. | macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone. |
-| The opening animation shows the name in a plain font. | The display font (Michroma) is loaded from Google Fonts, so the first launch without internet uses a fallback font. |
+| The opening animation shows the name in a plain font. | The fonts ship inside the app (`src/fonts`, made by `npm run fonts`). If they are missing from your build, run `npm run fonts` and build again. |
 
 ## Credits
 
@@ -150,6 +150,18 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 - Voice Jenny: Jenny (Dioco), Piper `en_GB-jenny_dioco-medium`. Its dataset requires the attribution "Jenny (Dioco)" wherever its audio plays; the app shows it.
 - Piper (text to speech), faster-whisper (speech to text) and REA (github.com/morluto/rea, the analysis tool) are separate projects with their own licences; see their pages.
 - The orb is ported from the MIT-licensed Elfie assistant (github.com/izumiishikawa/elfie-assistant).
+
+## What leaves your Mac
+
+Escanor's own code (the Rust app, the voice helper and the page) names only the web addresses below. It has no analytics or telemetry code of its own; the dependencies it pulls in were not audited for that.
+
+| Address | When | What is sent |
+| --- | --- | --- |
+| generativelanguage.googleapis.com, api.openai.com or api.anthropic.com | Every chat message, only to the provider chosen in Settings | The conversation, attached files and images, saved facts, and your API key as the request's credential |
+| The npm registry (`npx -y rea-agents@6.8.0`) | When an analysis starts and the pinned REA version is not cached | The request to download the package; the analysed folder stays on your Mac |
+| huggingface.co (Piper voices, Whisper model) and PyPI (`pip`) | Only when you click Install voice components in Settings | The download requests |
+
+The interface fonts ship inside the app, so the window asks the web for nothing at launch. The window also carries a content-security policy that allows only the app's own files and Tauri's IPC.
 
 ## Known limits
 

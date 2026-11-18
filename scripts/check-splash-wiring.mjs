@@ -36,7 +36,7 @@ const checks = [
   ['capabilities still only target the main window (the splash uses no commands)', /"windows":\s*\["main"\]/.test(caps)],
 
   ['splash.html: the letters spell ESCANOR, one span each', letters === 'ESCANOR'],
-  ['splash.html: stage, line, stylesheet splash.css, and the Michroma font with display=block', /class="splash-stage"/.test(html) && /<div class="splash-line"><\/div>/.test(html) && /href="splash\.css"/.test(html) && /family=Michroma&display=block/.test(html)],
+  ['splash.html: stage, line, stylesheet splash.css, and the fonts.css link (Michroma ships in the app)', /class="splash-stage"/.test(html) && /<div class="splash-line"><\/div>/.test(html) && /href="splash\.css"/.test(html) && /href="fonts\.css"/.test(html) && !/googleapis/.test(html)],
   ['splash.html: no script, no inline style, no buttons or inputs', !/<script/.test(html) && !/<style/.test(html) && !/<(button|input|a)[\s>]/.test(html)],
   ['splash.css: page background is transparent (html and body)', /html, body \{[^}]*background: transparent/.test(css)],
   ['splash.css: no scrollbars, centered stage', /html, body \{[^}]*overflow: hidden/.test(css) && /\.splash-stage \{[^}]*display: flex;[^}]*align-items: center;[^}]*justify-content: center/.test(css)],

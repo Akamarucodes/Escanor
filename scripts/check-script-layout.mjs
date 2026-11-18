@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
-// scripts/ holds only the check scripts that `npm run check:*` runs, plus make-icons.py. The measuring and diagnosing
+// scripts/ holds only the check scripts that `npm run check:*` runs, plus make-icons.py and get-fonts.mjs (run by hand once: npm run fonts). The measuring and diagnosing
 // scripts (probes, the recorded-take diagnostic, the prompt candidates the greeting probe can read) live in scripts/probes/
 // and are kept, because code comments cite them as the evidence for the Whisper settings and the tool-calling wording.
 const root = resolve(new URL('..', import.meta.url).pathname);
@@ -24,7 +24,7 @@ const readme = read('README.md');
 const tryTake = existsSync(rel('scripts', 'probes', 'try-take.py')) ? read('scripts', 'probes', 'try-take.py') : '';
 
 const checks = [
-  ['scripts/ itself holds only check-* scripts and make-icons.py', topFiles.every((n) => /^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) || n === 'make-icons.py'), topFiles.filter((n) => !/^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) && n !== 'make-icons.py').join(', ')],
+  ['scripts/ itself holds only check-* scripts, make-icons.py and get-fonts.mjs', topFiles.every((n) => /^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) || n === 'make-icons.py' || n === 'get-fonts.mjs'), topFiles.filter((n) => !/^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) && n !== 'make-icons.py').join(', ')],
   ['scripts/probes/ exists and holds exactly the seven probe files', JSON.stringify(probeFiles) === JSON.stringify(PROBES), probeFiles.join(', ')],
   ['nothing still names the old paths scripts/probe-*, scripts/try-take or scripts/prompt-candidate*', staleRefs.length === 0, staleRefs.join(', ')],
   ['chat.rs cites scripts/probes/probe-greeting.mjs and that file exists', /scripts\/probes\/probe-greeting\.mjs/.test(chatRs) && existsSync(rel('scripts', 'probes', 'probe-greeting.mjs'))],

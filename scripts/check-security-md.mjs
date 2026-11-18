@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 
 // SECURITY.md must say how to report a problem and describe the security model as the code really is:
 // what is protected, and the limits that are known today. It must not promise things the app does not do
-// (signing, a content-security policy, an offline app) and must not contain a private email address.
+// (signing, an offline app) and must not contain a private email address.
 // The sandbox tests run under macOS sandbox-exec with every network operation denied (see sandbox.rs, proven by a Rust test).
 const root = new URL('../', import.meta.url);
 const exists = existsSync(new URL('SECURITY.md', root));
@@ -35,8 +35,9 @@ const checks = [
   ['limit: the run-tests card shows file names and sizes, not what is inside the files', has(/names and sizes[^.]*not[^.]*(content|inside)/i)],
   ['it no longer says the run-tests card lists no files', !/does not list which files|shows no path or file list/i.test(text)],
   ['limit: REA runs through npx -y with the inherited environment', has(/npx -y/) && has(/environment/i)],
-  ['limit: no content-security policy (csp is null)', has(/content-security policy|CSP/)],
-  ['limit: the interface font is loaded from Google Fonts', has(/Google Fonts/)],
+  ['protected: a content-security policy limits the window to the app itself and Tauri IPC', has(/content-security policy/i) && has(/IPC/) && !/There is no content-security policy/i.test(text)],
+  ['limit: the policy still allows inline styles (style-src unsafe-inline)', has(/inline styles?/i)],
+  ['the interface fonts ship inside the app and nothing is loaded from Google Fonts at launch', has(/fonts (ship|are shipped|come) (inside|with|in) the app/i) && !/comes from Google Fonts|contacts Google/i.test(text)],
   ['limit: the app is not signed or notarized', has(/not signed/i) && has(/notarized/i)],
   ['it does not claim the whole app works offline', !/(works|runs) offline|no network access at all/i.test(text)],
   ['it does not claim a security audit or a guarantee', !/\b(audited|guarantee[sd]?|unbreakable|fully secure)\b/i.test(text)],
