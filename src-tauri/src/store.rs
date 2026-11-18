@@ -67,6 +67,9 @@ pub struct StoredFact {
 
 pub const MAX_FACT_CHARS: usize = 300;
 
+/// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
+pub const SCHEMA_VERSION: i64 = 1;
+
 pub struct Store {
     conn: Connection,
 }
@@ -82,6 +85,12 @@ impl Store {
     }
 
     fn init(conn: Connection) -> R<Store> {
+        let found: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
+        if found > SCHEMA_VERSION {
+            return Err(format!(
+                "this database was made by a newer version of Escanor (schema {found}, this app knows {SCHEMA_VERSION}); update the app instead of opening it with this one"
+            ));
+        }
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
              CREATE TABLE IF NOT EXISTS chats (
@@ -128,6 +137,9 @@ impl Store {
              );",
         )
         .map_err(err)?;
+        // Every table above is created only if missing, so one pass brings any older file up to version 1.
+        // A later change to a table goes in as a numbered step before this stamp, never as an edit to the statements above.
+        conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).map_err(err)?;
         Ok(Store { conn })
     }
 
@@ -655,6 +667,83 @@ mod analyses_tests {
         assert_eq!(analyses, vec![]);
         assert_eq!(chats.len(), 1);
         assert_eq!(chats[0].title, "old chat");
+    }
+
+    fn user_version_of(path: &std::path::Path) -> i64 {
+        let conn = Connection::open(path).unwrap();
+        conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn a_new_database_is_stamped_with_the_current_schema_version() {
+        let path = temp_db("version-new");
+        drop(Store::open_file(&path).unwrap());
+        let version = user_version_of(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn an_old_unversioned_database_is_upgraded_and_stamped() {
+        let path = temp_db("version-old");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 INSERT INTO chats (title) VALUES ('before versions');",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        let chats = store.load_state().unwrap().chats;
+        drop(store);
+        let version = user_version_of(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(chats.len(), 1);
+        assert_eq!(chats[0].title, "before versions");
+    }
+
+    #[test]
+    fn opening_twice_keeps_the_version_and_the_data() {
+        let path = temp_db("version-twice");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.create_chat("kept").unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        let chats = again.load_state().unwrap().chats;
+        drop(again);
+        let version = user_version_of(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(version, SCHEMA_VERSION);
+        assert_eq!(chats.len(), 1);
+    }
+
+    #[test]
+    fn a_database_from_a_newer_app_is_refused_and_left_untouched() {
+        let path = temp_db("version-newer");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(&format!("CREATE TABLE future (x INTEGER); PRAGMA user_version = {};", SCHEMA_VERSION + 1))
+                .unwrap();
+        }
+        let result = Store::open_file(&path);
+        let version = user_version_of(&path);
+        let has_chats: i64 = Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'chats'", [], |r| r.get(0))
+            .unwrap();
+        let _ = std::fs::remove_file(&path);
+        let message = match result {
+            Ok(_) => panic!("a newer database must not open"),
+            Err(e) => e,
+        };
+        assert!(message.contains("newer"), "the error should say the database is newer: {message}");
+        assert_eq!(version, SCHEMA_VERSION + 1, "the file's version must not be changed");
+        assert_eq!(has_chats, 0, "the file must not get new tables");
     }
 }
 

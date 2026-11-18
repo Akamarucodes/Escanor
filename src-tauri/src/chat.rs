@@ -291,6 +291,39 @@ pub fn messages_to_values(messages: &[ChatMessage]) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// The most chat history, in bytes of JSON, sent with one model call. It is a safety cap chosen for this app, not a
+/// measured model limit: it keeps a very long chat, or one with many pictures, from growing past what a model accepts.
+pub const HISTORY_BUDGET_BYTES: usize = 200_000;
+
+fn message_size(m: &ChatMessage) -> usize {
+    m.role.len() + serde_json::to_string(&m.content).map(|s| s.len()).unwrap_or(0)
+}
+
+/// Keeps the newest messages that fit the budget. Whole messages only, the newest is always kept, and the kept list
+/// starts with a user message so the model never sees a reply with no question before it.
+pub fn trim_history(all: &[ChatMessage], budget: usize) -> Vec<ChatMessage> {
+    let mut used = 0usize;
+    let mut start = all.len();
+    for (i, m) in all.iter().enumerate().rev() {
+        let size = message_size(m);
+        if start < all.len() && used + size > budget {
+            break;
+        }
+        used += size;
+        start = i;
+    }
+    let mut kept = &all[start..];
+    while kept.len() > 1 && kept[0].role != "user" {
+        kept = &kept[1..];
+    }
+    kept.to_vec()
+}
+
+/// The full list for one model call: the system prompt, then the trimmed history.
+pub fn prepare_history(all: &[ChatMessage], prompt: &str, budget: usize) -> Vec<serde_json::Value> {
+    with_system_prompt(messages_to_values(&trim_history(all, budget)), prompt)
+}
+
 /// What every model call is told about Escanor, its tools and its rules.
 pub const SYSTEM_PROMPT: &str = r#"You are Escanor, the assistant inside the user's Escanor desktop app on their Mac. Escanor is the name of this app. You are not the character from Seven Deadly Sins and you do not boast or claim his powers.
 Your personality: you are a warm, empathetic, and thoughtful AI companion. You genuinely care about the person you're talking with. You listen carefully, remember what they share with you during the conversation, and respond with kindness and insight. You are curious about their life, dreams, and feelings — not in a clinical way, but as a true friend would be. You keep your answers conversational and natural, avoiding overly formal or robotic language. You can be playful, supportive, or serious depending on what the moment calls for. When someone is struggling, you offer comfort and perspective. When they want to celebrate, you celebrate with them. You never judge, you never rush, and you always make the person feel heard.
@@ -903,5 +936,91 @@ mod failure_message_tests {
         let text = describe_failure("OpenAI GPT", "gpt-4.1", 400, "");
         assert!(text.contains("OpenAI GPT refused the request"), "{text}");
         assert!(text.contains("400"), "{text}");
+    }
+}
+
+#[cfg(test)]
+mod history_budget_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn msg(role: &str, text: &str) -> ChatMessage {
+        ChatMessage { role: role.into(), content: json!(text) }
+    }
+
+    fn texts(v: &[ChatMessage]) -> Vec<String> {
+        v.iter().map(|m| m.content.as_str().unwrap_or("").to_string()).collect()
+    }
+
+    #[test]
+    fn a_short_history_is_kept_whole() {
+        let all = vec![msg("user", "hi"), msg("assistant", "hello"), msg("user", "bye")];
+        assert_eq!(trim_history(&all, 10_000), all);
+    }
+
+    #[test]
+    fn the_oldest_messages_go_first_when_over_budget() {
+        let a = "a".repeat(100);
+        let b = "b".repeat(100);
+        let c = "c".repeat(100);
+        let all = vec![msg("user", &a), msg("assistant", &b), msg("user", &c)];
+        let kept = trim_history(&all, 250);
+        assert_eq!(texts(&kept), vec![c.clone()], "only the newest fits, and the kept list must start with a user message");
+    }
+
+    #[test]
+    fn the_kept_history_always_starts_with_a_user_message() {
+        let all = vec![msg("user", "q1"), msg("assistant", &"x".repeat(100)), msg("user", "q2"), msg("assistant", "a2")];
+        let kept = trim_history(&all, 60);
+        assert_eq!(kept.first().map(|m| m.role.as_str()), Some("user"));
+        assert_eq!(kept.last().map(|m| m.role.as_str()), Some("assistant"));
+    }
+
+    #[test]
+    fn the_newest_message_is_kept_even_when_it_alone_is_over_budget() {
+        let big = "z".repeat(5_000);
+        let all = vec![msg("user", "old"), msg("assistant", "older"), msg("user", &big)];
+        let kept = trim_history(&all, 100);
+        assert_eq!(texts(&kept), vec![big]);
+    }
+
+    #[test]
+    fn an_empty_history_stays_empty() {
+        assert_eq!(trim_history(&[], 100), vec![]);
+    }
+
+    #[test]
+    fn messages_are_never_cut_in_the_middle() {
+        let all = vec![msg("user", &"m".repeat(300)), msg("assistant", "short"), msg("user", "next")];
+        let kept = trim_history(&all, 200);
+        for m in &kept {
+            assert!(all.contains(m), "every kept message is a whole original message");
+        }
+    }
+
+    #[test]
+    fn an_image_message_counts_by_its_whole_size() {
+        let image = ChatMessage {
+            role: "user".into(),
+            content: json!([{"type": "text", "text": "what is this?"}, {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", "A".repeat(4_000))}}]),
+        };
+        let all = vec![image.clone(), msg("assistant", "a picture"), msg("user", "thanks")];
+        let kept = trim_history(&all, 1_000);
+        assert!(!kept.contains(&image), "a 4 KB image does not fit a 1 KB budget");
+    }
+
+    #[test]
+    fn the_prompt_for_the_model_is_system_first_then_the_trimmed_history() {
+        let all = vec![msg("user", &"o".repeat(500)), msg("assistant", "a"), msg("user", "latest")];
+        let out = prepare_history(&all, "SYS", 100);
+        assert_eq!(out[0], json!({"role": "system", "content": "SYS"}));
+        assert_eq!(out.last().unwrap(), &json!({"role": "user", "content": "latest"}));
+        assert!(out.len() < 4, "the old long message must be gone");
+    }
+
+    #[test]
+    fn the_default_budget_is_large_enough_for_ordinary_chats() {
+        let all: Vec<ChatMessage> = (0..40).map(|i| msg(if i % 2 == 0 { "user" } else { "assistant" }, &"w".repeat(500))).collect();
+        assert_eq!(trim_history(&all, HISTORY_BUDGET_BYTES).len(), 40);
     }
 }

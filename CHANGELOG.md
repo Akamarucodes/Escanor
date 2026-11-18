@@ -8,6 +8,8 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Added
 
+- Database version: the chat database file is stamped with a schema version (`PRAGMA user_version`, now 1); an older file is brought up to date when opened, and a file from a newer Escanor is refused and left untouched, with a message saying so.
+- History budget: one model call now carries at most 200,000 bytes of chat history (a safety cap chosen for this app, not a measured model limit). The oldest whole messages are dropped first, the newest message is always kept, and the kept history starts with a user message. The full chat stays saved on disk.
 - Provider setting: a provider table with Gemini, Claude and OpenAI GPT entries, a saved choice that drives the models, URL and Keychain key, and a picker in Settings (655a0af, 94f0778, 415cf77, ecda1ab).
 - Readable provider errors in the chat, such as "has no credits left" and "is rate limiting this key", with matching Troubleshooting rows (a6bb9d3).
 - Attach text and code files to a message (ad4fa87).

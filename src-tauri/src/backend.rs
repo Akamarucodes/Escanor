@@ -273,7 +273,7 @@ pub async fn chat_agent(
     let approvals = approvals.inner().clone();
     let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
-    let values = crate::chat::with_system_prompt(crate::chat::messages_to_values(&messages), &prompt);
+    let values = crate::chat::prepare_history(&messages, &prompt, crate::chat::HISTORY_BUDGET_BYTES);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider);
