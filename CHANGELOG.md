@@ -34,6 +34,8 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 - The interface fonts (Michroma, IBM Plex Sans, IBM Plex Mono) ship inside the app, made once by `npm run fonts` with their SIL Open Font License files, so launch no longer contacts Google.
 - README section "What leaves your Mac" lists every web address the code uses and when.
 
+- Replies show `*italic*` (not the literal asterisks), `**bold**` that contains `code`, and `---` as a rule. A numbered list that bullets interrupt keeps counting (1, 2, 3) instead of restarting at 1 each time. Underscores and stars glued to letters or digits (snake_case, 2*3*4) stay plain text.
+
 ### Removed
 
 - The unused opener plugin (1ab68a7).

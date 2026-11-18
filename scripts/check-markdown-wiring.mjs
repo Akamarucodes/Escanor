@@ -18,6 +18,7 @@ const checks = [
   ['styles.css: lists (.md ul, .md ol)', css.includes('.md ul, .md ol {')],
   ['styles.css: headings (.md h3, .md h4)', css.includes('.md h3, .md h4 {')],
   ['styles.css: links (.md a)', css.includes('.md a {')],
+  ['styles.css: horizontal rules (.md hr)', css.includes('.md hr {')],
   ['styles.css: the old .msg.bot p margin rule is gone', !css.includes('.msg.bot p { margin: 0; }')],
 ];
 

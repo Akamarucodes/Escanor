@@ -1,6 +1,24 @@
 // Turns model text into a plain data tree. It never builds HTML, so the caller can render it
 // with createElement and textContent only, never by parsing model text as HTML.
 
+// An italic run longer than this is treated as literal stars. It keeps the scan short: the reply is parsed again
+// for every streamed chunk, and a text full of unmatched stars would otherwise cost the square of its length.
+var ITALIC_REACH = 800;
+function isWordChar(c) { return !!c && /[A-Za-z0-9]/.test(c); }
+function isSpace(c) { return !c || /\s/.test(c); }
+
+// Single-asterisk italic: the opening star must be followed by a non-space and not glued to a letter or digit before it;
+// the closing star must follow a non-space, not touch another star and not be glued to a letter or digit after it.
+// Underscores are never italic, so snake_case_names stay text.
+function findItalicEnd(s, i) {
+  if (isSpace(s[i + 1]) || s[i + 1] === "*" || isWordChar(s[i - 1])) return -1;
+  var limit = Math.min(s.length, i + ITALIC_REACH);
+  for (var j = i + 2; j < limit; j++) {
+    if (s[j] === "*" && s[j - 1] !== "*" && s[j + 1] !== "*" && !isSpace(s[j - 1]) && !isWordChar(s[j + 1])) return j;
+  }
+  return -1;
+}
+
 export function parseInline(s) {
   var out = [];
   var buf = "";
@@ -13,7 +31,13 @@ export function parseInline(s) {
       if (j > i + 1) { flush(); out.push({ t: "code", v: s.slice(i + 1, j) }); i = j + 1; continue; }
     } else if (ch === "*" && s[i + 1] === "*") {
       var k = s.indexOf("**", i + 2);
-      if (k > i + 2) { flush(); out.push({ t: "b", v: s.slice(i + 2, k) }); i = k + 2; continue; }
+      if (k > i + 2) { flush(); out.push({ t: "b", kids: parseInline(s.slice(i + 2, k)) }); i = k + 2; continue; }
+      buf += "**"; // an unclosed ** (still streaming) stays literal, both stars together
+      i += 2;
+      continue;
+    } else if (ch === "*") {
+      var e = findItalicEnd(s, i);
+      if (e > 0) { flush(); out.push({ t: "i", kids: parseInline(s.slice(i + 1, e)) }); i = e + 1; continue; }
     } else if (ch === "[") {
       var close = s.indexOf("](", i + 1);
       if (close > i + 1) {
@@ -64,6 +88,7 @@ export function parseMarkdown(text) {
       i++;
       continue;
     }
+    if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) { endPara(); blocks.push({ type: "hr" }); i++; continue; }
     if (/^\s*[-*]\s+\S/.test(line)) {
       endPara();
       var items = [];
@@ -76,14 +101,21 @@ export function parseMarkdown(text) {
       endPara();
       var nums = [];
       var mo;
+      var first = Math.min(parseInt(/^\s*(\d+)/.exec(line)[1], 10), 1000000);
       while (i < lines.length && (mo = /^\s*\d+[.)]\s+(\S.*)$/.exec(lines[i]))) { nums.push(parseInline(mo[1])); i++; }
-      blocks.push({ type: "ol", items: nums });
+      blocks.push({ type: "ol", items: nums, start: first });
       continue;
     }
     para.push(line);
     i++;
   }
   endPara();
+  // A numbered list, bullets, then another numbered list is one list with notes under its items: keep counting.
+  for (var n = 2; n < blocks.length; n++) {
+    if (blocks[n].type === "ol" && blocks[n - 1].type === "ul" && blocks[n - 2].type === "ol") {
+      blocks[n].start = blocks[n - 2].start + blocks[n - 2].items.length;
+    }
+  }
   return blocks;
 }
 
@@ -96,7 +128,8 @@ function textWithBreaks(parent, s, d) {
 
 function inlineInto(parent, nodes, d) {
   nodes.forEach(function (n) {
-    if (n.t === "b") { var b = d.createElement("strong"); b.textContent = n.v; parent.appendChild(b); }
+    if (n.t === "b") { var b = d.createElement("strong"); inlineInto(b, n.kids, d); parent.appendChild(b); }
+    else if (n.t === "i") { var it = d.createElement("em"); inlineInto(it, n.kids, d); parent.appendChild(it); }
     else if (n.t === "code") { var c = d.createElement("code"); c.textContent = n.v; parent.appendChild(c); }
     else if (n.t === "a") {
       var a = d.createElement("a");
@@ -113,7 +146,10 @@ function blockEl(b, d) {
   if (b.type === "h") { el = d.createElement(b.level <= 2 ? "h3" : "h4"); inlineInto(el, b.inline, d); }
   else if (b.type === "ul" || b.type === "ol") {
     el = d.createElement(b.type);
+    if (b.type === "ol" && b.start && b.start !== 1) el.setAttribute("start", String(b.start));
     b.items.forEach(function (item) { var li = d.createElement("li"); inlineInto(li, item, d); el.appendChild(li); });
+  } else if (b.type === "hr") {
+    el = d.createElement("hr");
   } else if (b.type === "code") {
     el = d.createElement("pre");
     var code = d.createElement("code");
