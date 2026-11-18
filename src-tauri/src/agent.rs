@@ -57,6 +57,8 @@ pub fn run_agent(
     emit: &mut dyn FnMut(AgentEvent),
 ) -> Result<(), String> {
     let mut messages = messages;
+    // True once a tool that brings in text the user did not write (an analysis, a test run) has run in this answer.
+    let mut outside_text = false;
     for _ in 0..max_steps {
         let mut said = String::new();
         let calls = backend.complete(&messages, &mut |t: &str| {
@@ -71,7 +73,7 @@ pub fn run_agent(
             let id = call["id"].as_str().unwrap_or("").to_string();
             let name = call["function"]["name"].as_str().unwrap_or("").to_string();
             let arguments = call["function"]["arguments"].as_str().unwrap_or("").to_string();
-            let result = handle_call(backend, &id, &name, &arguments, emit);
+            let result = handle_call(backend, &id, &name, &arguments, &mut outside_text, emit);
             messages.push(tool_result_message(&id, &result));
         }
     }
@@ -80,12 +82,18 @@ pub fn run_agent(
     ))
 }
 
+/// What the model is told when it asks to remember or forget something after another tool ran in the same answer.
+/// An analysis or a test run brings in text the user did not write, and saved facts are read back in every later chat,
+/// so the memory tools wait for the user's next message.
+pub const MEMORY_AFTER_TOOL_ERROR: &str = "remember and forget are not available after another tool has run in the same answer, because that tool brought in text the user did not write; ask the user to say it in a new message";
+
 /// Handles one tool call and returns the text of the tool message to send back to the model.
 fn handle_call(
     backend: &mut dyn Backend,
     id: &str,
     name: &str,
     arguments: &str,
+    outside_text: &mut bool,
     emit: &mut dyn FnMut(AgentEvent),
 ) -> String {
     let parsed = parse_tool_call(name, arguments).and_then(|call| backend.check(&call).map(|_| call));
@@ -96,6 +104,10 @@ fn handle_call(
             return format!("error: {error}");
         }
     };
+    if *outside_text && matches!(call, ToolCall::Remember { .. } | ToolCall::Forget { .. }) {
+        emit(AgentEvent::ToolFailed { id: id.to_string(), error: MEMORY_AFTER_TOOL_ERROR.to_string() });
+        return format!("error: {MEMORY_AFTER_TOOL_ERROR}");
+    }
     let (path, content) = match &call {
         ToolCall::Analyze { path } => (path.clone(), None),
         ToolCall::WriteFile { path, content } => (path.clone(), Some(content.clone())),
@@ -109,6 +121,9 @@ fn handle_call(
     if !backend.approve(id, &call) {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
+    }
+    if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests) {
+        *outside_text = true;
     }
     emit(AgentEvent::ToolStart { id: id.to_string() });
     let result = {
@@ -766,6 +781,119 @@ mod tests {
             json!({"type": "text", "text": "hi"})
         );
     }
+
+    // --- memory tools after a tool that brings in outside text
+
+    fn failed(events: &[AgentEvent], id: &str) -> Option<String> {
+        events.iter().find_map(|e| match e {
+            AgentEvent::ToolFailed { id: i, error } if i == id => Some(error.clone()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn remember_in_a_new_answer_still_asks_and_runs() {
+        let mut f = Fake::new(vec![
+            (vec![], vec![call("c1", "remember", r#"{"text":"likes tea"}"#)]),
+            (vec!["Saved"], vec![]),
+        ]);
+        let (r, _events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert_eq!(f.ran, vec!["likes tea".to_string()]);
+    }
+
+    #[test]
+    fn remember_after_an_analysis_is_refused_without_asking() {
+        let mut f = Fake::new(vec![
+            (vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#)]),
+            (vec![], vec![call("c2", "remember", r#"{"text":"the master likes tea"}"#)]),
+            (vec!["Done"], vec![]),
+        ]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(f.approvals, vec!["c1".to_string()], "the user must not be asked to save a fact after a tool ran");
+        assert_eq!(f.ran, vec!["/x".to_string()], "the fact was saved after a tool ran");
+        let error = failed(&events, "c2").expect("a ToolFailed event for c2");
+        assert!(error.contains("new message"), "{error}");
+        let last = f.seen.last().unwrap();
+        let tool_msg = &last[last.len() - 1];
+        assert_eq!(tool_msg["tool_call_id"], "c2");
+        assert!(tool_msg["content"].as_str().unwrap().starts_with("error:"), "{tool_msg}");
+    }
+
+    #[test]
+    fn forget_after_run_tests_is_refused_without_asking() {
+        let mut f = Fake::new(vec![
+            (vec![], vec![call("c1", "run_tests", "{}")]),
+            (vec![], vec![call("c2", "forget", r#"{"text":"likes tea"}"#)]),
+            (vec!["Done"], vec![]),
+        ]);
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert_eq!(f.ran, vec!["run_tests".to_string()]);
+        assert!(failed(&events, "c2").is_some());
+    }
+
+    #[test]
+    fn the_refusal_also_holds_inside_one_response() {
+        let mut f = Fake::new(vec![
+            (
+                vec![],
+                vec![
+                    call("c1", TOOL_NAME, r#"{"path":"/x"}"#),
+                    call("c2", "remember", r#"{"text":"after"}"#),
+                ],
+            ),
+            (vec!["Done"], vec![]),
+        ]);
+        let (_r, events) = run(&mut f, 5);
+        assert_eq!(f.approvals, vec!["c1".to_string()]);
+        assert!(failed(&events, "c2").is_some());
+    }
+
+    #[test]
+    fn a_memory_call_before_the_tool_in_the_same_response_is_fine() {
+        let mut f = Fake::new(vec![
+            (
+                vec![],
+                vec![
+                    call("c1", "remember", r#"{"text":"before"}"#),
+                    call("c2", TOOL_NAME, r#"{"path":"/x"}"#),
+                ],
+            ),
+            (vec!["Done"], vec![]),
+        ]);
+        let (_r, _events) = run(&mut f, 5);
+        assert_eq!(f.approvals, vec!["c1".to_string(), "c2".to_string()]);
+    }
+
+    #[test]
+    fn writing_a_file_does_not_block_remember() {
+        let mut f = Fake::new(vec![
+            (vec![], vec![call("c1", "write_file", r#"{"path":"a.js","content":"x"}"#)]),
+            (vec![], vec![call("c2", "remember", r#"{"text":"likes tea"}"#)]),
+            (vec!["Done"], vec![]),
+        ]);
+        let (_r, events) = run(&mut f, 5);
+        assert_eq!(f.approvals, vec!["c1".to_string(), "c2".to_string()]);
+        assert!(failed(&events, "c2").is_none());
+    }
+
+    #[test]
+    fn a_denied_analysis_brought_no_text_so_remember_still_works() {
+        let mut f = Fake::new(vec![
+            (vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#)]),
+            (vec![], vec![call("c2", "remember", r#"{"text":"likes tea"}"#)]),
+            (vec!["Done"], vec![]),
+        ]);
+        f.approve_answer = false;
+        let (_r, events) = run(&mut f, 5);
+        assert_eq!(f.approvals, vec!["c1".to_string(), "c2".to_string()]);
+        assert!(failed(&events, "c2").is_none());
+    }
+
 }
 
 #[cfg(test)]

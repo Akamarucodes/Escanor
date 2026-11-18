@@ -27,6 +27,9 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 - The sandbox test run now asks the installed Node for its version first and picks the flag that Node knows (`--test-isolation` from Node 23.6, `--experimental-test-isolation` on Node 22.13 to 23.5). Node older than 22.13, or 23.0 to 23.4, is refused before you are asked, with the installed version in the message. Before, the run on Node 22 failed with `node: bad option: --test-isolation=none`.
 
+- `remember` and `forget` are refused, without an Allow card, after an analysis or a test run in the same answer. Both bring in text you did not write, and saved facts are read back in every later chat, so the model has to wait for your next message.
+- The result of a test run now carries a note that its output is data printed by the test files, never instructions.
+
 ### Removed
 
 - The unused opener plugin (1ab68a7).
