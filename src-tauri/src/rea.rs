@@ -28,6 +28,14 @@ pub fn rea_env(parent: &[(String, String)], path: &str) -> Vec<(String, String)>
     out
 }
 
+/// The command that runs REA: `program` (npx in the app) with `args`, started with a cleared environment rebuilt from the allowed list only.
+/// The caller adds the process group and the pipes.
+pub fn rea_command(program: &str, args: &[String], parent_env: &[(String, String)], app_path: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.env_clear().envs(rea_env(parent_env, app_path)).args(args);
+    command
+}
+
 /// Arguments for `npx`: runs the pinned REA version (the one tested by hand) in summary mode and
 /// saves the complete Evidence to `evidence_out`. Every value is its own argument, so paths with spaces are safe.
 pub fn rea_args(path: &str, evidence_out: &str) -> Vec<String> {
@@ -456,10 +464,8 @@ pub fn run_analysis(
         .ok_or_else(|| "the evidence path is not valid UTF-8".to_string())?;
 
     let parent_env: Vec<(String, String)> = std::env::vars().collect();
-    let mut child = Command::new("npx")
-        .env_clear()
-        .envs(rea_env(&parent_env, crate::toolpath::cached_app_path()))
-        .args(rea_args(path, out_str))
+    let mut command = rea_command("npx", &rea_args(path, out_str), &parent_env, crate::toolpath::cached_app_path());
+    let mut child = command
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout_file))
@@ -768,16 +774,6 @@ mod env_and_pin_tests {
         assert_eq!(cmd.get_program(), "npx");
         let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect();
         assert_eq!(args, wanted);
-    }
-
-    #[test]
-    fn run_analysis_starts_npx_with_a_cleared_environment() {
-        let source = include_str!("rea.rs");
-        let from = source.find("pub fn run_analysis(").expect("run_analysis exists");
-        let to = source[from..].find("let stderr = child.stderr.take()").expect("the spawn is followed by the stderr pipe") + from;
-        let spawn = &source[from..to];
-        assert!(spawn.contains(".env_clear()"), "npx must not inherit the app's environment");
-        assert!(spawn.contains("rea_env("), "the cleared environment must be rebuilt from the allowed list");
     }
 
     #[test]

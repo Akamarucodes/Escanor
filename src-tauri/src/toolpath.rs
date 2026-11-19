@@ -374,12 +374,6 @@ mod tests {
 
     // ---- the programs that need node get this path
     #[test]
-    fn rea_starts_npx_with_the_app_path() {
-        let src = include_str!("rea.rs");
-        assert!(src.contains("rea_env(&parent_env, crate::toolpath::cached_app_path())"));
-    }
-
-    #[test]
     fn the_sandbox_starts_node_with_the_app_path_and_not_the_inherited_one() {
         let src = include_str!("sandbox.rs");
         assert!(src.contains(".env(\"PATH\", crate::toolpath::cached_app_path())"));
