@@ -56,6 +56,12 @@ pub fn key_error(provider: &Provider, reason: &str) -> String {
     crate::api_key::missing_key_message(provider.label, reason)
 }
 
+/// Reads the key of `provider` with `load` (the Keychain in the app). A key that cannot be read becomes the message that points to Settings.
+pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Result<String, String>) -> Result<String, String> {
+    let _ = (provider, load);
+    todo!("RED stub: load_provider_key")
+}
+
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
         RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None, provider: default_provider() }
@@ -853,6 +859,27 @@ mod provider_backend_tests {
         assert!(e.contains("Anthropic Claude"), "{e}");
         assert!(!e.contains("Gemini"), "{e}");
         assert!(e.contains("no entry"), "{e}");
+    }
+
+    // Behaviour tests that replace the one that searched backend.rs for the text "missing_key_message".
+    #[test]
+    fn the_key_is_read_from_the_keychain_entry_of_the_chosen_provider() {
+        let provider = provider_by_id("claude").unwrap();
+        let load = |service: &str, account: &str| {
+            assert_eq!(service, KEYCHAIN_SERVICE);
+            assert_eq!(account, provider.account);
+            Ok("the-key".to_string())
+        };
+        assert_eq!(load_provider_key(provider, &load), Ok("the-key".to_string()));
+    }
+
+    #[test]
+    fn a_key_that_cannot_be_read_gives_the_missing_key_message_for_that_provider() {
+        let provider = provider_by_id("claude").unwrap();
+        let load = |_: &str, _: &str| Err("No matching entry found in secure storage".to_string());
+        let err = load_provider_key(provider, &load).unwrap_err();
+        assert_eq!(err, key_error(provider, "No matching entry found in secure storage"));
+        assert!(err.contains("Anthropic Claude"), "{err}");
     }
 }
 
