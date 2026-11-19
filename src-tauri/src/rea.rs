@@ -1,11 +1,38 @@
 use serde_json::{json, Value};
 
+/// The one REA release the app runs, as an exact version (never a range). `scripts/check-rea-pin.mjs` keeps the README in step.
+pub const REA_PACKAGE: &str = "rea-agents@6.8.0";
+
+/// The integrity value npm's registry publishes for `REA_PACKAGE` (from `npm view rea-agents@6.8.0 dist.integrity`).
+/// `npx` is not given this value, so it does not enforce it at run time; `npm run verify:rea-pin` compares it with the live registry.
+pub const REA_INTEGRITY: &str = "sha512-9QDeRnGqEDzABZyr04eLnBXBv/c6I9/TWu/6M0MD4pEfkySI/BIgwTODIbAReX3C1x6hjw9+Jlx4A2yUSPZ9ww==";
+
+/// The only environment variables `npx` and REA get: the home folder and user name npm needs for its cache and settings,
+/// the temp folder and language, and the proxy and certificate settings that let npm reach the registry. Everything else
+/// (API keys, tokens, NODE_OPTIONS, npm_config_* overrides) stays behind. PATH is set separately.
+const REA_ENV_ALLOWED: &[&str] = &[
+    "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy", "no_proxy",
+    "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+];
+
+/// Builds the environment for the REA process from the app's own variables: `path` first, then only the allowed names.
+pub fn rea_env(parent: &[(String, String)], path: &str) -> Vec<(String, String)> {
+    let mut out = vec![("PATH".to_string(), path.to_string())];
+    for name in REA_ENV_ALLOWED {
+        if let Some((k, v)) = parent.iter().find(|(k, _)| k == name) {
+            out.push((k.clone(), v.clone()));
+        }
+    }
+    out
+}
+
 /// Arguments for `npx`: runs the pinned REA version (the one tested by hand) in summary mode and
 /// saves the complete Evidence to `evidence_out`. Every value is its own argument, so paths with spaces are safe.
 pub fn rea_args(path: &str, evidence_out: &str) -> Vec<String> {
     [
         "-y",
-        "rea-agents@6.8.0",
+        REA_PACKAGE,
         "analyze-javascript-application",
         path,
         "--detail",
@@ -427,8 +454,10 @@ pub fn run_analysis(
         .to_str()
         .ok_or_else(|| "the evidence path is not valid UTF-8".to_string())?;
 
+    let parent_env: Vec<(String, String)> = std::env::vars().collect();
     let mut child = Command::new("npx")
-        .env("PATH", crate::toolpath::cached_app_path())
+        .env_clear()
+        .envs(rea_env(&parent_env, crate::toolpath::cached_app_path()))
         .args(rea_args(path, out_str))
         .process_group(0)
         .stdin(Stdio::null())

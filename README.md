@@ -74,7 +74,7 @@ The first time you use the microphone, macOS asks for permission.
 ## What it needs
 
 - macOS on Apple Silicon, an internet connection, and an API key for the provider you choose (a free Gemini key is enough to start).
-- Node.js for analyses (`npx` runs REA) and for the sandbox tests (`node`). Node.js is not bundled; install it yourself. The sandbox test run needs Node 22.13 or newer (23.0 to 23.4 are not supported); the author used Node 24.
+- Node.js for analyses (`npx` runs REA) and for the sandbox tests (`node`). Node.js is not bundled; install it yourself. The sandbox test run needs Node 22.13 or newer (23.0 to 23.4 are not supported); the author used Node 24. REA 6.8.0 itself declares the Node versions `^22.23.4 || ^24.22.1 || >=26.12.1` (from the npm registry); the app does not check that range, only the 22.13 minimum above.
 - For voice: Apple's Command Line Tools (for `/usr/bin/python3`) and the Voice setup step above.
 
 ## Where things are kept
