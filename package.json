@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
+    "gate": "node scripts/check-all.mjs",
     "check:port": "node scripts/check-port.mjs",
     "check:offline-ui": "node scripts/check-offline-ui.mjs",
     "check:get-fonts": "node scripts/check-get-fonts.mjs",
@@ -34,6 +35,7 @@
     "check:actions": "node scripts/check-actions.mjs",
     "check:mic": "node scripts/check-mic.mjs",
     "check:mic-wiring": "node scripts/check-mic-wiring.mjs",
+    "check:stt-helper": "python3 -I scripts/check-stt-helper.py",
     "check:rail": "node scripts/check-rail.mjs",
     "check:attach": "node scripts/check-attach.mjs",
     "check:icon": "node scripts/check-icon.mjs",
@@ -42,7 +44,8 @@
     "check:security-md": "node scripts/check-security-md.mjs",
     "check:changelog": "node scripts/check-changelog.mjs",
     "check:rea-pin": "node scripts/check-rea-pin.mjs",
-    "verify:rea-pin": "node scripts/check-rea-pin-online.mjs"
+    "verify:rea-pin": "node scripts/check-rea-pin-online.mjs",
+    "check:gate": "node scripts/check-gate.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
