@@ -58,8 +58,7 @@ pub fn key_error(provider: &Provider, reason: &str) -> String {
 
 /// Reads the key of `provider` with `load` (the Keychain in the app). A key that cannot be read becomes the message that points to Settings.
 pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Result<String, String>) -> Result<String, String> {
-    let _ = (provider, load);
-    todo!("RED stub: load_provider_key")
+    load(KEYCHAIN_SERVICE, provider.account).map_err(|e| key_error(provider, &e))
 }
 
 impl<'a> RealBackend<'a> {
@@ -83,7 +82,7 @@ impl<'a> RealBackend<'a> {
 impl Backend for RealBackend<'_> {
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
         let provider = self.provider;
-        let key = crate::keystore::load_secret(KEYCHAIN_SERVICE, provider.account).map_err(|e| key_error(provider, &e))?;
+        let key = load_provider_key(provider, &crate::keystore::load_secret)?;
         let tools = tool_definitions();
         tauri::async_runtime::block_on(complete_async(provider, &key, messages, &tools, on_text))
     }
