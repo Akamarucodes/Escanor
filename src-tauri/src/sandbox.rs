@@ -717,6 +717,55 @@ mod run_tests_tests {
         assert!(err.contains("absolute"), "{err}");
     }
 
+    // Behaviour tests for the commands that start node (they replace the two tests that searched this file's source text).
+    fn args_of(cmd: &std::process::Command) -> Vec<String> {
+        cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect()
+    }
+
+    fn envs_of(cmd: &std::process::Command) -> Vec<(String, Option<String>)> {
+        cmd.get_envs().map(|(k, v)| (k.to_string_lossy().to_string(), v.map(|v| v.to_string_lossy().to_string()))).collect()
+    }
+
+    #[test]
+    fn node_is_started_through_sandbox_exec_with_the_no_network_profile() {
+        let cmd = sandboxed_node("/app/path");
+        assert_eq!(cmd.get_program(), SANDBOX_EXEC);
+        assert_eq!(args_of(&cmd), vec!["-p".to_string(), NO_NETWORK_PROFILE.to_string(), "node".to_string()]);
+    }
+
+    #[test]
+    fn the_node_commands_get_only_the_app_path() {
+        let files = vec!["a.test.js".to_string()];
+        let plain = sandboxed_node("/app/path");
+        let tests = node_test_command("/box", "--test-isolation=none", &files, "/app/path");
+        for cmd in [&plain, &tests] {
+            assert_eq!(envs_of(cmd), vec![("PATH".to_string(), Some("/app/path".to_string()))]);
+        }
+    }
+
+    #[test]
+    fn the_test_command_uses_the_flag_it_is_given_and_lists_exactly_the_given_files() {
+        let files = vec!["a.test.js".to_string(), "deep/b.test.js".to_string()];
+        let cmd = node_test_command("/box", "--experimental-test-isolation=none", &files, "/app/path");
+        assert_eq!(cmd.get_program(), SANDBOX_EXEC);
+        let args = args_of(&cmd);
+        assert_eq!(&args[..3], &["-p".to_string(), NO_NETWORK_PROFILE.to_string(), "node".to_string()]);
+        assert!(args.contains(&"--permission".to_string()), "{args:?}");
+        assert!(args.contains(&"--allow-fs-read=/box".to_string()), "{args:?}");
+        assert!(args.contains(&"--allow-fs-write=/box".to_string()), "{args:?}");
+        assert!(args.contains(&"--experimental-test-isolation=none".to_string()), "{args:?}");
+        assert!(!args.contains(&"--test-isolation=none".to_string()), "a flag the caller did not pass: {args:?}");
+        let at = args.iter().position(|a| a == "--test").expect("--test is passed");
+        assert_eq!(&args[at + 1..], &["./a.test.js".to_string(), "./deep/b.test.js".to_string()]);
+    }
+
+    #[test]
+    fn the_test_command_runs_in_the_sandbox_folder_only_when_started_there() {
+        // The caller sets current_dir; the builder must not point it anywhere else.
+        let cmd = node_test_command("/box", "--test-isolation=none", &["a.test.js".to_string()], "/app/path");
+        assert!(cmd.get_current_dir().is_none());
+    }
+
     // run_node_tests must never start node without sandbox-exec around it. If sandbox-exec is missing the spawn
     // fails and no tests run. The strings are built with concat! so this test does not match its own text.
     #[test]
