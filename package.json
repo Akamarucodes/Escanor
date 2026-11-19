@@ -45,7 +45,8 @@
     "check:changelog": "node scripts/check-changelog.mjs",
     "check:rea-pin": "node scripts/check-rea-pin.mjs",
     "verify:rea-pin": "node scripts/check-rea-pin-online.mjs",
-    "check:gate": "node scripts/check-gate.mjs"
+    "check:gate": "node scripts/check-gate.mjs",
+    "check:ci": "node scripts/check-ci.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
