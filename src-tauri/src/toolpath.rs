@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn rea_starts_npx_with_the_app_path() {
         let src = include_str!("rea.rs");
-        assert!(src.contains(".env(\"PATH\", crate::toolpath::cached_app_path())"));
+        assert!(src.contains("rea_env(&parent_env, crate::toolpath::cached_app_path())"));
     }
 
     #[test]

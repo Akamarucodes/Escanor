@@ -5,6 +5,7 @@ pub const REA_PACKAGE: &str = "rea-agents@6.8.0";
 
 /// The integrity value npm's registry publishes for `REA_PACKAGE` (from `npm view rea-agents@6.8.0 dist.integrity`).
 /// `npx` is not given this value, so it does not enforce it at run time; `npm run verify:rea-pin` compares it with the live registry.
+#[cfg(test)]
 pub const REA_INTEGRITY: &str = "sha512-9QDeRnGqEDzABZyr04eLnBXBv/c6I9/TWu/6M0MD4pEfkySI/BIgwTODIbAReX3C1x6hjw9+Jlx4A2yUSPZ9ww==";
 
 /// The only environment variables `npx` and REA get: the home folder and user name npm needs for its cache and settings,
