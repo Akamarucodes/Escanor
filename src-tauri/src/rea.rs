@@ -647,3 +647,102 @@ mod card_tests {
         assert_eq!(row(&card, "Electron browser windows").as_deref(), Some("2"));
     }
 }
+
+#[cfg(test)]
+mod env_and_pin_tests {
+    use super::*;
+
+    fn vars(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    fn names(v: &[(String, String)]) -> Vec<&str> {
+        v.iter().map(|(k, _)| k.as_str()).collect()
+    }
+
+    fn value<'a>(v: &'a [(String, String)], key: &str) -> Option<&'a str> {
+        v.iter().find(|(k, _)| k == key).map(|(_, val)| val.as_str())
+    }
+
+    #[test]
+    fn rea_env_never_passes_keys_tokens_or_node_options() {
+        let parent = vars(&[
+            ("GEMINI_API_KEY", "g"),
+            ("OPENAI_API_KEY", "o"),
+            ("ANTHROPIC_API_KEY", "a"),
+            ("AWS_SECRET_ACCESS_KEY", "s"),
+            ("GITHUB_TOKEN", "t"),
+            ("NPM_TOKEN", "n"),
+            ("NODE_OPTIONS", "--require /tmp/evil.js"),
+            ("npm_config_registry", "https://example.invalid"),
+            ("MY_CUSTOM_SETTING", "x"),
+            ("HOME", "/Users/someone"),
+        ]);
+        let out = rea_env(&parent, "/usr/bin");
+        for bad in ["GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "NPM_TOKEN", "NODE_OPTIONS", "npm_config_registry", "MY_CUSTOM_SETTING"] {
+            assert!(value(&out, bad).is_none(), "{bad} must not reach REA: {:?}", names(&out));
+        }
+    }
+
+    #[test]
+    fn rea_env_uses_the_given_path_not_the_inherited_one() {
+        let parent = vars(&[("PATH", "/inherited/bin"), ("HOME", "/Users/someone")]);
+        let out = rea_env(&parent, "/opt/homebrew/bin:/usr/bin");
+        assert_eq!(value(&out, "PATH"), Some("/opt/homebrew/bin:/usr/bin"));
+        assert_eq!(out.iter().filter(|(k, _)| k == "PATH").count(), 1);
+    }
+
+    #[test]
+    fn rea_env_still_gives_npm_its_home_and_the_network_settings() {
+        let parent = vars(&[
+            ("HOME", "/Users/someone"),
+            ("USER", "someone"),
+            ("TMPDIR", "/var/folders/x/"),
+            ("LANG", "en_US.UTF-8"),
+            ("HTTPS_PROXY", "http://proxy:3128"),
+            ("https_proxy", "http://proxy:3128"),
+            ("NO_PROXY", "localhost"),
+            ("SSL_CERT_FILE", "/etc/ssl/cert.pem"),
+            ("NODE_EXTRA_CA_CERTS", "/etc/ssl/corp.pem"),
+        ]);
+        let out = rea_env(&parent, "/usr/bin");
+        for keep in ["HOME", "USER", "TMPDIR", "LANG", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"] {
+            assert!(value(&out, keep).is_some(), "{keep} should be kept: {:?}", names(&out));
+        }
+        assert_eq!(value(&out, "HOME"), Some("/Users/someone"));
+    }
+
+    #[test]
+    fn rea_env_with_nothing_to_keep_is_just_the_path() {
+        let out = rea_env(&vars(&[("SECRET", "x")]), "/usr/bin");
+        assert_eq!(out, vars(&[("PATH", "/usr/bin")]));
+    }
+
+    #[test]
+    fn run_analysis_starts_npx_with_a_cleared_environment() {
+        let source = include_str!("rea.rs");
+        let from = source.find("pub fn run_analysis(").expect("run_analysis exists");
+        let to = source[from..].find("let stderr = child.stderr.take()").expect("the spawn is followed by the stderr pipe") + from;
+        let spawn = &source[from..to];
+        assert!(spawn.contains(".env_clear()"), "npx must not inherit the app's environment");
+        assert!(spawn.contains("rea_env("), "the cleared environment must be rebuilt from the allowed list");
+    }
+
+    #[test]
+    fn the_rea_package_is_one_exact_version_and_the_arguments_use_it() {
+        let (name, version) = REA_PACKAGE.split_once('@').expect("name@version");
+        assert_eq!(name, "rea-agents");
+        let parts: Vec<&str> = version.split('.').collect();
+        assert_eq!(parts.len(), 3, "an exact major.minor.patch, not a range: {version}");
+        assert!(parts.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())), "{version}");
+        assert_eq!(rea_args("/a", "/b")[1], REA_PACKAGE);
+    }
+
+    #[test]
+    fn the_recorded_integrity_is_a_sha512_value() {
+        let b64 = REA_INTEGRITY.strip_prefix("sha512-").expect("starts with sha512-");
+        assert_eq!(b64.len(), 88, "a sha512 digest is 88 base64 characters");
+        assert!(b64.ends_with("=="));
+        assert!(b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='));
+    }
+}
