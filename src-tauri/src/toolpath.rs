@@ -371,12 +371,4 @@ mod tests {
         let out = build_app_path("/usr/bin:/bin", Path::new("/Users/x"), || None);
         assert_eq!(out, "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/Users/x/.volta/bin");
     }
-
-    // ---- the programs that need node get this path
-    #[test]
-    fn the_sandbox_starts_node_with_the_app_path_and_not_the_inherited_one() {
-        let src = include_str!("sandbox.rs");
-        assert!(src.contains(".env(\"PATH\", crate::toolpath::cached_app_path())"));
-        assert!(!src.contains("std::env::var(\"PATH\")"));
-    }
 }

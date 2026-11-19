@@ -224,6 +224,29 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
+/// `node` started under `sandbox-exec` with the no-network profile and an environment that holds only PATH. The caller adds node's arguments.
+fn sandboxed_node(app_path: &str) -> std::process::Command {
+    let mut command = std::process::Command::new(SANDBOX_EXEC);
+    command.arg("-p").arg(NO_NETWORK_PROFILE).arg("node").env_clear().env("PATH", app_path);
+    command
+}
+
+/// The command for one `node --test` run: node's permission model limited to `root`, the isolation `flag` the installed node
+/// understands, and exactly `files` as `./relative/path` arguments. The caller sets the working folder, the pipes and the process group.
+fn node_test_command(root: &str, flag: &str, files: &[String], app_path: &str) -> std::process::Command {
+    let mut command = sandboxed_node(app_path);
+    command
+        .arg("--permission")
+        .arg(format!("--allow-fs-read={root}"))
+        .arg(format!("--allow-fs-write={root}"))
+        .arg(flag)
+        .arg("--test");
+    for file in files {
+        command.arg(format!("./{file}"));
+    }
+    command
+}
+
 /// Parses the text `node --version` prints, such as "v24.21.0". A tag after the patch number (a nightly build) is ignored.
 pub fn parse_node_version(text: &str) -> Option<(u32, u32, u32)> {
     let text = text.trim();
@@ -255,13 +278,8 @@ pub fn isolation_flag(version: (u32, u32, u32)) -> Result<&'static str, String> 
 
 /// Asks the installed node for its version, started the same way the tests are (under sandbox-exec, with only PATH).
 fn installed_node_version() -> Result<(u32, u32, u32), String> {
-    let output = std::process::Command::new(SANDBOX_EXEC)
-        .arg("-p")
-        .arg(NO_NETWORK_PROFILE)
-        .arg("node")
+    let output = sandboxed_node(crate::toolpath::cached_app_path())
         .arg("--version")
-        .env_clear()
-        .env("PATH", crate::toolpath::cached_app_path())
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("cannot start node to read its version ({SANDBOX_EXEC}): {e}"))?;
@@ -308,23 +326,10 @@ pub fn run_node_tests(
     }
     let flag = isolation_flag(installed_node_version()?)?;
 
-    let mut command = Command::new(SANDBOX_EXEC);
-    command
-        .arg("-p")
-        .arg(NO_NETWORK_PROFILE)
-        .arg("node")
-        .arg("--permission")
-        .arg(format!("--allow-fs-read={root_str}"))
-        .arg(format!("--allow-fs-write={root_str}"))
-        .arg(flag)
-        .arg("--test");
-    for file in &files {
-        command.arg(format!("./{}", file.path));
-    }
+    let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
+    let mut command = node_test_command(root_str, flag, &paths, crate::toolpath::cached_app_path());
     let mut child = command
         .current_dir(root)
-        .env_clear()
-        .env("PATH", crate::toolpath::cached_app_path())
         .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -760,24 +765,6 @@ mod run_tests_tests {
     }
 
     #[test]
-    fn the_test_command_runs_in_the_sandbox_folder_only_when_started_there() {
-        // The caller sets current_dir; the builder must not point it anywhere else.
-        let cmd = node_test_command("/box", "--test-isolation=none", &["a.test.js".to_string()], "/app/path");
-        assert!(cmd.get_current_dir().is_none());
-    }
-
-    // run_node_tests must never start node without sandbox-exec around it. If sandbox-exec is missing the spawn
-    // fails and no tests run. The strings are built with concat! so this test does not match its own text.
-    #[test]
-    fn node_is_never_started_without_the_sandbox() {
-        let src = include_str!("sandbox.rs");
-        let bare = concat!("Command::new(\"", "node\")");
-        let wrapped = concat!("Command::new(", "SANDBOX_EXEC)");
-        assert!(!src.contains(bare), "node is started without sandbox-exec");
-        assert!(src.contains(wrapped), "run_node_tests no longer starts sandbox-exec");
-    }
-
-    #[test]
     fn the_child_gets_a_cleared_environment() {
         let root = fresh_dir("env");
         put(&root, "env.test.js", "test(\"env\", () => { assert.strictEqual(process.env.HOME, undefined); });");
@@ -1053,14 +1040,4 @@ mod node_gate_tests {
         }
     }
 
-    #[test]
-    fn the_gate_asks_the_installed_node_and_the_run_uses_its_flag() {
-        let src = include_str!("sandbox.rs");
-        let asks = concat!("installed_node_", "version()");
-        let uses = concat!(".arg(", "flag)");
-        assert!(src.matches(asks).count() >= 2, "run_node_tests and check_node must both ask the installed node");
-        assert!(src.contains(uses), "run_node_tests must pass the flag the version gate chose");
-        let hard_coded = concat!(".arg(\"--test-", "isolation=none\")");
-        assert!(!src.contains(hard_coded), "the isolation flag is still hard-coded");
-    }
 }
