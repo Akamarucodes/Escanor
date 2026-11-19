@@ -179,18 +179,47 @@ async fn complete_async(
     tools: &[Value],
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Vec<Value>, String> {
-    let client = reqwest::Client::new();
+    complete_with_waits(provider, key, messages, tools, on_text, MODEL_WAITS).await
+}
+
+/// How long a model request may stay silent before it is given up on. "connect" limits opening the connection;
+/// "read" limits every single wait for data (first the response headers, then each streamed chunk) and starts over
+/// after each successful read, so a long answer that keeps arriving is never cut off but a model that goes quiet is.
+#[derive(Clone, Copy, Debug)]
+pub struct Waits {
+    pub connect: Duration,
+    pub read: Duration,
+}
+
+/// The waits used for real requests: a quiet model is given up on after 60 seconds and the next model is tried.
+pub const MODEL_WAITS: Waits = Waits { connect: Duration::from_secs(15), read: Duration::from_secs(60) };
+
+/// complete_async with the waits given, so a test can use short ones.
+async fn complete_with_waits(
+    provider: &Provider,
+    key: &str,
+    messages: &[Value],
+    tools: &[Value],
+    on_text: &mut dyn FnMut(&str),
+    waits: Waits,
+) -> Result<Vec<Value>, String> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(waits.connect)
+        .read_timeout(waits.read)
+        .build()
+        .map_err(|e| e.to_string())?;
     let mut last_error = String::from("no model was tried");
     let models = models_for(provider, messages);
     if models.is_empty() {
         return Err(no_model_error(provider));
     }
     for model in models {
+        eprintln!("escanor: trying {model}");
         let body = build_agent_body(model, messages, tools);
         let response = match client.post(provider.url).bearer_auth(key).json(&body).send().await {
             Ok(r) => r,
             Err(e) => {
-                last_error = format!("{model}: {e}");
+                last_error = if e.is_timeout() { format!("{model}: the server did not answer in time") } else { format!("{model}: {e}") };
                 eprintln!("escanor: {}", last_error.chars().take(300).collect::<String>());
                 continue;
             }
