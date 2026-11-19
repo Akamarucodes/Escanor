@@ -826,3 +826,56 @@ mod provider_backend_tests {
         assert!(e.contains("no entry"), "{e}");
     }
 }
+
+#[cfg(test)]
+mod silent_server_tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    /// A server that accepts connections and never answers. Returns its chat URL.
+    fn silent_server() -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                if let Ok(s) = stream {
+                    held.push(s);
+                }
+            }
+        });
+        url
+    }
+
+    fn test_provider(url: &'static str) -> Provider {
+        Provider {
+            id: "test",
+            label: "Test",
+            url,
+            account: "test-account",
+            models: &["model-a", "model-b"],
+            smart_model: None,
+            image_model: None,
+            key_hint: "",
+        }
+    }
+
+    #[test]
+    fn a_model_that_never_answers_times_out_and_the_next_model_is_tried() {
+        let url = silent_server();
+        let provider: &'static Provider = Box::leak(Box::new(test_provider(url)));
+        let waits = Waits { connect: Duration::from_millis(500), read: Duration::from_millis(300) };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+            let mut shown = String::new();
+            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+            let _ = tx.send(result);
+        });
+        let result = rx.recv_timeout(Duration::from_secs(10)).expect("complete_with_waits must give up on a silent server, not wait forever");
+        let error = result.expect_err("a silent server never gives an answer");
+        assert!(error.contains("model-b"), "the second model should have been tried after the first one timed out: {error}");
+    }
+}
