@@ -748,6 +748,28 @@ mod env_and_pin_tests {
         assert_eq!(out, vars(&[("PATH", "/usr/bin")]));
     }
 
+    // Behaviour tests for the command run_analysis starts (they replace the two that searched this file's source text for `.env_clear()` and `rea_env(`).
+    #[test]
+    fn the_analysis_command_runs_with_only_the_allowed_environment() {
+        let parent = vars(&[("SECRET_TOKEN", "x"), ("HOME", "/home/me"), ("PATH", "/inherited/bin")]);
+        // `env` with no arguments prints the environment it was given.
+        let out = rea_command("/usr/bin/env", &[], &parent, "/app/path").output().expect("env starts");
+        let text = String::from_utf8_lossy(&out.stdout).to_string();
+        assert!(!text.contains("SECRET_TOKEN"), "the app's secrets reached the child: {text}");
+        assert!(!text.contains("/inherited/bin"), "the inherited PATH reached the child: {text}");
+        assert!(text.lines().any(|l| l == "PATH=/app/path"), "{text}");
+        assert!(text.lines().any(|l| l == "HOME=/home/me"), "{text}");
+    }
+
+    #[test]
+    fn the_analysis_command_is_the_given_program_with_the_pinned_arguments() {
+        let wanted = rea_args("/some/app", "/out/evidence.json");
+        let cmd = rea_command("npx", &wanted, &vars(&[]), "/usr/bin");
+        assert_eq!(cmd.get_program(), "npx");
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().to_string()).collect();
+        assert_eq!(args, wanted);
+    }
+
     #[test]
     fn run_analysis_starts_npx_with_a_cleared_environment() {
         let source = include_str!("rea.rs");
