@@ -87,17 +87,27 @@ pub fn describe_failure(label: &str, model: &str, status: u16, body: &str) -> St
     }
 }
 
-/// A task is hard when the latest user message is long. Only the latest user message counts. A tool result in the
-/// conversation does not make it hard: in a real run on 2026-11-20 the smart model took 14 to 38 s for each answer
-/// after a tool run, the default model 1 to 2 s.
+/// A task is hard when the text the user typed in the latest user message is long. Only the latest user message counts.
+/// Attached files and image markers come after the typed text (see formatMessage in src/attach.js) and are not counted.
+/// A tool result in the conversation does not make it hard: in a real run on 2026-11-20 the smart model took 14 to 38 s
+/// for each answer after a tool run, the default model about 9 s for a final answer.
 pub fn is_hard_task(messages: &[serde_json::Value]) -> bool {
     messages
         .iter()
         .rev()
         .find(|m| m["role"] == "user")
         .and_then(|m| m["content"].as_str())
-        .map(|text| text.chars().count() >= HARD_TASK_MIN_CHARS)
+        .map(|text| typed_text(text).chars().count() >= HARD_TASK_MIN_CHARS)
         .unwrap_or(false)
+}
+
+/// The part of a user message before the first attached-file or attached-image marker.
+fn typed_text(text: &str) -> &str {
+    let cut = ["[Attached file \"", "[Attached image \""].iter().filter_map(|m| text.find(m)).min();
+    match cut {
+        Some(at) => &text[..at],
+        None => text,
+    }
 }
 
 /// The only model shown to read images on the free key: a real probe on 2026-11-14 got HTTP 200 and it named both

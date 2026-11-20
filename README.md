@@ -149,7 +149,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 - Voice Alba: Alba speech corpus by Valentini-Botinhao and Yamagishi, University of Edinburgh, 2019, licensed CC BY 4.0, used through Piper (`en_GB-alba-medium`). The credit is shown in the app wherever this voice is used.
 - Voice Jenny: Jenny (Dioco), Piper `en_GB-jenny_dioco-medium`. Its dataset requires the attribution "Jenny (Dioco)" wherever its audio plays; the app shows it.
 - Piper (text to speech), faster-whisper (speech to text) and REA (github.com/morluto/rea, the analysis tool) are separate projects with their own licences; see their pages.
-- The orb is ported from the MIT-licensed Elfie assistant (github.com/izumiishikawa/elfie-assistant).
+- The orb is ported from the MIT-licensed Elfie assistant (github.com/izumiishikawa/elfie-assistant); its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## What leaves your Mac
 

@@ -8,6 +8,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Added
 
+- THIRD_PARTY_NOTICES.md with the MIT notice for the orb ported from the Elfie assistant.
 - Settings > Personality: a switch "Address me as master" (on by default). Off removes the "master" form of address from the prompt and from the voice Preview sentence; facts you asked Escanor to remember are not rewritten.
 - REA supply chain: `npx` now starts with a cleared environment and gets only a short list of variables (home folder, user, temp folder, language, `PATH`, proxy and certificate settings), so keys and tokens in the app's own environment do not reach it. The pinned package is one constant (`REA_PACKAGE`) with its published sha512 integrity recorded, an offline `check:rea-pin`, and `npm run verify:rea-pin` to compare against the live registry. The README now names the Node range REA declares.
 - Database version: the chat database file is stamped with a schema version (`PRAGMA user_version`, now 1); an older file is brought up to date when opened, and a file from a newer Escanor is refused and left untouched, with a message saying so.
@@ -22,7 +23,9 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Changed
 
-- Answers after a tool run (analysis, write_file, run_tests) now go to the fast default model first. Before, every such answer went to the smart model first, which took 14 to 38 s in a real run (default model: 1 to 2 s). Long questions (500+ characters) still start with the smart model.
+- The 500-character "hard task" rule counts only what you typed, not attached files, so a short question with a file attached no longer goes to the smart model first.
+- The starter chips are "Analyze an app folder with REA", "Write a tiny test and run it" and "What can you analyze for me?" (the old "Reverse engineer the Notes search" and "Build a feature like it" promised things Escanor cannot do).
+- Answers after a tool run (analysis, write_file, run_tests) now go to the fast default model first. Before, every such answer went to the smart model first, which took 17 s for the REA answer and 14 to 38 s in the test run (the fast model took about 9 s for the REA answer). Long questions (500+ characters) still start with the smart model.
 - README restructured, then updated for the provider setting, attach and images (8070185, a3ce2f6).
 - Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
 - The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).
