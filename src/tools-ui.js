@@ -60,6 +60,25 @@ export function doneLabel(name, path, summary) {
   return base;
 }
 
+/* What is saved in a bot message's `ev` field: the REA evidence, the test results of this answer, or both. */
+export function savedEvidence(evidence, testViews) {
+  var tests = Array.isArray(testViews) ? testViews : [];
+  if (!tests.length) return evidence || null;
+  var out = {};
+  if (evidence) Object.keys(evidence).forEach(function (k) { out[k] = evidence[k]; });
+  out.tests = tests;
+  return out;
+}
+
+/* Reads a saved `ev` back: the evidence card data (only when it has rows) and the list of test results. */
+export function messageParts(ev) {
+  var has = ev && typeof ev === "object";
+  return {
+    evidence: has && ev.rows ? ev : null,
+    tests: has && Array.isArray(ev.tests) ? ev.tests : []
+  };
+}
+
 export function testView(summary) {
   var s = summary || {};
   var ok = s.passed === true;

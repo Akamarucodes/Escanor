@@ -1,4 +1,4 @@
-import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, mapTree, analysisDetail } from "./tools-ui.js";
+import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, savedEvidence, messageParts, mapTree, analysisDetail } from "./tools-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 import { panelState, renderVoicePanel } from "./voice-ui.js";
@@ -449,8 +449,10 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       else {
         el.className = "msg bot";
         (m.steps || []).forEach(function (s) { el.appendChild(chipEl(s, true)); });
+        var parts = messageParts(m.ev);
+        parts.tests.forEach(function (tv) { el.appendChild(testResultEl(tv)); });
         var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);
-        if (m.ev) el.appendChild(evidenceEl(m.ev));
+        if (parts.evidence) el.appendChild(evidenceEl(parts.evidence));
       }
       box.appendChild(el);
     });
@@ -495,7 +497,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var history = buildHistory(c.msgs);
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
     var p = document.createElement("div"); p.className = "md"; el.appendChild(p);
-    var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null;
+    var scr = $("scroll"), reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [];
     var ovState = null, ovEl = null, ovId = null, ovTimer = null;
     function drawOverlay() { if (ovEl && ovState) renderOverlay(ovEl, ovState, performance.now()); }
     world.mode = "processing"; setStatus("THINKING...");
@@ -503,8 +505,8 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       clearInterval(ovTimer); ovTimer = null;
       if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", performance.now()); drawOverlay(); }
       if (!failed && reply) {
-        c.msgs.push({ r: "b", steps: steps, ev: evidence, t: reply });
-        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: evidence } }).catch(function (e) { console.error("add_message failed", e); });
+        c.msgs.push({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews), t: reply });
+        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: savedEvidence(evidence, testViews) } }).catch(function (e) { console.error("add_message failed", e); });
       }
       if (!failed && reply && speakOn) speakReply(reply, el);
       orb.clearTool(performance.now());
@@ -537,7 +539,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
         var dn = items[ev.id];
         if (ovState && ev.id === ovId) { clearInterval(ovTimer); ovTimer = null; ovState = overlayDone(ovState, ev.summary, performance.now()); drawOverlay(); }
         if (dn && dn.chip) { var lbl = doneLabel(dn.name, dn.path, ev.summary); dn.chip.className = "tool done"; dn.chip.lastChild.textContent = lbl; steps.push(lbl); }
-        if (ev.name === "run_tests") el.insertBefore(testResultEl(testView(ev.summary)), p);
+        if (ev.name === "run_tests") { var tv = testView(ev.summary); testViews.push(tv); el.insertBefore(testResultEl(tv), p); }
         if (ev.summary && ev.summary.rows) { if (evEl) evEl.remove(); evidence = ev.summary; evEl = evidenceEl(evidence); el.appendChild(evEl); }
         orb.clearTool(performance.now()); setStatus("THINKING...");
       } else if (ev.type === "toolDenied") {

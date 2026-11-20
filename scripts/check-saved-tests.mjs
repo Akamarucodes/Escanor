@@ -16,7 +16,7 @@ const checks = [
   ['messageParts: an old saved evidence record still gives the evidence card', (() => { const p = messageParts(rows); return p.evidence === rows && p.tests.length === 0; })()],
   ['messageParts: a record with both gives both', (() => { const p = messageParts(savedEvidence(rows, [view])); return p.evidence !== null && p.tests.length === 1; })()],
   ['main.js: imports savedEvidence and messageParts', /import \{[^}]*\bsavedEvidence\b[^}]*\bmessageParts\b[^}]*\} from "\.\/tools-ui\.js"/.test(main) || /import \{[^}]*\bmessageParts\b[^}]*\bsavedEvidence\b[^}]*\} from "\.\/tools-ui\.js"/.test(main)],
-  ['main.js: a finished run_tests keeps its view in a list for this answer', /var testViews = \[\]/.test(main) && /testViews\.push\(/.test(main)],
+  ['main.js: a finished run_tests keeps its view in a list for this answer', /testViews = \[\]/.test(main) && /testViews\.push\(/.test(main)],
   ['main.js: the saved message and the add_message call both use savedEvidence(evidence, testViews)', (main.match(/ev: savedEvidence\(evidence, testViews\)/g) || []).length === 2],
   ['main.js: renderMsgs draws the saved test results before the answer text and the evidence card from messageParts', /messageParts\(m\.ev\)[\s\S]{0,400}testResultEl\([\s\S]{0,400}renderMarkdown\(p, m\.t\)[\s\S]{0,300}parts\.evidence/.test(main)],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
