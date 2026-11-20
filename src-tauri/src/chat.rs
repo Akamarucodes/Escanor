@@ -647,8 +647,15 @@ mod model_choice_tests {
     }
 
     #[test]
-    fn a_tool_result_makes_it_a_hard_task() {
+    fn a_tool_result_alone_is_not_a_hard_task() {
+        // Real log 2026-11-20: every answer after a tool run went to the smart model and took 14 to 38 s, the default model 1 to 2 s.
         let messages = vec![user("analyze it"), tool_result_message("c1", "{}")];
+        assert!(!is_hard_task(&messages));
+    }
+
+    #[test]
+    fn a_long_question_stays_hard_after_a_tool_result() {
+        let messages = vec![user(&"x".repeat(HARD_TASK_MIN_CHARS)), tool_result_message("c1", "{}")];
         assert!(is_hard_task(&messages));
     }
 
@@ -684,9 +691,15 @@ mod model_choice_tests {
 
     #[test]
     fn hard_tasks_try_the_smart_model_first_then_the_defaults_in_order() {
-        let models = models_for(default_provider(), &[user("analyze it"), tool_result_message("c1", "{}")]);
+        let models = models_for(default_provider(), &[user(&"x".repeat(HARD_TASK_MIN_CHARS))]);
         assert_eq!(models[0], SMART_MODEL);
         assert_eq!(&models[1..], &GEMINI_MODELS[..]);
+    }
+
+    #[test]
+    fn the_answer_after_a_tool_run_uses_the_default_models_only() {
+        let models = models_for(default_provider(), &[user("analyze it"), tool_result_message("c1", "{}")]);
+        assert_eq!(models, GEMINI_MODELS.to_vec());
     }
 }
 
@@ -798,7 +811,7 @@ mod provider_models_tests {
     }
 
     fn hard() -> Vec<serde_json::Value> {
-        vec![user("analyze it"), tool_result_message("c1", "{}")]
+        vec![user(&"x".repeat(HARD_TASK_MIN_CHARS))]
     }
 
     /// A provider with no smart model and no image model, to test those two gaps on their own.
