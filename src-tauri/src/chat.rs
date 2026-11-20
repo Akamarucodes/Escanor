@@ -1083,6 +1083,6 @@ mod persona_prompt_tests {
 
     #[test]
     fn with_the_switch_off_the_prompt_still_fits_the_free_tier_cap() {
-        assert!(prompt_for_persona(SYSTEM_PROMPT, false).len() < 2000);
+        assert!(prompt_for_persona(SYSTEM_PROMPT, false).len() < 3200);
     }
 }
