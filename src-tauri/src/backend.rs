@@ -279,15 +279,16 @@ pub fn log_action(recorder: &mut ActionRecorder, store: &Mutex<Store>, event: &A
 /// The system prompt for one chat turn: the base prompt plus the user's remembered facts.
 /// If the facts cannot be read, the plain prompt is used so a database problem never breaks the chat.
 pub fn system_prompt_for(store: &Mutex<Store>) -> String {
-    let facts = match store.lock() {
-        Ok(guard) => guard.list_facts(),
+    let (call_master, facts) = match store.lock() {
+        Ok(guard) => (guard.call_master().unwrap_or(true), guard.list_facts()),
         Err(_) => return crate::chat::SYSTEM_PROMPT.to_string(),
     };
+    let base = crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, call_master);
     match facts {
-        Ok(facts) => crate::chat::prompt_with_facts(crate::chat::SYSTEM_PROMPT, &facts),
+        Ok(facts) => crate::chat::prompt_with_facts(&base, &facts),
         Err(e) => {
             eprintln!("could not read the remembered facts: {e}");
-            crate::chat::SYSTEM_PROMPT.to_string()
+            base
         }
     }
 }

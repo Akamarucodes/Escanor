@@ -5,13 +5,26 @@ use crate::store::Store;
 use std::sync::Mutex;
 
 /// Is the switch on? On when nothing is saved or the store cannot be read, so a database problem never changes the behaviour.
-pub fn read_call_master(_store: &Mutex<Store>) -> bool {
-    todo!("persona switch")
+pub fn read_call_master(store: &Mutex<Store>) -> bool {
+    store.lock().ok().and_then(|guard| guard.call_master().ok()).unwrap_or(true)
 }
 
 /// Saves the switch.
-pub fn write_call_master(_store: &Mutex<Store>, _on: bool) -> Result<(), String> {
-    todo!("persona switch")
+pub fn write_call_master(store: &Mutex<Store>, on: bool) -> Result<(), String> {
+    let guard = store.lock().map_err(|e| e.to_string())?;
+    guard.set_call_master(on)
+}
+
+/// True when the user wants to be addressed as "master" (the Settings switch).
+#[tauri::command]
+pub fn get_call_master(store: tauri::State<'_, Mutex<Store>>) -> bool {
+    read_call_master(store.inner())
+}
+
+/// Saves the Settings switch.
+#[tauri::command]
+pub fn set_call_master(store: tauri::State<'_, Mutex<Store>>, on: bool) -> Result<(), String> {
+    write_call_master(store.inner(), on)
 }
 
 #[cfg(test)]

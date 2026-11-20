@@ -59,7 +59,9 @@ pub fn run() {
             api_key_cmd::save_api_key,
             api_key_cmd::remove_api_key,
             provider_cmd::list_providers,
-            provider_cmd::set_provider_choice
+            provider_cmd::set_provider_choice,
+            persona_cmd::get_call_master,
+            persona_cmd::set_call_master
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -341,8 +341,13 @@ pub fn with_system_prompt(history: Vec<serde_json::Value>, prompt: &str) -> Vec<
 }
 
 /// The prompt with or without the "master" form of address (the Settings switch). `true` leaves the prompt unchanged.
-pub fn prompt_for_persona(_prompt: &str, _call_master: bool) -> String {
-    todo!("persona switch")
+pub fn prompt_for_persona(prompt: &str, call_master: bool) -> String {
+    if call_master {
+        return prompt.to_string();
+    }
+    prompt
+        .replace("Always address the user as master.\n", "Do not use any title for the user; call them by name only if they give one.\n")
+        .replace(", and keep calling them master", "")
 }
 
 pub const FACTS_BUDGET_BYTES: usize = 1200;

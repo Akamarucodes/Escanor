@@ -305,7 +305,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   $("voiceBox").addEventListener("click", function (ev) {
     if (ev.target.className !== "vp-preview") return;
     var sel = voiceList.filter(function (v) { return v.selected; })[0];
-    if (sel) speakReply("Greetings, master. This is " + sel.name + ".", null);
+    if (sel) speakReply((callMaster ? "Greetings, master. This is " : "Hello. This is ") + sel.name + ".", null);
   });
   function persistTabs() { T.invoke("set_tabs", { open: open, active: active }).catch(function (e) { console.error("set_tabs failed", e); }); }
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
@@ -813,7 +813,15 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   function loadActions() {
     return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
   }
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); loadKey(); }
+  var callMaster = true;
+  function loadPersona() {
+    return T.invoke("get_call_master").then(function (on) { callMaster = on !== false; $("personaMaster").checked = callMaster; }).catch(function (e) { console.error("get_call_master failed", e); });
+  }
+  $("personaMaster").addEventListener("change", function (ev) {
+    var want = ev.target.checked === true;
+    T.invoke("set_call_master", { on: want }).then(function () { callMaster = want; }).catch(function (e) { console.error("set_call_master failed", e); $("personaMaster").checked = callMaster; });
+  });
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); loadKey(); loadPersona(); }
   function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });

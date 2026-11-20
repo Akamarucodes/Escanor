@@ -251,12 +251,12 @@ impl Store {
 
     /// Whether Escanor addresses the user as "master" (Settings switch). On unless the user switched it off.
     pub fn call_master(&self) -> R<bool> {
-        todo!("persona switch")
+        Ok(self.meta_get("call_master")?.as_deref() != Some("0"))
     }
 
     /// Saves the "master" switch.
-    pub fn set_call_master(&self, _on: bool) -> R<()> {
-        todo!("persona switch")
+    pub fn set_call_master(&self, on: bool) -> R<()> {
+        self.meta_set("call_master", if on { "1" } else { "0" })
     }
 
     pub fn add_analysis(&self, name: &str, folder: &str, card: &serde_json::Value, created_ms: i64) -> R<i64> {
