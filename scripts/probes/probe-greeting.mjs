@@ -54,8 +54,8 @@ if (dry) { console.log('dry run: ' + base.length + ' base messages, models ' + m
 const key = execFileSync('security', ['find-generic-password', '-s', 'com.vivekkumar.escanor', '-a', 'gemini-api-key', '-w']).toString().trim();
 const URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function call(model, messages, tools) {
-  const r = await fetch(URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ model, messages, ...(tools ? { tools } : {}) }) });
+async function call(model, messages, tools, extra) {
+  const r = await fetch(URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key }, body: JSON.stringify({ model, messages, ...(tools ? { tools } : {}), ...(extra || {}) }) });
   const text = await r.text();
   let j = null; try { j = JSON.parse(text); } catch {}
   return { status: r.status, msg: j && j.choices && j.choices[0] && j.choices[0].message, raw: text.slice(0, 200) };
@@ -100,11 +100,22 @@ for (let i = 1; i <= runs; i++) {
   if (!first) { console.log('run ' + i + ': no usable first reply in 6 attempts'); continue; }
   const firstGreeted = String(first.msg.content || '').includes(GREETING);
   const history = [...base, first.msg, { role: 'tool', tool_call_id: first.msg.tool_calls[0].id, content: toolResult }];
-  for (const model of models) {
-    const r = await call(model, history, tools);
+  for (const spec of models) {
+    // A model can carry a request option: "gemini-3.5-flash@low" sends reasoning_effort "low" (timing and numbers are printed for every call).
+    const [name, effort] = spec.split('@');
+    const model = spec;
+    const t0 = Date.now();
+    const r = await call(name, history, tools, effort ? { reasoning_effort: effort } : undefined);
+    const ms = Date.now() - t0;
     await sleep(pace);
     if (r.status !== 200 || !r.msg) { console.log('run ' + i + ' ' + model + ': HTTP ' + r.status + ' ' + r.raw.replace(/\s+/g, ' ')); continue; }
     const text = String(r.msg.content || '');
+    const toolNames = r.msg.tool_calls ? r.msg.tool_calls.map((c) => c.function.name) : [];
+    const known = new Set(toolResult.match(/\d+(?:\.\d+)?/g) || []);
+    const said = [...new Set(text.match(/\d+(?:\.\d+)?/g) || [])];
+    const invented = said.filter((n) => !known.has(n));
+    console.log('run ' + i + ' ' + model + ': ' + (ms / 1000).toFixed(1) + ' s, ' + text.length + ' chars, tool calls [' + toolNames.join(', ') + '], numbers in answer ' + JSON.stringify(said) + ', NOT in the REA summary ' + JSON.stringify(invented));
+    console.log('   answer: ' + JSON.stringify(text.slice(0, 600)));
     const finalGreeted = text.includes(GREETING);
     const total = (firstGreeted ? 1 : 0) + (finalGreeted ? 1 : 0);
     tally[model] = tally[model] || { 0: 0, 1: 0, 2: 0 };
