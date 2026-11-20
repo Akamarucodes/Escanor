@@ -27,6 +27,7 @@
     "check:setup-wiring": "node scripts/check-setup-wiring.mjs",
     "check:key-ui": "node scripts/check-key-ui.mjs",
     "check:key-wiring": "node scripts/check-key-wiring.mjs",
+    "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
     "check:readme": "node scripts/check-readme.mjs",
     "check:reveal": "node scripts/check-reveal.mjs",
     "check:splash-wiring": "node scripts/check-splash-wiring.mjs",

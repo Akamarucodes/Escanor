@@ -934,3 +934,35 @@ mod silent_server_tests {
         assert!(error.contains("model-b"), "the second model should have been tried after the first one timed out: {error}");
     }
 }
+
+#[cfg(test)]
+mod persona_system_prompt_tests {
+    use super::*;
+    use crate::chat::SYSTEM_PROMPT;
+    use std::sync::Mutex;
+
+    #[test]
+    fn by_default_the_prompt_is_the_plain_prompt() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert_eq!(system_prompt_for(&store), SYSTEM_PROMPT);
+    }
+
+    #[test]
+    fn with_the_switch_off_the_prompt_has_no_master() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().set_call_master(false).unwrap();
+        let p = system_prompt_for(&store);
+        assert!(!p.to_lowercase().contains("master"), "{p}");
+        assert!(p.contains("Do not use any title for the user"), "{p}");
+    }
+
+    #[test]
+    fn remembered_facts_are_still_added_with_the_switch_off() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().set_call_master(false).unwrap();
+        store.lock().unwrap().add_fact("Likes tea.", 1).unwrap();
+        let p = system_prompt_for(&store);
+        assert!(p.contains("Likes tea."), "{p}");
+        assert!(!p.split("Likes tea.").next().unwrap().to_lowercase().contains("master"));
+    }
+}

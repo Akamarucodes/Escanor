@@ -249,6 +249,16 @@ impl Store {
         self.meta_set("provider", id)
     }
 
+    /// Whether Escanor addresses the user as "master" (Settings switch). On unless the user switched it off.
+    pub fn call_master(&self) -> R<bool> {
+        todo!("persona switch")
+    }
+
+    /// Saves the "master" switch.
+    pub fn set_call_master(&self, _on: bool) -> R<()> {
+        todo!("persona switch")
+    }
+
     pub fn add_analysis(&self, name: &str, folder: &str, card: &serde_json::Value, created_ms: i64) -> R<i64> {
         let text = serde_json::to_string(card).map_err(err)?;
         self.conn
@@ -1375,5 +1385,51 @@ mod action_log_tests {
         store.add_action("remember", "x", "ran", None, 1).unwrap();
         assert!(store.delete_chat(chat).unwrap());
         assert_eq!(store.list_actions(50).unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod persona_choice_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_store_calls_the_user_master() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.call_master().unwrap());
+    }
+
+    #[test]
+    fn switching_it_off_is_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_call_master(false).unwrap();
+        assert!(!store.call_master().unwrap());
+    }
+
+    #[test]
+    fn switching_it_back_on_is_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_call_master(false).unwrap();
+        store.set_call_master(true).unwrap();
+        assert!(store.call_master().unwrap());
+    }
+
+    #[test]
+    fn only_a_saved_zero_means_off() {
+        let store = Store::open_in_memory().unwrap();
+        store.meta_set("call_master", "banana").unwrap();
+        assert!(store.call_master().unwrap());
+    }
+
+    #[test]
+    fn the_choice_survives_closing_and_reopening_the_database() {
+        let path = std::env::temp_dir().join(format!("escanor-persona-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.set_call_master(false).unwrap();
+        }
+        let again = Store::open_file(&path).unwrap();
+        assert!(!again.call_master().unwrap());
+        let _ = std::fs::remove_file(&path);
     }
 }

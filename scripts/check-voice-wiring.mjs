@@ -15,7 +15,7 @@ const checks = [
   ['main.js: the Speak replies switch is kept in localStorage under escanor.speakReplies inside try/catch', /try \{[^}]*localStorage\.getItem\("escanor\.speakReplies"\)[^}]*\} catch/.test(main) && /try \{[^}]*localStorage\.setItem\("escanor\.speakReplies"[^}]*\} catch/.test(main)],
   ['main.js: automatic speaking starts off until the user turns it on', /var speakOn = readSpeakOn\(\)/.test(main) && /function readSpeakOn\(\) \{[\s\S]{0,200}=== "1"/.test(main)],
   ['main.js: turning the switch off stops speech that is playing', /speakOn = [^;]*checked[^;]*;[\s\S]{0,300}if \(!speakOn\) stopSpeech\(\)/.test(main)],
-  ['main.js: Preview speaks a sentence with the selected voice name through speakReply', /speakReply\("Greetings, master\. This is " \+ [a-z]+\.name \+ "\.", null\)/.test(main)],
+  ['main.js: Preview speaks a sentence with the selected voice name through speakReply', /speakReply\(\(callMaster \? "Greetings, master\. This is " : "Hello\. This is "\) \+ [a-z]+\.name \+ "\.", null\)/.test(main)],
   ['main.js: stopSpeech calls stop_speaking and logs a failure', /function stopSpeech\(\) \{[\s\S]{0,200}T\.invoke\("stop_speaking"\)[\s\S]{0,120}console\.error/.test(main)],
   ['main.js: a finished reply is spoken only when it did not fail, has text and the switch is on', /function finish\(failed\) \{[\s\S]{0,1500}if \(!failed && reply && speakOn\) speakReply\(reply, el\)/.test(main)],
   ['main.js: speakReply calls speak and shows the credit under the reply when it was spoken', /function speakReply\(text, host\) \{[\s\S]{0,700}T\.invoke\("speak", \{ text: text \}\)[\s\S]{0,400}r\.spoken[\s\S]{0,300}voice-note[\s\S]{0,200}r\.credit/.test(main)],

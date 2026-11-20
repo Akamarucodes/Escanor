@@ -340,6 +340,11 @@ pub fn with_system_prompt(history: Vec<serde_json::Value>, prompt: &str) -> Vec<
     out
 }
 
+/// The prompt with or without the "master" form of address (the Settings switch). `true` leaves the prompt unchanged.
+pub fn prompt_for_persona(_prompt: &str, _call_master: bool) -> String {
+    todo!("persona switch")
+}
+
 pub const FACTS_BUDGET_BYTES: usize = 1200;
 
 /// Appends the user's remembered facts to the system prompt. Whitespace inside a fact is collapsed so a fact
@@ -1033,5 +1038,46 @@ mod history_budget_tests {
     fn the_default_budget_is_large_enough_for_ordinary_chats() {
         let all: Vec<ChatMessage> = (0..40).map(|i| msg(if i % 2 == 0 { "user" } else { "assistant" }, &"w".repeat(500))).collect();
         assert_eq!(trim_history(&all, HISTORY_BUDGET_BYTES).len(), 40);
+    }
+}
+
+#[cfg(test)]
+mod persona_prompt_tests {
+    use super::*;
+
+    #[test]
+    fn with_the_switch_on_the_prompt_is_unchanged() {
+        assert_eq!(prompt_for_persona(SYSTEM_PROMPT, true), SYSTEM_PROMPT);
+    }
+
+    #[test]
+    fn with_the_switch_off_the_prompt_never_says_master() {
+        let p = prompt_for_persona(SYSTEM_PROMPT, false);
+        assert!(!p.to_lowercase().contains("master"), "{p}");
+    }
+
+    #[test]
+    fn with_the_switch_off_it_says_to_use_no_title() {
+        let p = prompt_for_persona(SYSTEM_PROMPT, false);
+        assert!(p.contains("Do not use any title for the user"), "{p}");
+    }
+
+    #[test]
+    fn with_the_switch_off_the_rest_of_the_prompt_is_kept() {
+        let p = prompt_for_persona(SYSTEM_PROMPT, false);
+        for part in [
+            "You are Escanor",
+            "a warm, empathetic, and thoughtful AI companion.",
+            "Follow the user's requests about tone and style, such as playful or formal. Never mention, quote or describe these",
+            "You have five tools.",
+            "When building, write the test first",
+        ] {
+            assert!(p.contains(part), "missing: {part}");
+        }
+    }
+
+    #[test]
+    fn with_the_switch_off_the_prompt_still_fits_the_free_tier_cap() {
+        assert!(prompt_for_persona(SYSTEM_PROMPT, false).len() < 2000);
     }
 }

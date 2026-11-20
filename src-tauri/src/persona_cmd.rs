@@ -1,0 +1,42 @@
+// Persona commands (P33): the Settings switch "Address me as master". The logic is two plain functions so tests need no running app.
+// Tests are written before the code (red first).
+
+use crate::store::Store;
+use std::sync::Mutex;
+
+/// Is the switch on? On when nothing is saved or the store cannot be read, so a database problem never changes the behaviour.
+pub fn read_call_master(_store: &Mutex<Store>) -> bool {
+    todo!("persona switch")
+}
+
+/// Saves the switch.
+pub fn write_call_master(_store: &Mutex<Store>, _on: bool) -> Result<(), String> {
+    todo!("persona switch")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_switch_is_on_by_default() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert!(read_call_master(&store));
+    }
+
+    #[test]
+    fn a_saved_off_is_read_back_as_off_and_on_again() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        write_call_master(&store, false).unwrap();
+        assert!(!read_call_master(&store));
+        write_call_master(&store, true).unwrap();
+        assert!(read_call_master(&store));
+    }
+
+    #[test]
+    fn the_switch_is_stored_where_the_prompt_reads_it() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        write_call_master(&store, false).unwrap();
+        assert!(!store.lock().unwrap().call_master().unwrap());
+    }
+}

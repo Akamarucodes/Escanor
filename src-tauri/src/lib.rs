@@ -8,6 +8,7 @@ mod approval;
 mod backend;
 mod chat;
 mod provider;
+mod persona_cmd;
 mod provider_cmd;
 mod sse;
 mod store;
