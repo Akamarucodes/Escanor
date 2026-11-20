@@ -21,6 +21,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Changed
 
+- Answers after a tool run (analysis, write_file, run_tests) now go to the fast default model first. Before, every such answer went to the smart model first, which took 14 to 38 s in a real run (default model: 1 to 2 s). Long questions (500+ characters) still start with the smart model.
 - README restructured, then updated for the provider setting, attach and images (8070185, a3ce2f6).
 - Cargo.toml has a real description, author, repository and readme instead of the Tauri template text (0482164).
 - The probe scripts moved into `scripts/probes` and every reference was updated (c6217da).

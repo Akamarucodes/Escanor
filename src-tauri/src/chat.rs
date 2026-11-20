@@ -87,12 +87,10 @@ pub fn describe_failure(label: &str, model: &str, status: u16, body: &str) -> St
     }
 }
 
-/// A task is hard when a tool result is already in the conversation (the model has to read real output)
-/// or the latest user message is long. Only the latest user message counts.
+/// A task is hard when the latest user message is long. Only the latest user message counts. A tool result in the
+/// conversation does not make it hard: in a real run on 2026-11-20 the smart model took 14 to 38 s for each answer
+/// after a tool run, the default model 1 to 2 s.
 pub fn is_hard_task(messages: &[serde_json::Value]) -> bool {
-    if messages.iter().any(|m| m["role"] == "tool") {
-        return true;
-    }
     messages
         .iter()
         .rev()
