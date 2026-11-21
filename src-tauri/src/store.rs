@@ -1433,3 +1433,37 @@ mod persona_choice_tests {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+#[cfg(test)]
+mod workspace_id_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_store_has_no_workspace_id() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.workspace_id().unwrap(), None);
+    }
+
+    #[test]
+    fn a_saved_workspace_id_is_trimmed_and_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_workspace_id("  wrkspc_1  ").unwrap();
+        assert_eq!(store.workspace_id().unwrap(), Some("wrkspc_1".to_string()));
+    }
+
+    #[test]
+    fn an_empty_workspace_id_clears_it() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_workspace_id("wrkspc_1").unwrap();
+        store.set_workspace_id("   ").unwrap();
+        assert_eq!(store.workspace_id().unwrap(), None);
+    }
+
+    #[test]
+    fn a_bad_workspace_id_is_refused_and_the_old_one_stays() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_workspace_id("wrkspc_1").unwrap();
+        assert!(store.set_workspace_id("two words").is_err());
+        assert_eq!(store.workspace_id().unwrap(), Some("wrkspc_1".to_string()));
+    }
+}

@@ -288,4 +288,71 @@ mod choice_tests {
         assert_eq!(selected_provider(&s).id, "gemini");
         assert!(choose_provider(&s, "claude").is_err());
     }
+    #[test]
+    fn only_the_claude_entry_takes_a_workspace_id() {
+        assert!(workspace_id_offered(provider_by_id("claude").unwrap()));
+        assert!(!workspace_id_offered(provider_by_id("gemini").unwrap()));
+        assert!(!workspace_id_offered(provider_by_id("openai").unwrap()));
+    }
+
+    #[test]
+    fn a_workspace_id_is_trimmed_and_kept() {
+        assert_eq!(clean_workspace_id("  wrkspc_01Ab-C  "), Ok(Some("wrkspc_01Ab-C".to_string())));
+        assert_eq!(clean_workspace_id("wrkspc_1"), Ok(Some("wrkspc_1".to_string())));
+    }
+
+    #[test]
+    fn an_empty_or_blank_workspace_id_means_none() {
+        assert_eq!(clean_workspace_id(""), Ok(None));
+        assert_eq!(clean_workspace_id("   \t "), Ok(None));
+    }
+
+    #[test]
+    fn a_workspace_id_with_other_characters_is_refused_and_never_echoed() {
+        for bad in ["wrk space", "id;x", "id\r\nX-Evil: 1", "wrkspc_\u{e4}", "a/b", "id\n"] {
+            let shown = clean_workspace_id(bad);
+            // a trailing newline is whitespace and is trimmed, so only the others are refused
+            if bad == "id\n" {
+                assert_eq!(shown, Ok(Some("id".to_string())));
+            } else {
+                assert!(shown.is_err(), "{bad:?} should be refused");
+            }
+        }
+        let message = clean_workspace_id("secret value!").unwrap_err();
+        assert!(!message.contains("secret"), "{message}");
+    }
+
+    #[test]
+    fn a_workspace_id_is_at_most_100_characters() {
+        assert!(clean_workspace_id(&"a".repeat(100)).unwrap().is_some());
+        assert!(clean_workspace_id(&"a".repeat(101)).is_err());
+    }
+
+    #[test]
+    fn the_claude_request_carries_the_workspace_id_header_when_one_is_saved() {
+        let c = provider_by_id("claude").unwrap();
+        assert_eq!(WORKSPACE_ID_HEADER, "anthropic-workspace-id");
+        assert_eq!(request_headers(c, Some("wrkspc_1")), vec![("anthropic-workspace-id", "wrkspc_1".to_string())]);
+        assert!(request_headers(c, None).is_empty());
+        assert!(request_headers(c, Some("")).is_empty());
+        assert!(request_headers(c, Some("bad value")).is_empty());
+    }
+
+    #[test]
+    fn no_other_provider_ever_gets_the_workspace_id_header() {
+        assert!(request_headers(provider_by_id("gemini").unwrap(), Some("wrkspc_1")).is_empty());
+        assert!(request_headers(provider_by_id("openai").unwrap(), Some("wrkspc_1")).is_empty());
+    }
+
+    #[test]
+    fn saving_a_workspace_id_goes_through_the_store_and_refuses_bad_ones() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert_eq!(saved_workspace_id(&store), None);
+        save_workspace_id(&store, " wrkspc_7 ").unwrap();
+        assert_eq!(saved_workspace_id(&store), Some("wrkspc_7".to_string()));
+        assert!(save_workspace_id(&store, "bad id").is_err());
+        assert_eq!(saved_workspace_id(&store), Some("wrkspc_7".to_string()), "a refused value keeps the old one");
+        save_workspace_id(&store, "").unwrap();
+        assert_eq!(saved_workspace_id(&store), None, "an empty value clears it");
+    }
 }

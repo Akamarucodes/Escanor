@@ -935,7 +935,7 @@ mod silent_server_tests {
         std::thread::spawn(move || {
             let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
             let mut shown = String::new();
-            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &[], &messages, &[], &mut |t: &str| shown.push_str(t), waits));
             let _ = tx.send(result);
         });
         let result = rx.recv_timeout(Duration::from_secs(10)).expect("complete_with_waits must give up on a silent server, not wait forever");
@@ -975,7 +975,7 @@ mod silent_server_tests {
         std::thread::spawn(move || {
             let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
             let mut shown = String::new();
-            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &[], &messages, &[], &mut |t: &str| shown.push_str(t), waits));
             let _ = tx.send((result, shown));
         });
         let (result, shown) = rx.recv_timeout(Duration::from_secs(10)).expect("complete_with_waits must give up on a stalled answer, not wait forever");
@@ -1016,5 +1016,95 @@ mod persona_system_prompt_tests {
         let p = system_prompt_for(&store);
         assert!(p.contains("Likes tea."), "{p}");
         assert!(!p.split("Likes tea.").next().unwrap().to_lowercase().contains("master"));
+    }
+}
+
+#[cfg(test)]
+mod workspace_header_tests {
+    use super::*;
+    use crate::provider::provider_by_id;
+    use std::net::TcpListener;
+    use std::sync::mpsc;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    /// A server that records the head of every request it gets (sent over `tx`) and answers 401, so the call ends at once.
+    fn capturing_server(tx: mpsc::Sender<String>) -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for stream in listener.incoming() {
+                if let Ok(mut s) = stream {
+                    let mut data = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        let n = s.read(&mut buf).unwrap_or(0);
+                        if n == 0 {
+                            break;
+                        }
+                        data.extend_from_slice(&buf[..n]);
+                        if data.windows(4).any(|w| w == b"\r\n\r\n") {
+                            break;
+                        }
+                    }
+                    let _ = tx.send(String::from_utf8_lossy(&data).to_lowercase());
+                    let body = "{\"error\":{\"message\":\"nope\"}}";
+                    let reply = format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    let _ = s.write_all(reply.as_bytes());
+                }
+            }
+        });
+        url
+    }
+
+    fn test_provider(url: &'static str) -> Provider {
+        Provider { id: "test", label: "Test", url, account: "test-account", models: &["model-a"], smart_model: None, image_model: None, key_hint: "" }
+    }
+
+    fn send_once(url: &'static str, headers: Vec<(&'static str, String)>) {
+        let provider: &'static Provider = Box::leak(Box::new(test_provider(url)));
+        let waits = Waits { connect: Duration::from_millis(500), read: Duration::from_secs(5) };
+        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        let mut shown = String::new();
+        let result = tauri::async_runtime::block_on(complete_with_waits(provider, "the-key", &headers, &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+        assert!(result.is_err(), "the test server answers 401");
+    }
+
+    #[test]
+    fn extra_headers_reach_the_server_next_to_the_bearer_key() {
+        let (tx, rx) = mpsc::channel();
+        let url = capturing_server(tx);
+        send_once(url, vec![("anthropic-workspace-id", "wrkspc_1".to_string())]);
+        let head = rx.recv_timeout(Duration::from_secs(10)).expect("the server should have received a request");
+        assert!(head.contains("anthropic-workspace-id: wrkspc_1"), "{head}");
+        assert!(head.contains("authorization: bearer the-key"), "{head}");
+    }
+
+    #[test]
+    fn without_extra_headers_no_workspace_header_is_sent() {
+        let (tx, rx) = mpsc::channel();
+        let url = capturing_server(tx);
+        send_once(url, Vec::new());
+        let head = rx.recv_timeout(Duration::from_secs(10)).expect("the server should have received a request");
+        assert!(!head.contains("anthropic-workspace-id"), "{head}");
+        assert!(head.contains("authorization: bearer the-key"), "{head}");
+    }
+
+    #[test]
+    fn the_headers_come_from_the_saved_workspace_id_for_claude_only() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().set_workspace_id("wrkspc_9").unwrap();
+        let claude = provider_by_id("claude").unwrap();
+        assert_eq!(headers_for(claude, Some(&store)), vec![("anthropic-workspace-id", "wrkspc_9".to_string())]);
+        assert!(headers_for(provider_by_id("gemini").unwrap(), Some(&store)).is_empty());
+        assert!(headers_for(provider_by_id("openai").unwrap(), Some(&store)).is_empty());
+        assert!(headers_for(claude, None).is_empty(), "no store means no header");
+    }
+
+    #[test]
+    fn with_nothing_saved_claude_gets_no_extra_header() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert!(headers_for(provider_by_id("claude").unwrap(), Some(&store)).is_empty());
     }
 }

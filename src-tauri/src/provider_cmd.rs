@@ -98,4 +98,29 @@ mod tests {
         assert!(!text.contains("https://"), "{text}");
         assert!(!text.contains("api-key"), "{text}");
     }
+
+    #[test]
+    fn only_claude_offers_the_workspace_field_and_shows_the_saved_value() {
+        let v = workspace_view(claude(), Some("wrkspc_1"));
+        assert!(v.offered);
+        assert_eq!(v.value, "wrkspc_1");
+        let g = workspace_view(provider_by_id("gemini").unwrap(), Some("wrkspc_1"));
+        assert!(!g.offered);
+        assert_eq!(g.value, "", "a provider without the field never shows a value");
+    }
+
+    #[test]
+    fn with_nothing_saved_the_workspace_value_is_empty() {
+        let v = workspace_view(claude(), None);
+        assert!(v.offered);
+        assert_eq!(v.value, "");
+    }
+
+    #[test]
+    fn the_workspace_json_has_exactly_offered_and_value() {
+        let json = serde_json::to_value(workspace_view(claude(), Some("wrkspc_1"))).unwrap();
+        let mut keys: Vec<&str> = json.as_object().unwrap().keys().map(|k| k.as_str()).collect();
+        keys.sort();
+        assert_eq!(keys, vec!["offered", "value"]);
+    }
 }
