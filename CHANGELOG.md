@@ -23,6 +23,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Changed
 
+- A model reply that stops arriving after it has started now ends with a readable message naming the model ("stopped answering while its reply was arriving") instead of a raw connection error. The text that already arrived stays on screen and the next model is not started, so a half answer is never repeated.
 - The 500-character "hard task" rule counts only what you typed, not attached files, so a short question with a file attached no longer goes to the smart model first.
 - The starter chips are "Analyze an app folder with REA", "Write a tiny test and run it" and "What can you analyze for me?" (the old "Reverse engineer the Notes search" and "Build a feature like it" promised things Escanor cannot do).
 - Answers after a tool run (analysis, write_file, run_tests) now go to the fast default model first. Before, every such answer went to the smart model first, which took 17 s for the REA answer and 14 to 38 s in the test run (the fast model took about 9 s for the REA answer). Long questions (500+ characters) still start with the smart model.

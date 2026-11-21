@@ -242,7 +242,15 @@ async fn complete_with_waits(
         let mut decoder = StreamDecoder::new();
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
-            let bytes = chunk.map_err(|e| e.to_string())?;
+            let bytes = chunk.map_err(|e| {
+                let message = if e.is_timeout() {
+                    format!("{model}: stopped answering while its reply was arriving")
+                } else {
+                    format!("{model}: the connection broke while its reply was arriving: {e}")
+                };
+                eprintln!("escanor: {message}");
+                message
+            })?;
             for piece in decoder.push(&bytes) {
                 on_text(&piece);
             }
