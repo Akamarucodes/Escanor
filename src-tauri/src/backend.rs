@@ -934,6 +934,49 @@ mod silent_server_tests {
         let error = result.expect_err("a silent server never gives an answer");
         assert!(error.contains("model-b"), "the second model should have been tried after the first one timed out: {error}");
     }
+
+    /// A server that answers 200, sends the first piece of an answer, then goes quiet with the rest still owed.
+    fn stalling_server() -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let mut held = Vec::new();
+            for stream in listener.incoming() {
+                if let Ok(mut s) = stream {
+                    let mut buf = [0u8; 8192];
+                    let _ = s.read(&mut buf);
+                    let first = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello, how\",\"role\":\"assistant\"},\"index\":0}]}\n\n";
+                    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: 1000000\r\n\r\n";
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.write_all(first.as_bytes());
+                    let _ = s.flush();
+                    held.push(s);
+                }
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn an_answer_that_stalls_midway_is_named_and_the_next_model_is_not_tried() {
+        let url = stalling_server();
+        let provider: &'static Provider = Box::leak(Box::new(test_provider(url)));
+        let waits = Waits { connect: Duration::from_millis(500), read: Duration::from_millis(300) };
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+            let mut shown = String::new();
+            let result = tauri::async_runtime::block_on(complete_with_waits(provider, "key", &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+            let _ = tx.send((result, shown));
+        });
+        let (result, shown) = rx.recv_timeout(Duration::from_secs(10)).expect("complete_with_waits must give up on a stalled answer, not wait forever");
+        let error = result.expect_err("an answer that stops arriving is an error");
+        assert_eq!(shown, "Hello, how", "the text that did arrive stays shown");
+        assert!(error.contains("model-a"), "the error should name the model that stalled: {error}");
+        assert!(error.contains("while its reply was arriving"), "the error should say the reply stopped midway: {error}");
+        assert!(!error.contains("model-b"), "a second model must not start after text was already shown: {error}");
+    }
 }
 
 #[cfg(test)]
