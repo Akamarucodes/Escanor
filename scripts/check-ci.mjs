@@ -1,8 +1,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
-// CI runs the same gate as the Mac: `npm run gate -- --js-only` on a Linux runner for every push and pull request (cheap), and the Rust half on a macOS runner only when started by hand
-// (macOS minutes count 10x on a private repo, and keyring is built with the apple-native store). Node, Rust and every action are pinned.
+// CI runs the same gate as the Mac: `npm run gate -- --js-only` on a Linux runner for every push and pull request (cheap), and the Rust half on a macOS runner for every push to main and when started by hand,
+// never for pull requests (macOS minutes count 10x on a private repo, and keyring is built with the apple-native store). Node, Rust and every action are pinned.
 const root = resolve(new URL('..', import.meta.url).pathname);
 const rel = (...p) => join(root, ...p);
 const read = (...p) => (existsSync(rel(...p)) ? readFileSync(rel(...p), 'utf8') : '');
@@ -21,7 +21,7 @@ const checks = [
   ['js job runs on ubuntu-latest', /runs-on:\s*ubuntu-latest/.test(js)],
   ['js job runs `npm run gate -- --js-only`', /run:\s*npm run gate -- --js-only/.test(js)],
   ['js job pins Node 22.23.5', /node-version:\s*['"]?22\.23\.5['"]?\s*$/m.test(js)],
-  ['rust job runs on macos-latest and only for a manual run', /runs-on:\s*macos-latest/.test(rust) && /if:\s*github\.event_name == 'workflow_dispatch'/.test(rust)],
+  ['rust job runs on macos-latest for a push to main or a manual run, never for a pull request', /runs-on:\s*macos-latest/.test(rust) && /if:\s*github\.event_name == 'workflow_dispatch' \|\| github\.event_name == 'push'/.test(rust) && !/pull_request/.test(rust)],
   ['rust job installs Rust 1.99.1 and runs `npm run gate`', /rustup toolchain install 1\.99\.1/.test(rust) && /run:\s*npm run gate\s*$/m.test(rust)],
   ['every action is pinned to a 40-character commit SHA', uses.length >= 2 && uses.every((u) => /^[\w.-]+\/[\w.-]+@[0-9a-f]{40}$/.test(u)), uses.filter((u) => !/@[0-9a-f]{40}$/.test(u)).join(', ')],
   ['rust-toolchain.toml pins channel 1.99.1', /channel\s*=\s*"1\.99\.1"/.test(toolchain)],
