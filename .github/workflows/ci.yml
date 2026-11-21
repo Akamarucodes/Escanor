@@ -1,7 +1,7 @@
 name: CI
 
 # The same gate as on the Mac: `npm run gate`. The JS half runs on every push and pull request (Linux, cheap).
-# The Rust half needs macOS (keyring uses the apple-native store; macOS minutes count 10x on a private repo), so it runs only when started by hand from the Actions tab.
+# The Rust half needs macOS (keyring uses the apple-native store; macOS minutes count 10x on a private repo, one run took about 1.5 minutes, so roughly 15 billable minutes), so it runs on every push to main and when started by hand from the Actions tab, never for pull requests.
 on:
   push:
     branches: [main]
@@ -27,7 +27,7 @@ jobs:
       - run: npm run gate -- --js-only
 
   rust:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
