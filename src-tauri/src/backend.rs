@@ -84,7 +84,8 @@ impl Backend for RealBackend<'_> {
         let provider = self.provider;
         let key = load_provider_key(provider, &crate::keystore::load_secret)?;
         let tools = tool_definitions();
-        tauri::async_runtime::block_on(complete_async(provider, &key, messages, &tools, on_text))
+        let headers = headers_for(provider, self.facts);
+        tauri::async_runtime::block_on(complete_async(provider, &key, &headers, messages, &tools, on_text))
     }
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
@@ -174,17 +175,25 @@ impl Backend for RealBackend<'_> {
     }
 }
 
+/// The extra request headers for `provider`: the saved Anthropic workspace ID for Claude, nothing for any other provider
+/// or when there is no store.
+fn headers_for(provider: &Provider, store: Option<&Mutex<Store>>) -> Vec<(&'static str, String)> {
+    let saved = store.and_then(crate::provider::saved_workspace_id);
+    crate::provider::request_headers(provider, saved.as_deref())
+}
+
 /// One streamed model call to `provider`. The models come from `models_for` (a hard task starts with the smart model)
 /// and the next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer
 /// arrives. Each failure and the model that answered are logged to stderr.
 async fn complete_async(
     provider: &Provider,
     key: &str,
+    headers: &[(&'static str, String)],
     messages: &[Value],
     tools: &[Value],
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Vec<Value>, String> {
-    complete_with_waits(provider, key, messages, tools, on_text, MODEL_WAITS).await
+    complete_with_waits(provider, key, headers, messages, tools, on_text, MODEL_WAITS).await
 }
 
 /// How long a model request may stay silent before it is given up on. "connect" limits opening the connection;
@@ -203,6 +212,7 @@ pub const MODEL_WAITS: Waits = Waits { connect: Duration::from_secs(15), read: D
 async fn complete_with_waits(
     provider: &Provider,
     key: &str,
+    headers: &[(&'static str, String)],
     messages: &[Value],
     tools: &[Value],
     on_text: &mut dyn FnMut(&str),
@@ -221,7 +231,11 @@ async fn complete_with_waits(
     for model in models {
         eprintln!("escanor: trying {model}");
         let body = build_agent_body(model, messages, tools);
-        let response = match client.post(provider.url).bearer_auth(key).json(&body).send().await {
+        let mut request = client.post(provider.url).bearer_auth(key);
+        for (name, value) in headers {
+            request = request.header(*name, value.as_str());
+        }
+        let response = match request.json(&body).send().await {
             Ok(r) => r,
             Err(e) => {
                 last_error = if e.is_timeout() { format!("{model}: the server did not answer in time") } else { format!("{model}: {e}") };

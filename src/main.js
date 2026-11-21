@@ -203,16 +203,23 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in the macOS Keychain ================= */
   var keySaved = false;
   var keyProviders = [];
+  var keyWorkspace = { offered: false, value: "" };
   var keyRun = { busy: false, error: "", notice: "" };
-  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun, keyProviders), document); }
+  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun, keyProviders, keyWorkspace), document); }
   function loadProviders() {
     return T.invoke("list_providers").then(function (list) {
       keyProviders = Array.isArray(list) ? list : [];
       drawKey();
     }).catch(function (e) { console.error("list_providers failed", e); });
   }
+  function loadWorkspace() {
+    return T.invoke("get_workspace_id").then(function (w) {
+      keyWorkspace = typeof w === "object" && w !== null ? w : { offered: false, value: "" };
+      drawKey();
+    }).catch(function (e) { console.error("get_workspace_id failed", e); });
+  }
   function loadKey() {
-    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); return loadProviders(); }).catch(function (e) { console.error("api_key_status failed", e); });
+    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); return loadProviders().then(loadWorkspace); }).catch(function (e) { console.error("api_key_status failed", e); });
   }
   function chooseProvider(id) {
     if (keyRun.busy) return;
@@ -243,6 +250,21 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     });
     pasted = "";
   }
+  function saveWorkspace() {
+    if (keyRun.busy) return;
+    var field = $("keyBox").querySelector(".kp-workspace");
+    var typed = field ? field.value : "";
+    keyRun = { busy: true, error: "", notice: "" };
+    drawKey();
+    T.invoke("set_workspace_id", { value: typed }).then(function () {
+      keyRun = { busy: false, error: "", notice: typed.trim() === "" ? "Workspace ID cleared." : "Workspace ID saved." };
+      return loadKey();
+    }).catch(function (e) {
+      console.error("set_workspace_id failed", e);
+      keyRun = { busy: false, error: String(e), notice: "" };
+      return loadKey();
+    });
+  }
   function removeKey() {
     if (keyRun.busy) return;
     keyRun = { busy: true, error: "", notice: "" };
@@ -259,12 +281,14 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   $("keyBox").addEventListener("click", function (ev) {
     if (ev.target.className === "kp-save") saveKey();
     else if (ev.target.className === "kp-remove") removeKey();
+    else if (ev.target.className === "kp-ws-save") saveWorkspace();
   });
   $("keyBox").addEventListener("change", function (ev) {
     if (ev.target.className === "kp-provider") chooseProvider(ev.target.value);
   });
   $("keyBox").addEventListener("keydown", function (ev) {
     if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); saveKey(); }
+    else if (ev.key === "Enter" && ev.target.className === "kp-workspace") { ev.preventDefault(); saveWorkspace(); }
   });
   /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet ================= */
   var setupView = null;

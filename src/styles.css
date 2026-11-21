@@ -300,6 +300,10 @@ button { cursor: pointer; }
 .kp-remove { background: none; border: 1px solid var(--line); color: var(--ink-dim); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
 .kp-provider { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
 .kp-save:disabled, .kp-remove:disabled, .kp-input:disabled, .kp-provider:disabled { opacity: 0.5; cursor: default; }
+.kp-label { font-family: var(--font-mono); font-size: 11px; color: var(--ink); margin-top: 6px; }
+.kp-workspace { flex: 1; min-width: 0; background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+.kp-ws-save { background: none; border: 1px solid var(--glow-soft); color: var(--glow); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
+.kp-ws-save:disabled, .kp-workspace:disabled { opacity: 0.5; cursor: default; }
 .kp-hint { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: var(--ink-dim); }
 .kp-notice { font-family: var(--font-mono); font-size: 10px; color: var(--glow); }
 .kp-error { font-family: var(--font-mono); font-size: 10px; line-height: 1.5; color: #ff8a8a; overflow-wrap: anywhere; }

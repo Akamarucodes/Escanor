@@ -108,6 +108,58 @@ pub fn choose_provider(store: &Mutex<Store>, id: &str) -> Result<(), String> {
     guard.set_provider(id)
 }
 
+/// The header that tells Anthropic which workspace a personal or service account key belongs to.
+pub const WORKSPACE_ID_HEADER: &str = "anthropic-workspace-id";
+
+/// The longest workspace ID Settings accepts.
+const MAX_WORKSPACE_ID: usize = 100;
+
+/// Whether Settings offers the optional workspace ID field for `provider`. Only Claude has one: Anthropic requires the
+/// header for personal and service account keys that are not tied to a workspace (workspace keys work without it).
+pub fn workspace_id_offered(provider: &Provider) -> bool {
+    provider.id == "claude"
+}
+
+/// Checks a workspace ID typed in Settings. Surrounding spaces are removed; an empty value means "none" (clears it).
+/// Only letters, digits, dashes and underscores are accepted, at most 100 characters, so the value is always a safe header value.
+/// The refusal never repeats what was typed.
+pub fn clean_workspace_id(raw: &str) -> Result<Option<String>, String> {
+    let id = raw.trim();
+    if id.is_empty() {
+        return Ok(None);
+    }
+    if id.chars().count() > MAX_WORKSPACE_ID || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err("A workspace ID has only letters, digits, dashes and underscores, and at most 100 characters.".to_string());
+    }
+    Ok(Some(id.to_string()))
+}
+
+/// The extra headers every request to `provider` carries besides the bearer key: the workspace ID header for Claude when a
+/// valid ID is saved, nothing for any other provider.
+pub fn request_headers(provider: &Provider, workspace_id: Option<&str>) -> Vec<(&'static str, String)> {
+    if !workspace_id_offered(provider) {
+        return Vec::new();
+    }
+    match workspace_id.map(clean_workspace_id) {
+        Some(Ok(Some(id))) => vec![(WORKSPACE_ID_HEADER, id)],
+        _ => Vec::new(),
+    }
+}
+
+/// The saved workspace ID. A store that cannot be read gives None, so a database problem never breaks the chat.
+pub fn saved_workspace_id(store: &Mutex<Store>) -> Option<String> {
+    match store.lock() {
+        Ok(guard) => guard.workspace_id().ok().flatten(),
+        Err(_) => None,
+    }
+}
+
+/// Saves the workspace ID typed in Settings (empty clears it). A value `clean_workspace_id` refuses is not saved.
+pub fn save_workspace_id(store: &Mutex<Store>, raw: &str) -> Result<(), String> {
+    let guard = store.lock().map_err(|_| "the settings store is busy".to_string())?;
+    guard.set_workspace_id(raw)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

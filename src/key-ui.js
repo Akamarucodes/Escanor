@@ -24,9 +24,18 @@ function cleanProviders(list) {
   return out;
 }
 
-export function keyState(saved, run, providers) {
+var MAX_WORKSPACE = 100;
+
+/* The optional workspace ID field (only some providers have one): whether to show it and the saved value. */
+function cleanWorkspace(workspace) {
+  var w = typeof workspace === "object" && workspace !== null ? workspace : {};
+  var v = w.value;
+  return { offered: w.offered === true, value: typeof v === "string" ? v.slice(0, MAX_WORKSPACE) : "" };
+}
+
+export function keyState(saved, run, providers, workspace) {
   var r = typeof run === "object" && run !== null ? run : {};
-  return { saved: saved === true, busy: r.busy === true, error: text(r.error), notice: text(r.notice), providers: cleanProviders(providers) };
+  return { saved: saved === true, busy: r.busy === true, error: text(r.error), notice: text(r.notice), providers: cleanProviders(providers), workspace: cleanWorkspace(workspace) };
 }
 
 export function renderKeyPanel(box, state, doc) {
@@ -81,6 +90,26 @@ export function renderKeyPanel(box, state, doc) {
   box.appendChild(row);
 
   box.appendChild(node("div", "kp-hint", current && current.hint ? current.hint : "The key is kept in your Mac's Keychain, never in a file or in the app's chats."));
+  var ws = state.workspace || { offered: false, value: "" };
+  if (ws.offered) {
+    box.appendChild(node("div", "kp-label", "Workspace ID (optional)"));
+    var wsRow = node("div", "kp-row");
+    var wsInput = node("input", "kp-workspace");
+    wsInput.setAttribute("type", "text");
+    wsInput.setAttribute("autocomplete", "off");
+    wsInput.setAttribute("spellcheck", "false");
+    wsInput.setAttribute("aria-label", (current ? current.label : "Provider") + " workspace ID");
+    wsInput.setAttribute("placeholder", "Leave empty unless your key needs it");
+    wsInput.setAttribute("value", ws.value);
+    wsInput.disabled = state.busy;
+    wsRow.appendChild(wsInput);
+    var wsSave = node("button", "kp-ws-save", "Save workspace ID");
+    wsSave.setAttribute("type", "button");
+    wsSave.disabled = state.busy;
+    wsRow.appendChild(wsSave);
+    box.appendChild(wsRow);
+    box.appendChild(node("div", "kp-hint", "Only needed if your key is a personal or service account key that is not tied to a workspace. Keys created inside a workspace work without it."));
+  }
   if (state.notice) box.appendChild(node("div", "kp-notice", state.notice));
   if (state.error) {
     var err = node("div", "kp-error", state.error);

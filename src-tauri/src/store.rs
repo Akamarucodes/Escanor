@@ -249,6 +249,17 @@ impl Store {
         self.meta_set("provider", id)
     }
 
+    /// The Anthropic workspace ID the user saved in Settings, if any (an empty value counts as none).
+    pub fn workspace_id(&self) -> R<Option<String>> {
+        Ok(self.meta_get("anthropic_workspace_id")?.filter(|v| !v.is_empty()))
+    }
+
+    /// Saves the workspace ID after `provider::clean_workspace_id` has checked it; an empty value clears it.
+    pub fn set_workspace_id(&self, raw: &str) -> R<()> {
+        let id = crate::provider::clean_workspace_id(raw)?;
+        self.meta_set("anthropic_workspace_id", id.as_deref().unwrap_or(""))
+    }
+
     /// Whether Escanor addresses the user as "master" (Settings switch). On unless the user switched it off.
     pub fn call_master(&self) -> R<bool> {
         Ok(self.meta_get("call_master")?.as_deref() != Some("0"))

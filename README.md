@@ -29,7 +29,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 | Feature | What you get |
 |---|---|
 | Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. |
-| Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude and OpenAI have not been tried with a working chat yet. |
+| Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude also has an optional Workspace ID field, needed only for a personal or service account key that is not tied to a workspace. Claude and OpenAI have not been tried with a working chat yet. |
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and are not saved in the chat, only a note that a picture was attached. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
 | Build | Writes a small similar feature into a sandbox folder and runs its tests without network access. |
@@ -64,7 +64,7 @@ The model decides which tool to call. The app then shows an Allow card, and the 
 
 Open Settings. It has these sections, in this order:
 
-1. **API key.** Choose a provider (Google Gemini is the default; Anthropic Claude and OpenAI GPT are also listed), paste that provider's key and click Save key. A free Gemini key comes from aistudio.google.com/apikey. Claude and OpenAI bill API use separately, and those two entries have not been tried with a working chat yet. Without a key for the chosen provider, chat shows "No Google Gemini API key is available" (the name in the message is the chosen provider's). Use Replace key or Remove key to change it later.
+1. **API key.** Choose a provider (Google Gemini is the default; Anthropic Claude and OpenAI GPT are also listed), paste that provider's key and click Save key. A free Gemini key comes from aistudio.google.com/apikey. Claude and OpenAI bill API use separately, and those two entries have not been tried with a working chat yet. Without a key for the chosen provider, chat shows "No Google Gemini API key is available" (the name in the message is the chosen provider's). Use Replace key or Remove key to change it later. With Claude chosen, a Workspace ID field appears below the key: fill it only if Anthropic rejects your key because it is not tied to a workspace (a personal or service account key), and leave it empty otherwise. That field has been built to Anthropic's documentation but not tried with a real key.
 2. **Voice.** Choose the voice and use Preview. "Speak replies" turns spoken answers on or off.
 3. **Voice setup.** Voice needs extra parts that are not inside the app. Each shows Installed or Missing. Click Install voice components to install what is missing. This needs an internet connection: it creates a Python environment, installs the speech packages with pip using `/usr/bin/python3` (the Python that comes with Apple's Command Line Tools), and downloads the two voices and the Whisper model. On the author's Mac this took about 3 minutes.
 4. **Activity.** The log of every tool call that reached an Allow prompt, with what you chose and the result.
@@ -82,6 +82,7 @@ The first time you use the microphone, macOS asks for permission.
 | What | Where |
 |---|---|
 | The API keys | The macOS Keychain (service `com.vivekkumar.escanor`), one account per provider: `gemini-api-key`, `anthropic-api-key` and `openai-api-key`. A key is never written to a file and is never shown again in the app. |
+| The optional Claude Workspace ID | The app's database (`escanor.db`), not the Keychain: it names a workspace and is not a secret. It is sent only to Anthropic, only when you saved one. |
 | Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder). |
 | Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. Names that start with a dot (hidden files and folders) are refused. |
 
@@ -157,7 +158,7 @@ Escanor's own code (the Rust app, the voice helper and the page) names only the 
 
 | Address | When | What is sent |
 | --- | --- | --- |
-| generativelanguage.googleapis.com, api.openai.com or api.anthropic.com | Every chat message, only to the provider chosen in Settings | The conversation, attached files and images, saved facts, and your API key as the request's credential |
+| generativelanguage.googleapis.com, api.openai.com or api.anthropic.com | Every chat message, only to the provider chosen in Settings | The conversation, attached files and images, saved facts, and your API key as the request's credential (for Claude, also the Workspace ID if you saved one) |
 | The npm registry (`npx -y rea-agents@6.8.0`) | When an analysis starts and the pinned REA version is not cached | The request to download the package; the analysed folder stays on your Mac |
 | huggingface.co (Piper voices, Whisper model) and PyPI (`pip`) | Only when you click Install voice components in Settings | The download requests |
 

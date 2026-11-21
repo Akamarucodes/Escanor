@@ -8,6 +8,7 @@ Everything on `main` after the published 0.1.0 download. The Claude and OpenAI p
 
 ### Added
 
+- Settings > API key (Claude only): an optional Workspace ID field. Anthropic requires an `anthropic-workspace-id` header for personal and service account keys that are not tied to a workspace; when an ID is saved, Escanor sends that header to Anthropic and to no other provider. The ID accepts letters, digits, dashes and underscores (100 characters at most), is stored in the app's database, and is built to Anthropic's documentation but untested with a real key.
 - THIRD_PARTY_NOTICES.md with the MIT notice for the orb ported from the Elfie assistant.
 - Settings > Personality: a switch "Address me as master" (on by default). Off removes the "master" form of address from the prompt and from the voice Preview sentence; facts you asked Escanor to remember are not rewritten.
 - REA supply chain: `npx` now starts with a cleared environment and gets only a short list of variables (home folder, user, temp folder, language, `PATH`, proxy and certificate settings), so keys and tokens in the app's own environment do not reach it. The pinned package is one constant (`REA_PACKAGE`) with its published sha512 integrity recorded, an offline `check:rea-pin`, and `npm run verify:rea-pin` to compare against the live registry. The README now names the Node range REA declares.

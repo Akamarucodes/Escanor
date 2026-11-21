@@ -32,6 +32,32 @@ pub fn provider_views(selected: &Provider, key_saved: &dyn Fn(&Provider) -> bool
         .collect()
 }
 
+/// The optional workspace ID field as the Settings screen receives it: whether the chosen provider has one, and the saved value.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WorkspaceView {
+    pub offered: bool,
+    pub value: String,
+}
+
+/// The workspace field for `provider`. A provider without the field never shows a value.
+pub fn workspace_view(provider: &Provider, saved: Option<&str>) -> WorkspaceView {
+    let offered = provider::workspace_id_offered(provider);
+    WorkspaceView { offered, value: if offered { saved.unwrap_or("").to_string() } else { String::new() } }
+}
+
+/// The workspace ID field for the chosen provider, with its saved value.
+#[tauri::command]
+pub fn get_workspace_id(store: tauri::State<'_, Mutex<Store>>) -> WorkspaceView {
+    let selected = provider::selected_provider(store.inner());
+    workspace_view(selected, provider::saved_workspace_id(store.inner()).as_deref())
+}
+
+/// Saves the workspace ID typed in Settings (empty clears it).
+#[tauri::command]
+pub fn set_workspace_id(store: tauri::State<'_, Mutex<Store>>, value: String) -> Result<(), String> {
+    provider::save_workspace_id(store.inner(), &value)
+}
+
 /// The providers for the Settings picker, with the chosen one marked and whether a key is saved for each.
 #[tauri::command]
 pub fn list_providers(store: tauri::State<'_, Mutex<Store>>) -> Vec<ProviderView> {
