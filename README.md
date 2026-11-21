@@ -18,11 +18,11 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 ## Screenshots
 
-These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out. The Settings screenshot was taken before the provider picker was added above the API key.
+These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out. In the Settings screenshot the "Address me as master" switch is unticked; it is ticked by default.
 
 ![The Escanor chat screen: the orb, the welcome text, three suggestions and the message box](docs/screenshots/chat.png)
 
-![The Settings window: API key, Voice, and Voice setup with every part Installed](docs/screenshots/settings.png)
+![The Settings window: API key with the provider picker, Voice, Personality, and Voice setup with every part Installed](docs/screenshots/settings.png)
 
 ## What it is
 
