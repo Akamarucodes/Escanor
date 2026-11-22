@@ -82,7 +82,7 @@ impl<'a> RealBackend<'a> {
 impl Backend for RealBackend<'_> {
     fn complete(&mut self, messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
         let provider = self.provider;
-        let key = load_provider_key(provider, &crate::keystore::load_secret)?;
+        let key = load_provider_key(provider, &crate::keystore::load_secret_cached)?;
         let tools = tool_definitions();
         let headers = headers_for(provider, self.facts);
         tauri::async_runtime::block_on(complete_async(provider, &key, &headers, messages, &tools, on_text))

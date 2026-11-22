@@ -1,9 +1,55 @@
 /// Thin wrapper around the macOS Keychain (keyring crate, v1 API).
 /// All functions take service/account so tests can use a throwaway entry.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+/// Keys already read from the Keychain in this run of the app. Every Keychain read can ask for the login password
+/// (an unsigned app is not trusted by the item), so a key is read once per run and then kept in memory, instead of once
+/// per model call. Only successful reads are kept; saving or deleting a key forgets its copy.
+pub struct SecretCache {
+    map: Mutex<HashMap<(String, String), String>>,
+}
+
+impl SecretCache {
+    pub fn new() -> Self {
+        SecretCache { map: Mutex::new(HashMap::new()) }
+    }
+
+    /// The cached key for `service`/`account`, or the result of `load` (cached when it succeeds). The lock is not held while `load` runs.
+    pub fn get_or_load(&self, service: &str, account: &str, load: &dyn Fn(&str, &str) -> Result<String, String>) -> Result<String, String> {
+        let id = (service.to_string(), account.to_string());
+        let hit = { self.map.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned() };
+        if let Some(secret) = hit {
+            return Ok(secret);
+        }
+        let secret = load(service, account)?;
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).insert(id, secret.clone());
+        Ok(secret)
+    }
+
+    /// Drops the cached copy, so the next read goes to the Keychain.
+    pub fn forget(&self, service: &str, account: &str) {
+        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&(service.to_string(), account.to_string()));
+    }
+}
+
+static CACHE: OnceLock<SecretCache> = OnceLock::new();
+
+fn cache() -> &'static SecretCache {
+    CACHE.get_or_init(SecretCache::new)
+}
+
+/// Like `load_secret`, but a key that was already read in this run comes from memory.
+pub fn load_secret_cached(service: &str, account: &str) -> Result<String, String> {
+    cache().get_or_load(service, account, &load_secret)
+}
+
 pub fn save_secret(service: &str, account: &str, secret: &str) -> Result<(), String> {
     let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
-    entry.set_password(secret).map_err(|e| e.to_string())
+    let result = entry.set_password(secret).map_err(|e| e.to_string());
+    cache().forget(service, account);
+    result
 }
 
 pub fn load_secret(service: &str, account: &str) -> Result<String, String> {
@@ -13,7 +59,9 @@ pub fn load_secret(service: &str, account: &str) -> Result<String, String> {
 
 pub fn delete_secret(service: &str, account: &str) -> Result<(), String> {
     let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
-    entry.delete_credential().map_err(|e| e.to_string())
+    let result = entry.delete_credential().map_err(|e| e.to_string());
+    cache().forget(service, account);
+    result
 }
 
 #[cfg(test)]

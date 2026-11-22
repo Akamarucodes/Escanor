@@ -4,6 +4,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Changed
+
+- Fewer macOS Keychain reads, so fewer password prompts. Settings no longer reads your keys to show "key saved": the app records that when you save or remove a key (the first run after this update asks the Keychain once per provider, then remembers). The chat reads a key from the Keychain once per run of the app instead of once per model call. An app that is not code signed is not trusted by the Keychain item, so macOS can still ask once after each new install.
+
 ## 0.2.0 - 2026-11-22
 
 Published as a GitHub Release with an Apple Silicon `.dmg`. It is not signed or notarized. Everything that changed since the 0.1.0 download. The Claude and OpenAI providers are untested end to end: the OpenAI request reaches OpenAI but the maintainer's key had no credits, and no Anthropic key has been tried.

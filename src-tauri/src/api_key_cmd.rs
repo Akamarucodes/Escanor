@@ -2,14 +2,51 @@
 // The rules for a pasted key live in api_key.rs (tested there). Tests are written before the code (red first).
 
 use crate::chat::KEYCHAIN_SERVICE;
-use crate::keystore::{delete_secret, load_secret, save_secret};
+use crate::keystore::{delete_secret, load_secret_cached, save_secret};
 use crate::provider::selected_provider;
 use crate::store::Store;
 use std::sync::Mutex;
 
 /// Is a key saved under `service`/`account`?
 pub fn key_saved(service: &str, account: &str) -> bool {
-    load_secret(service, account).is_ok()
+    load_secret_cached(service, account).is_ok()
+}
+
+/// Whether a key is saved for `account`, without reading the Keychain when the app already knows: the answer recorded in the
+/// store is used. Only when nothing is recorded yet (first run after an update) is `probe` called (it reads the Keychain),
+/// and its answer is recorded so it is asked once.
+pub fn saved_status(store: &Mutex<Store>, account: &str, probe: &dyn Fn() -> bool) -> bool {
+    let known = match store.lock() {
+        Ok(guard) => guard.key_saved_flag(account).ok().flatten(),
+        Err(_) => None,
+    };
+    if let Some(saved) = known {
+        return saved;
+    }
+    let answer = probe();
+    record_saved(store, account, answer);
+    answer
+}
+
+/// Records whether a key is saved for `account`. A store problem is ignored: the next status check asks the Keychain again.
+pub fn record_saved(store: &Mutex<Store>, account: &str, saved: bool) {
+    if let Ok(guard) = store.lock() {
+        let _ = guard.set_key_saved_flag(account, saved);
+    }
+}
+
+/// `save_key`, and on success record that a key is saved.
+pub fn save_and_record(store: &Mutex<Store>, service: &str, account: &str, raw: &str) -> Result<(), String> {
+    save_key(service, account, raw)?;
+    record_saved(store, account, true);
+    Ok(())
+}
+
+/// `remove_key`, and on success record that no key is saved.
+pub fn remove_and_record(store: &Mutex<Store>, service: &str, account: &str) -> Result<(), String> {
+    remove_key(service, account)?;
+    record_saved(store, account, false);
+    Ok(())
 }
 
 /// Checks the pasted key with `clean_key`, then saves it (replacing an older one). A refused key saves nothing.
@@ -29,19 +66,20 @@ pub fn remove_key(service: &str, account: &str) -> Result<(), String> {
 /// True when a key is saved for the provider chosen in Settings (the key itself is never sent to the UI).
 #[tauri::command]
 pub fn api_key_status(store: tauri::State<'_, Mutex<Store>>) -> bool {
-    key_saved(KEYCHAIN_SERVICE, selected_provider(store.inner()).account)
+    let account = selected_provider(store.inner()).account;
+    saved_status(store.inner(), account, &|| key_saved(KEYCHAIN_SERVICE, account))
 }
 
 /// Saves the key the user pasted into Settings for the chosen provider.
 #[tauri::command]
 pub fn save_api_key(store: tauri::State<'_, Mutex<Store>>, key: String) -> Result<(), String> {
-    save_key(KEYCHAIN_SERVICE, selected_provider(store.inner()).account, &key)
+    save_and_record(store.inner(), KEYCHAIN_SERVICE, selected_provider(store.inner()).account, &key)
 }
 
 /// Removes the saved key of the chosen provider.
 #[tauri::command]
 pub fn remove_api_key(store: tauri::State<'_, Mutex<Store>>) -> Result<(), String> {
-    remove_key(KEYCHAIN_SERVICE, selected_provider(store.inner()).account)
+    remove_and_record(store.inner(), KEYCHAIN_SERVICE, selected_provider(store.inner()).account)
 }
 
 #[cfg(test)]

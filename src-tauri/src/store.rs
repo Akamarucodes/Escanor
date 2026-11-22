@@ -249,6 +249,21 @@ impl Store {
         self.meta_set("provider", id)
     }
 
+    /// Whether the app recorded that a key is saved for `account` (`None` = never recorded). Asking this does not touch the Keychain,
+    /// so Settings can show the key status without a password prompt.
+    pub fn key_saved_flag(&self, account: &str) -> R<Option<bool>> {
+        Ok(match self.meta_get(&format!("key_saved_{account}"))?.as_deref() {
+            Some("1") => Some(true),
+            Some("0") => Some(false),
+            _ => None,
+        })
+    }
+
+    /// Records whether a key is saved for `account`.
+    pub fn set_key_saved_flag(&self, account: &str, saved: bool) -> R<()> {
+        self.meta_set(&format!("key_saved_{account}"), if saved { "1" } else { "0" })
+    }
+
     /// The Anthropic workspace ID the user saved in Settings, if any (an empty value counts as none).
     pub fn workspace_id(&self) -> R<Option<String>> {
         Ok(self.meta_get("anthropic_workspace_id")?.filter(|v| !v.is_empty()))

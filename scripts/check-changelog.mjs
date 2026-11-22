@@ -34,7 +34,7 @@ const checks = [
   ['the current release records that sandbox writes refuse names that start with a dot', (() => { const u = current; return /starts? with `\.`/.test(u) && /backslash/i.test(u); })()],
   ['the current release records that the run-tests card lists the test files and that only those files run', (() => { const u = current; return /run-tests card/i.test(u) && /\*\.test\.js/.test(u) && /only those files/i.test(u); })()],
   ['the current release section says it is published as a GitHub Release', /(published|GitHub Release)/i.test(current)],
-  ['the Unreleased section is empty (nothing after the current release yet)', (() => { const u = text.split('\n## Unreleased')[1]; return u !== undefined && u.split('\n## ')[0].trim() === ''; })()],
+  ['the Unreleased section comes right after the title and before the current release', h2[0] === '## Unreleased' && h2[1] !== undefined && h2[1].startsWith('## ' + version + ' - ')],
   ['the current release section records the optional Anthropic workspace ID', /workspace ID/i.test(current)],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],

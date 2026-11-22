@@ -62,7 +62,7 @@ pub fn set_workspace_id(store: tauri::State<'_, Mutex<Store>>, value: String) ->
 #[tauri::command]
 pub fn list_providers(store: tauri::State<'_, Mutex<Store>>) -> Vec<ProviderView> {
     let selected = provider::selected_provider(store.inner());
-    provider_views(selected, &|p| crate::api_key_cmd::key_saved(KEYCHAIN_SERVICE, p.account))
+    provider_views(selected, &|p| crate::api_key_cmd::saved_status(store.inner(), p.account, &|| crate::api_key_cmd::key_saved(KEYCHAIN_SERVICE, p.account)))
 }
 
 /// Saves the provider the user picked.
