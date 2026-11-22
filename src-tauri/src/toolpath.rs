@@ -298,6 +298,31 @@ mod tests {
         );
     }
 
+    // ---- start_error (what the user reads when npx or node cannot be started)
+    #[test]
+    fn a_program_that_is_not_found_gives_the_node_missing_message() {
+        let e = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let m = start_error("npx", &e);
+        assert_eq!(m, NODE_MISSING);
+        assert!(m.starts_with("Node.js is not installed, or Escanor cannot find it."));
+        assert!(m.contains("nodejs.org") && m.contains("reopen"));
+    }
+
+    #[test]
+    fn another_start_failure_keeps_the_program_name_and_the_system_text() {
+        let e = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let m = start_error("npx", &e);
+        assert!(m.starts_with("cannot start npx: "), "{m}");
+        assert!(m.contains(&e.to_string()));
+        assert!(!m.contains("nodejs.org"));
+    }
+
+    #[test]
+    fn a_real_spawn_of_a_program_that_does_not_exist_gives_the_node_missing_message() {
+        let e = std::process::Command::new("escanor-no-such-program-xyz").env("PATH", "/nonexistent").spawn().unwrap_err();
+        assert_eq!(start_error("npx", &e), NODE_MISSING);
+    }
+
     // ---- tools_found_in
     #[test]
     fn tools_found_in_needs_both_node_and_npx() {
