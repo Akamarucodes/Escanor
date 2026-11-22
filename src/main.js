@@ -1,8 +1,10 @@
 import { ANALYZE, toolLabel, doneLabel, statusFor, approvalView, testView, savedEvidence, messageParts, mapTree, analysisDetail } from "./tools-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
-import { panelState, renderVoicePanel } from "./voice-ui.js";
-import { setupState, renderSetupPanel } from "./setup-ui.js";
+import { renderVoicePanel } from "./voice-ui.js";
+import { createVoiceController } from "./voice-ctl.js";
+import { renderSetupPanel } from "./setup-ui.js";
+import { createSetupController } from "./setup-ctl.js";
 import { renderKeyPanel } from "./key-ui.js";
 import { createKeyController } from "./key-ctl.js";
 import { armReveal } from "./reveal.js";
@@ -179,28 +181,24 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   var open = [], active = null, busy = false, view = "chat";
   var T = window.__TAURI__.core;
 
-  /* ================= Voice (P9): Piper speaks replies; the panel in Settings picks the voice ================= */
-  var voiceList = [];
-  var speaking = false; /* stays false until playback is tracked for real (a later step), so the button always says Preview */
+  /* ================= Voice (P9): Piper speaks replies; the panel in Settings picks the voice. The logic is in voice-ctl.js ================= */
   function readSpeakOn() { try { return localStorage.getItem("escanor.speakReplies") === "1"; } catch (e) { return false; } }
-  var speakOn = readSpeakOn();
-  function saveSpeakOn() { try { localStorage.setItem("escanor.speakReplies", speakOn ? "1" : "0"); } catch (e) { /* the switch still works until the app restarts */ } }
-  function drawVoice() { renderVoicePanel($("voiceBox"), panelState(voiceList, { speakOn: speakOn, speaking: speaking }), document); }
-  function loadVoices() {
-    return T.invoke("list_voices").then(function (list) { voiceList = list; drawVoice(); }).catch(function (e) { console.error("list_voices failed", e); });
-  }
-  function stopSpeech() { T.invoke("stop_speaking").catch(function (e) { console.error("stop_speaking failed", e); }); }
-  function speakReply(text, host) {
-    return T.invoke("speak", { text: text }).then(function (r) {
-      if (r && r.spoken && host) {
-        var note = document.createElement("div"); note.className = "voice-note"; note.textContent = r.credit; host.appendChild(note);
-      }
-    }).catch(function (e) {
-      console.error("speak failed", e);
-      setStatus("VOICE ERROR: " + String(e).slice(0, 80));
+  function saveSpeakOn(on) { try { localStorage.setItem("escanor.speakReplies", on ? "1" : "0"); } catch (e) { /* the switch still works until the app restarts */ } }
+  var voiceCtl = createVoiceController({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    render: function (state) { renderVoicePanel($("voiceBox"), state, document); },
+    store: { read: readSpeakOn, write: saveSpeakOn },
+    master: function () { return callMaster; },
+    showCredit: function (host, text) { var note = document.createElement("div"); note.className = "voice-note"; note.textContent = text; host.appendChild(note); },
+    onSpeakError: function (m) {
+      setStatus("VOICE ERROR: " + m);
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
-    });
-  }
+    },
+    log: function (m, e) { console.error(m, e); }
+  });
+  function loadVoices() { return voiceCtl.load(); }
+  function stopSpeech() { voiceCtl.stop(); }
+  function speakReply(text, host) { return voiceCtl.speak(text, host); }
   /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in the macOS Keychain. The logic is in key-ctl.js ================= */
   var keyCtl = createKeyController({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
@@ -220,46 +218,26 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); keyCtl.save(); }
     else if (ev.key === "Enter" && ev.target.className === "kp-workspace") { ev.preventDefault(); keyCtl.saveWorkspace(); }
   });
-  /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet ================= */
-  var setupView = null;
-  var setupRun = { running: false, line: "", error: "" };
-  function drawSetup() { renderSetupPanel($("setupBox"), setupState(setupView, setupRun), document); }
-  function loadSetup() {
-    return T.invoke("voice_setup_status").then(function (v) { setupView = v; drawSetup(); }).catch(function (e) { console.error("voice_setup_status failed", e); });
-  }
-  function runSetup() {
-    if (setupRun.running) return;
-    setupRun = { running: true, line: "Starting...", error: "" };
-    drawSetup();
-    var progress = new window.__TAURI__.core.Channel();
-    progress.onmessage = function (p) { setupRun.line = p.line; drawSetup(); };
-    T.invoke("run_voice_setup", { onProgress: progress }).then(function () {
-      setupRun = { running: false, line: "", error: "" };
-      return loadSetup().then(function () { return loadVoices(); });
-    }).catch(function (e) {
-      console.error("run_voice_setup failed", e);
-      setupRun = { running: false, line: "", error: String(e) };
-      drawSetup();
-      loadSetup();
-    });
-  }
+  /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet. The logic is in setup-ctl.js ================= */
+  var setupCtl = createSetupController({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    channel: function () { return new window.__TAURI__.core.Channel(); },
+    render: function (state) { renderSetupPanel($("setupBox"), state, document); },
+    onInstalled: function () { return loadVoices(); },
+    log: function (m, e) { console.error(m, e); }
+  });
+  function loadSetup() { return setupCtl.load(); }
   $("setupBox").addEventListener("click", function (ev) {
-    if (ev.target.className === "sp-install") runSetup();
+    if (ev.target.className === "sp-install") setupCtl.run();
   });
   $("voiceBox").addEventListener("change", function (ev) {
     var t = ev.target;
-    if (t.className === "vp-select") {
-      T.invoke("set_voice_choice", { id: t.value }).then(function () { return loadVoices(); }).catch(function (e) { console.error("set_voice_choice failed", e); loadVoices(); });
-    } else if (t.className === "vp-auto") {
-      speakOn = t.checked === true; saveSpeakOn();
-      if (!speakOn) stopSpeech();
-      drawVoice();
-    }
+    if (t.className === "vp-select") voiceCtl.choose(t.value);
+    else if (t.className === "vp-auto") voiceCtl.setAuto(t.checked);
   });
   $("voiceBox").addEventListener("click", function (ev) {
     if (ev.target.className !== "vp-preview") return;
-    var sel = voiceList.filter(function (v) { return v.selected; })[0];
-    if (sel) speakReply((callMaster ? "Greetings, master. This is " : "Hello. This is ") + sel.name + ".", null);
+    voiceCtl.preview();
   });
   function persistTabs() { T.invoke("set_tabs", { open: open, active: active }).catch(function (e) { console.error("set_tabs failed", e); }); }
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
@@ -462,7 +440,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
         c.msgs.push({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews), t: reply });
         T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: reply, steps: steps, ev: savedEvidence(evidence, testViews) } }).catch(function (e) { console.error("add_message failed", e); });
       }
-      if (!failed && reply && speakOn) speakReply(reply, el);
+      if (!failed && reply && voiceCtl.isOn()) speakReply(reply, el);
       orb.clearTool(performance.now());
       world.mode = "idle"; setStatus(""); busy = false;
     }
