@@ -28,6 +28,7 @@
     "check:key-ui": "node scripts/check-key-ui.mjs",
     "check:key-wiring": "node scripts/check-key-wiring.mjs",
     "check:key-ctl": "node scripts/check-key-ctl.mjs",
+    "check:keychain-reads": "node scripts/check-keychain-reads.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
     "check:saved-tests": "node scripts/check-saved-tests.mjs",

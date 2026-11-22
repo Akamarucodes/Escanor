@@ -1478,3 +1478,39 @@ mod workspace_id_tests {
         assert_eq!(store.workspace_id().unwrap(), Some("wrkspc_1".to_string()));
     }
 }
+
+#[cfg(test)]
+mod key_saved_flag_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_store_does_not_know_whether_a_key_is_saved() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.key_saved_flag("gemini").unwrap(), None);
+    }
+
+    #[test]
+    fn a_recorded_answer_is_remembered_per_account() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_key_saved_flag("gemini", true).unwrap();
+        store.set_key_saved_flag("claude", false).unwrap();
+        assert_eq!(store.key_saved_flag("gemini").unwrap(), Some(true));
+        assert_eq!(store.key_saved_flag("claude").unwrap(), Some(false));
+        assert_eq!(store.key_saved_flag("openai").unwrap(), None);
+    }
+
+    #[test]
+    fn a_later_answer_replaces_an_earlier_one() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_key_saved_flag("gemini", true).unwrap();
+        store.set_key_saved_flag("gemini", false).unwrap();
+        assert_eq!(store.key_saved_flag("gemini").unwrap(), Some(false));
+    }
+
+    #[test]
+    fn an_unreadable_value_counts_as_unknown() {
+        let store = Store::open_in_memory().unwrap();
+        store.meta_set("key_saved_gemini", "banana").unwrap();
+        assert_eq!(store.key_saved_flag("gemini").unwrap(), None);
+    }
+}

@@ -97,3 +97,82 @@ mod tests {
         assert!(!err.contains("LEAKCHECK"), "{err}");
     }
 }
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use std::cell::Cell;
+
+    fn store() -> Mutex<Store> {
+        Mutex::new(Store::open_in_memory().unwrap())
+    }
+
+    #[test]
+    fn when_nothing_is_recorded_the_keychain_is_asked_once_and_the_answer_is_recorded() {
+        let s = store();
+        let asked = Cell::new(0);
+        let probe = || { asked.set(asked.get() + 1); true };
+        assert!(saved_status(&s, "gemini", &probe));
+        assert!(saved_status(&s, "gemini", &probe));
+        assert!(saved_status(&s, "gemini", &probe));
+        assert_eq!(asked.get(), 1);
+    }
+
+    #[test]
+    fn a_recorded_no_is_believed_without_asking_the_keychain() {
+        let s = store();
+        record_saved(&s, "claude", false);
+        let asked = Cell::new(0);
+        let probe = || { asked.set(asked.get() + 1); true };
+        assert!(!saved_status(&s, "claude", &probe));
+        assert_eq!(asked.get(), 0);
+    }
+
+    #[test]
+    fn a_recorded_yes_is_believed_without_asking_the_keychain() {
+        let s = store();
+        record_saved(&s, "gemini", true);
+        let probe = || -> bool { panic!("the Keychain must not be asked") };
+        assert!(saved_status(&s, "gemini", &probe));
+    }
+
+    #[test]
+    fn a_keychain_answer_of_no_is_recorded_too() {
+        let s = store();
+        let asked = Cell::new(0);
+        let probe = || { asked.set(asked.get() + 1); false };
+        assert!(!saved_status(&s, "openai", &probe));
+        assert!(!saved_status(&s, "openai", &probe));
+        assert_eq!(asked.get(), 1);
+    }
+
+    #[test]
+    fn recording_for_one_account_does_not_change_another() {
+        let s = store();
+        record_saved(&s, "gemini", true);
+        let probe = || false;
+        assert!(!saved_status(&s, "claude", &probe));
+    }
+
+    #[test]
+    fn saving_a_key_records_yes_and_removing_it_records_no() {
+        let s = store();
+        let a = format!("statustest-{}", std::process::id());
+        save_and_record(&s, SERVICE_FOR_TESTS, &a, "AIzaSy-test-key-123").unwrap();
+        let never = || -> bool { panic!("the Keychain must not be asked") };
+        assert!(saved_status(&s, &a, &never));
+        remove_and_record(&s, SERVICE_FOR_TESTS, &a).unwrap();
+        assert!(!saved_status(&s, &a, &never));
+    }
+
+    #[test]
+    fn a_refused_key_records_nothing() {
+        let s = store();
+        let a = format!("statusbad-{}", std::process::id());
+        assert!(save_and_record(&s, SERVICE_FOR_TESTS, &a, "has a space").is_err());
+        let probe = || false;
+        assert!(!saved_status(&s, &a, &probe));
+    }
+
+    const SERVICE_FOR_TESTS: &str = "com.vivekkumar.escanor.test";
+}
