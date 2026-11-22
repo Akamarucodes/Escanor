@@ -8,7 +8,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 | | |
 |---|---|
-| Version | 0.1.0 |
+| Version | 0.2.0 |
 | Platform | macOS on Apple Silicon (arm64) |
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
@@ -56,7 +56,7 @@ The model decides which tool to call. The app then shows an Allow card, and the 
 
 ## Install
 
-1. Open `escanor_0.1.0_aarch64.dmg` and drag `escanor.app` into Applications.
+1. Open `escanor_0.2.0_aarch64.dmg` and drag `escanor.app` into Applications.
 2. The app is for Apple Silicon Macs only. It will not run on an Intel Mac.
 3. The app is not signed with an Apple Developer ID and is not notarized, so macOS may refuse to open it the first time. If that happens, allow it under System Settings > Privacy & Security. This has not been tested on another Mac yet; it was only run on the Mac it was built on.
 
@@ -107,7 +107,7 @@ npm run tauri dev
 npm run tauri build -- --bundles dmg
 ```
 
-The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.1.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
+The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.2.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
 ### 3. Run the checks
 

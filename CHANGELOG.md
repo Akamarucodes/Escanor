@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Everything on `main` after the published 0.1.0 download. The Claude and OpenAI providers are untested end to end: the OpenAI request reaches OpenAI but the maintainer's key had no credits, and no Anthropic key has been tried.
+## 0.2.0 - 2026-11-22
+
+Published as a GitHub Release with an Apple Silicon `.dmg`. It is not signed or notarized. Everything that changed since the 0.1.0 download. The Claude and OpenAI providers are untested end to end: the OpenAI request reaches OpenAI but the maintainer's key had no credits, and no Anthropic key has been tried.
 
 ### Added
 
