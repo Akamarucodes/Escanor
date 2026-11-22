@@ -3,7 +3,8 @@ import { renderMarkdown } from "./markdown.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail, renderOverlay } from "./overlay.js";
 import { panelState, renderVoicePanel } from "./voice-ui.js";
 import { setupState, renderSetupPanel } from "./setup-ui.js";
-import { keyState, renderKeyPanel } from "./key-ui.js";
+import { renderKeyPanel } from "./key-ui.js";
+import { createKeyController } from "./key-ctl.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
@@ -200,95 +201,24 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
     });
   }
-  /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in the macOS Keychain ================= */
-  var keySaved = false;
-  var keyProviders = [];
-  var keyWorkspace = { offered: false, value: "" };
-  var keyRun = { busy: false, error: "", notice: "" };
-  function drawKey() { renderKeyPanel($("keyBox"), keyState(keySaved, keyRun, keyProviders, keyWorkspace), document); }
-  function loadProviders() {
-    return T.invoke("list_providers").then(function (list) {
-      keyProviders = Array.isArray(list) ? list : [];
-      drawKey();
-    }).catch(function (e) { console.error("list_providers failed", e); });
-  }
-  function loadWorkspace() {
-    return T.invoke("get_workspace_id").then(function (w) {
-      keyWorkspace = typeof w === "object" && w !== null ? w : { offered: false, value: "" };
-      drawKey();
-    }).catch(function (e) { console.error("get_workspace_id failed", e); });
-  }
-  function loadKey() {
-    return T.invoke("api_key_status").then(function (saved) { keySaved = saved === true; drawKey(); return loadProviders().then(loadWorkspace); }).catch(function (e) { console.error("api_key_status failed", e); });
-  }
-  function chooseProvider(id) {
-    if (keyRun.busy) return;
-    keyRun = { busy: true, error: "", notice: "" };
-    drawKey();
-    T.invoke("set_provider_choice", { id: id }).then(function () {
-      keyRun = { busy: false, error: "", notice: "" };
-      return loadKey();
-    }).catch(function (e) {
-      console.error("set_provider_choice failed", e);
-      keyRun = { busy: false, error: String(e), notice: "" };
-      return loadKey();
-    });
-  }
-  function saveKey() {
-    if (keyRun.busy) return;
-    var field = $("keyBox").querySelector(".kp-input");
-    var pasted = field ? field.value : "";
-    keyRun = { busy: true, error: "", notice: "" };
-    drawKey();
-    T.invoke("save_api_key", { key: pasted }).then(function () {
-      keyRun = { busy: false, error: "", notice: "Key saved." };
-      return loadKey();
-    }).catch(function (e) {
-      console.error("save_api_key failed", e);
-      keyRun = { busy: false, error: String(e), notice: "" };
-      drawKey();
-    });
-    pasted = "";
-  }
-  function saveWorkspace() {
-    if (keyRun.busy) return;
-    var field = $("keyBox").querySelector(".kp-workspace");
-    var typed = field ? field.value : "";
-    keyRun = { busy: true, error: "", notice: "" };
-    drawKey();
-    T.invoke("set_workspace_id", { value: typed }).then(function () {
-      keyRun = { busy: false, error: "", notice: typed.trim() === "" ? "Workspace ID cleared." : "Workspace ID saved." };
-      return loadKey();
-    }).catch(function (e) {
-      console.error("set_workspace_id failed", e);
-      keyRun = { busy: false, error: String(e), notice: "" };
-      return loadKey();
-    });
-  }
-  function removeKey() {
-    if (keyRun.busy) return;
-    keyRun = { busy: true, error: "", notice: "" };
-    drawKey();
-    T.invoke("remove_api_key").then(function () {
-      keyRun = { busy: false, error: "", notice: "Key removed." };
-      return loadKey();
-    }).catch(function (e) {
-      console.error("remove_api_key failed", e);
-      keyRun = { busy: false, error: String(e), notice: "" };
-      drawKey();
-    });
-  }
+  /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in the macOS Keychain. The logic is in key-ctl.js ================= */
+  var keyCtl = createKeyController({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    box: function () { return $("keyBox"); },
+    render: function (state) { renderKeyPanel($("keyBox"), state, document); },
+    log: function (m, e) { console.error(m, e); }
+  });
   $("keyBox").addEventListener("click", function (ev) {
-    if (ev.target.className === "kp-save") saveKey();
-    else if (ev.target.className === "kp-remove") removeKey();
-    else if (ev.target.className === "kp-ws-save") saveWorkspace();
+    if (ev.target.className === "kp-save") keyCtl.save();
+    else if (ev.target.className === "kp-remove") keyCtl.remove();
+    else if (ev.target.className === "kp-ws-save") keyCtl.saveWorkspace();
   });
   $("keyBox").addEventListener("change", function (ev) {
-    if (ev.target.className === "kp-provider") chooseProvider(ev.target.value);
+    if (ev.target.className === "kp-provider") keyCtl.choose(ev.target.value);
   });
   $("keyBox").addEventListener("keydown", function (ev) {
-    if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); saveKey(); }
-    else if (ev.key === "Enter" && ev.target.className === "kp-workspace") { ev.preventDefault(); saveWorkspace(); }
+    if (ev.key === "Enter" && ev.target.className === "kp-input") { ev.preventDefault(); keyCtl.save(); }
+    else if (ev.key === "Enter" && ev.target.className === "kp-workspace") { ev.preventDefault(); keyCtl.saveWorkspace(); }
   });
   /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet ================= */
   var setupView = null;
@@ -847,7 +777,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var want = ev.target.checked === true;
     T.invoke("set_call_master", { on: want }).then(function () { callMaster = want; }).catch(function (e) { console.error("set_call_master failed", e); $("personaMaster").checked = callMaster; });
   });
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); loadKey(); loadPersona(); }
+  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); keyCtl.load(); loadPersona(); }
   function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
