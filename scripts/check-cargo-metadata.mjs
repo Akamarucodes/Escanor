@@ -28,7 +28,7 @@ const checks = [
   ['readme is README.md and that file is one level up', /^readme\s*=\s*"\.\.\/README\.md"/m.test(pkgSection)],
   ['publish = false (this crate is an app, not for crates.io)', /^publish\s*=\s*false/m.test(pkgSection)],
   ['Cargo.toml does not claim a licence the repo does not have', !/^license(-file)?\s*=/m.test(pkgSection)],
-  ['package name and version still match package.json', field('name') === 'escanor' && /"version":\s*"0\.1\.0"/.test(pkg) && field('version') === '0.1.0'],
+  ['package name and version still match package.json', field('name') === 'escanor' && /"version":\s*"0\.2\.0"/.test(pkg) && field('version') === '0.2.0'],
   ['package.json lists this check as check:cargo-metadata', /"check:cargo-metadata":\s*"node scripts\/check-cargo-metadata\.mjs"/.test(pkg)],
 ];
 
