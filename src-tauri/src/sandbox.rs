@@ -284,7 +284,7 @@ fn installed_node_version() -> Result<(u32, u32, u32), String> {
         .output()
         .map_err(|e| format!("cannot start node to read its version ({SANDBOX_EXEC}): {e}"))?;
     if !output.status.success() {
-        return Err("cannot run `node --version`; is Node.js installed? Install it and open the app again".to_string());
+        return Err(crate::toolpath::NODE_MISSING.to_string());
     }
     let text = String::from_utf8_lossy(&output.stdout);
     parse_node_version(&text).ok_or_else(|| format!("cannot read the Node version from {:?}", text.trim()))

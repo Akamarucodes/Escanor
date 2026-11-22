@@ -135,6 +135,19 @@ pub fn build_app_path(env_path: &str, home: &Path, probe: impl FnOnce() -> Optio
     combine(env_path, probe().as_deref(), home)
 }
 
+/// What the user reads when Node.js cannot be found. Analyses (`npx`) and test runs (`node`) both need it; it is not bundled.
+pub const NODE_MISSING: &str = "Node.js is not installed, or Escanor cannot find it. Analyses and test runs need it. Install Node.js (version 22.13 or newer) from nodejs.org, then quit and reopen Escanor.";
+
+/// The message for a program that could not be started: the Node.js message when the program was not found, otherwise the
+/// program name with the system's own text.
+pub fn start_error(program: &str, e: &std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        NODE_MISSING.to_string()
+    } else {
+        format!("cannot start {program}: {e}")
+    }
+}
+
 /// The PATH to give to `npx` and `node`, worked out on first use and kept.
 pub fn cached_app_path() -> &'static str {
     static CACHE: OnceLock<String> = OnceLock::new();

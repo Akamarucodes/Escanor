@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Changed
 
+- A clear message when Node.js is missing. An analysis or a test run on a Mac without Node.js now says "Node.js is not installed, or Escanor cannot find it" and what to do (install Node.js 22.13 or newer from nodejs.org, then quit and reopen Escanor), instead of "cannot start npx" or a bare `node --version` failure. Other start failures keep the program name and the system text.
 - Fewer macOS Keychain reads, so fewer password prompts. Settings no longer reads your keys to show "key saved": the app records that when you save or remove a key (the first run after this update asks the Keychain once per provider, then remembers). The chat reads a key from the Keychain once per run of the app instead of once per model call. An app that is not code signed is not trusted by the Keychain item, so macOS can still ask once after each new install.
 
 ## 0.2.0 - 2026-11-22

@@ -471,7 +471,7 @@ pub fn run_analysis(
         .stdout(Stdio::from(stdout_file))
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| format!("cannot start npx (is Node installed and on PATH?): {e}"))?;
+        .map_err(|e| crate::toolpath::start_error("npx", &e))?;
     let stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
 
     let (tx, rx) = mpsc::channel::<String>();
