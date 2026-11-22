@@ -9,7 +9,7 @@ const checks = [
   ['main.js: the live reply container is a div.md', main.includes('var p = document.createElement("div"); p.className = "md"; el.appendChild(p);')],
   ['main.js: streaming re-renders with renderMarkdown(p, reply)', main.includes('reply += ev.text; renderMarkdown(p, reply);')],
   ['main.js: the old streaming textContent line is gone', !main.includes('reply += ev.text; p.textContent = reply;')],
-  ['main.js: the Error fallback stays plain text', main.includes('p.textContent = "Error: " + err')],
+  ['main.js: a failed run goes through showRunFailure, which shows the error as plain text and keeps a half answer (src/failure.js)', main.includes('showRunFailure(document, el, p, reply, err)') && !main.includes('p.textContent = "Error: "')],
   ['main.js: no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['main.js: a click on a link inside #msgs is prevented (the app window cannot navigate)', /\$\("msgs"\)\.addEventListener\("click"[\s\S]{0,300}preventDefault\(\)/.test(main)],
   ['styles.css: spacing between blocks (.md > * + *)', css.includes('.md > * + * {')],

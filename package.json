@@ -30,6 +30,8 @@
     "check:key-ctl": "node scripts/check-key-ctl.mjs",
     "check:voice-ctl": "node scripts/check-voice-ctl.mjs",
     "check:setup-ctl": "node scripts/check-setup-ctl.mjs",
+    "check:failure": "node scripts/check-failure.mjs",
+    "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:keychain-reads": "node scripts/check-keychain-reads.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
