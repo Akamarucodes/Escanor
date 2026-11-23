@@ -11,7 +11,9 @@ const version = JSON.parse(pkg).version;
 const lines = text.split('\n');
 const h2 = lines.filter((l) => l.startsWith('## '));
 const h3 = lines.filter((l) => l.startsWith('### ')).map((l) => l.slice(4).trim());
-const current = (text.split('\n## ' + version + ' - ')[1] || '').split('\n## ')[0];
+const section = (v) => (text.split('\n## ' + v + ' - ')[1] || '').split('\n## ')[0];
+const current = section(version);
+const v020 = section('0.2.0');
 const hashes = [...new Set([...text.matchAll(/\(([0-9a-f]{7})(?:[, ][^)]*)?\)/g)].map((m) => m[1]))];
 
 const git = (...args) => { try { return execFileSync('git', args, { cwd: root.pathname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
@@ -24,18 +26,20 @@ const checks = [
   ['CHANGELOG.md exists', exists],
   ['it starts with the title "# Changelog"', lines[0] === '# Changelog'],
   ['the first version section is "## Unreleased"', h2[0] === '## Unreleased'],
-  ['the current package.json version has a dated section', h2.includes('## ' + version + ' - 2026-11-22')],
+  ['the current package.json version has a dated section', h2.some((l) => new RegExp('^## ' + version.replace(/\./g, '\\.') + ' - \\d{4}-\\d{2}-\\d{2}$').test(l))],
+  ['version 0.2.1 is dated 2026-11-23 and 0.2.0 keeps its date 2026-11-22', h2.includes('## 0.2.1 - 2026-11-23') && h2.includes('## 0.2.0 - 2026-11-22')],
   ['released sections are dated YYYY-MM-DD and newest first', releaseDates.length >= 1 && releaseDates.every((d, i) => i === 0 || releaseDates[i - 1] >= d)],
   ['sections use only Added, Changed, Removed or Fixed', h3.length > 0 && h3.every((h) => ['Added', 'Changed', 'Removed', 'Fixed'].includes(h))],
   ['at least 30 different commits are cited', hashes.length >= 30],
   [shallow ? 'every cited commit exists (skipped: shallow clone)' : 'every cited commit exists in this repository' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''), missing.length === 0],
-  ['the current release says the Claude and OpenAI providers are untested end to end', /untested/i.test(current)],
-  ['the current release records that the sandbox tests run under sandbox-exec with the network denied', (() => { const u = current; return /sandbox-exec/.test(u) && /network/i.test(u); })()],
-  ['the current release records that sandbox writes refuse names that start with a dot', (() => { const u = current; return /starts? with `\.`/.test(u) && /backslash/i.test(u); })()],
-  ['the current release records that the run-tests card lists the test files and that only those files run', (() => { const u = current; return /run-tests card/i.test(u) && /\*\.test\.js/.test(u) && /only those files/i.test(u); })()],
+  ['the 0.2.0 release says the Claude and OpenAI providers are untested end to end', /untested/i.test(v020)],
+  ['the current release records that the sandbox tests run under sandbox-exec with the network denied', (() => { const u = v020; return /sandbox-exec/.test(u) && /network/i.test(u); })()],
+  ['the current release records that sandbox writes refuse names that start with a dot', (() => { const u = v020; return /starts? with `\.`/.test(u) && /backslash/i.test(u); })()],
+  ['the current release records that the run-tests card lists the test files and that only those files run', (() => { const u = v020; return /run-tests card/i.test(u) && /\*\.test\.js/.test(u) && /only those files/i.test(u); })()],
   ['the current release section says it is published as a GitHub Release', /(published|GitHub Release)/i.test(current)],
   ['the Unreleased section comes right after the title and before the current release', h2[0] === '## Unreleased' && h2[1] !== undefined && h2[1].startsWith('## ' + version + ' - ')],
-  ['the current release section records the optional Anthropic workspace ID', /workspace ID/i.test(current)],
+  ['the 0.2.0 release section records the optional Anthropic workspace ID', /workspace ID/i.test(v020)],
+  ['the 0.2.1 section records the Keychain change, the Node.js message and the three fixes (half answer, composition Enter, dialog focus)', (() => { const u = section('0.2.1'); return /Keychain/.test(u) && /Node\.js is not installed/.test(u) && /half way/.test(u) && /composition/i.test(u) && /focus/i.test(u); })()],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
   ['package.json lists this check as check:changelog', /"check:changelog":\s*"node scripts\/check-changelog\.mjs"/.test(pkg)],

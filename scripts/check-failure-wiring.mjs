@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const main = readFileSync('src/main.js', 'utf8');
 const css = readFileSync('src/styles.css', 'utf8');
 const log = readFileSync('CHANGELOG.md', 'utf8');
-const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = log.split('\n## 0.2.0 - ')[0]; // everything newer than 0.2.0: Unreleased, and the 0.2.1 section once it is released
 const at = (needle) => main.indexOf(needle);
 
 const checks = [
@@ -17,8 +17,8 @@ const checks = [
   ['main.js: a failed create_chat is shown on the status line', /console\.error\("create_chat failed", e\); setStatus\(newChatFailure\(e\)\);/.test(main)],
   ['main.js: a failed load_state is shown on the status line', /console\.error\("load_state failed", e\); setStatus\(startupFailure\(e\)\);/.test(main)],
   ['styles.css: the note under a half answer (.run-error, .run-error-text, .run-error-hint)', /\.run-error \{/.test(css) && /\.run-error-text \{/.test(css) && /\.run-error-hint \{/.test(css)],
-  ['CHANGELOG.md: Unreleased has a Fixed section that says a half answer stays on screen and is not saved', /### Fixed/.test(unreleased) && /half answer|reply that stops/i.test(unreleased) && /not saved/i.test(unreleased)],
-  ['CHANGELOG.md: Unreleased says Send with no open chat now explains itself', /no (open )?chat/i.test(unreleased) && /status line/i.test(unreleased)],
+  ['CHANGELOG.md (newer than 0.2.0): a Fixed section that says a half answer stays on screen and is not saved', /### Fixed/.test(unreleased) && /half answer|reply that stops/i.test(unreleased) && /not saved/i.test(unreleased)],
+  ['CHANGELOG.md (newer than 0.2.0) says Send with no open chat now explains itself', /no (open )?chat/i.test(unreleased) && /status line/i.test(unreleased)],
   ['package.json lists check:failure and check:failure-wiring', (() => { const p = readFileSync('package.json', 'utf8'); return /"check:failure":\s*"node scripts\/check-failure\.mjs"/.test(p) && /"check:failure-wiring":\s*"node scripts\/check-failure-wiring\.mjs"/.test(p); })()],
 ];
 
