@@ -8,13 +8,15 @@ const unreleased = log.split('\n## 0.2.0 - ')[0]; // everything newer than 0.2.0
 
 const checks = [
   ['main.js imports createModal from ./modal.js', /import \{ createModal \} from "\.\/modal\.js";/.test(main)],
-  ['main.js: the Settings modal is made from #settings, #app (the page behind), the Close button and the Settings button', /var settingsModal = createModal\(\{ dialog: \$\("settings"\), background: \$\("app"\), firstFocus: \$\("settingsClose"\), returnFocus: \$\("navSettings"\) \}\);/.test(main)],
+  ['main.js: the Settings modal is made from #settings, #app (the page behind), the Close button and a return target chosen at close time', /var settingsModal = createModal\(\{ dialog: \$\("settings"\), background: \$\("app"\), firstFocus: \$\("settingsClose"\), returnFocus: settingsReturnTarget \}\);/.test(main)],
+  ['main.js: focus goes back to the Settings button, or to the sidebar toggle when the sidebar is off-screen (narrow window, toggle shown)', /function settingsReturnTarget\(\) \{ return getComputedStyle\(\$\("railToggle"\)\)\.display !== "none" \? \$\("railToggle"\) : \$\("navSettings"\); \}/.test(main) && main.indexOf('function settingsReturnTarget') < main.indexOf('var settingsModal')],
   ['main.js: openSettings opens the modal and still loads the panels', /function openSettings\(\) \{ settingsModal\.open\(\); loadActions\(\); loadSetup\(\); keyCtl\.load\(\); loadPersona\(\); \}/.test(main)],
   ['main.js: closeSettings closes the modal and does nothing else', /function closeSettings\(\) \{ settingsModal\.close\(\); \}/.test(main)],
   ['main.js: Escape closes only when the dialog is open (asks the modal)', /ev\.key === "Escape" && settingsModal\.isOpen\(\)/.test(main)],
   ['main.js: nothing else sets the dialog hidden any more', !/\$\("settings"\)\.hidden\s*=/.test(main)],
   ['package.json lists check:modal and check:modal-wiring', /"check:modal":\s*"node scripts\/check-modal\.mjs"/.test(pkg) && /"check:modal-wiring":\s*"node scripts\/check-modal-wiring\.mjs"/.test(pkg)],
   ['CHANGELOG.md (newer than 0.2.0): Fixed says keyboard focus stays inside the Settings dialog', /### Fixed/.test(unreleased) && /focus/i.test(unreleased) && /Settings/.test(unreleased) && /Tab/.test(unreleased)],
+  ['CHANGELOG.md Unreleased: Fixed says closing Settings no longer sends focus to a hidden button in a narrow window', (() => { const u = log.split('\n## 0.2.1 - ')[0]; return /### Fixed/.test(u) && /narrow/i.test(u) && /focus/i.test(u) && /Settings/.test(u); })()],
 ];
 
 let failed = 0;
