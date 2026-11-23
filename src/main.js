@@ -760,7 +760,9 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var want = ev.target.checked === true;
     T.invoke("set_call_master", { on: want }).then(function () { callMaster = want; }).catch(function (e) { console.error("set_call_master failed", e); $("personaMaster").checked = callMaster; });
   });
-  var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: $("navSettings") });
+  // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
+  function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
+  var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget });
   function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); loadPersona(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
