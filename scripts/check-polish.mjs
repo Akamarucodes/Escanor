@@ -14,7 +14,7 @@ const checks = [
   ['index.html: the dialog has a Close button', /<button[^>]*id="settingsClose"/.test(html)],
   ['index.html: the rail no longer holds the voice panel', !rail.includes('id="voiceBox"') && !rail.includes('voicebox')],
   ['index.html: the dialog names its Voice section', /<h3[^>]*>Voice<\/h3>/.test(html)],
-  ['main.js: opening the dialog removes hidden, closing sets it again', /function openSettings\(\)[\s\S]{0,300}\.hidden = false/.test(main) && /function closeSettings\(\)[\s\S]{0,300}\.hidden = true/.test(main)],
+  ['main.js: opening the dialog and closing it go through the Settings modal (src/modal.js shows or hides it)', /function openSettings\(\) \{ settingsModal\.open\(\)/.test(main) && /function closeSettings\(\) \{ settingsModal\.close\(\)/.test(main)],
   ['main.js: the Settings button, the Close button, the backdrop and Escape all close or open it', /\$\("navSettings"\)\.addEventListener\("click"[\s\S]{0,120}openSettings\(\)/.test(main) && /\$\("settingsClose"\)\.addEventListener\("click"[\s\S]{0,120}closeSettings\(\)/.test(main) && /ev\.target === \$\("settings"\)[\s\S]{0,80}closeSettings\(\)/.test(main) && /ev\.key === "Escape"[\s\S]{0,200}closeSettings\(\)/.test(main)],
   ['main.js: opening Settings does not stop a voice preview, closing it does not either (only the panel moves)', !/function closeSettings\(\)[^}]*stopSpeech/.test(main)],
   ['main.js: chat-state helper is imported', /import\s*\{[^}]*\bafterDelete\b[^}]*\}\s*from\s*"\.\/chat-state\.js"/.test(main)],

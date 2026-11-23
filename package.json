@@ -34,6 +34,8 @@
     "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:composer": "node scripts/check-composer.mjs",
     "check:composer-wiring": "node scripts/check-composer-wiring.mjs",
+    "check:modal": "node scripts/check-modal.mjs",
+    "check:modal-wiring": "node scripts/check-modal-wiring.mjs",
     "check:keychain-reads": "node scripts/check-keychain-reads.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
