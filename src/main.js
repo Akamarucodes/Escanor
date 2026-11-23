@@ -15,6 +15,7 @@ import { afterDelete } from "./chat-state.js";
 import { showRunFailure, noChatMessage, startupFailure, newChatFailure } from "./failure.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
+import { nextNode } from "./map-keys.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
 
@@ -710,6 +711,12 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     if (grabbed < 0) return;
     if (Math.abs(e.clientX - dragInfo.x) > 3 || Math.abs(e.clientY - dragInfo.y) > 3) dragInfo.moved = true;
     var p = pt(e), nd = G.nodes[grabbed]; nd.x = p.x; nd.y = p.y; nd.vx = 0; nd.vy = 0;
+  });
+  /* Keyboard: Tab reaches the map; the arrow keys, Home and End move the selection and the detail panel (a live region) follows. */
+  mapCanvas.addEventListener("keydown", function (e) {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    var j = nextNode(G.nodes.length, selected, e.key); if (j === null) return;
+    e.preventDefault(); selected = j; showDetail(j);
   });
   function endDrag() { grabbed = -1; dragInfo = null; mapCanvas.classList.remove("dragging"); }
   mapCanvas.addEventListener("pointerup", endDrag); mapCanvas.addEventListener("pointercancel", endDrag);

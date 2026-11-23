@@ -59,14 +59,14 @@
 
     <div class="view" id="viewMap">
       <div class="mapwrap" id="mapwrap">
-        <canvas id="mapCanvas" aria-label="Skills map. Drag nodes to move them."></canvas>
+        <canvas id="mapCanvas" tabindex="0" aria-label="Skills map. Use the arrow keys to move between nodes; the details appear in the panel below. Drag nodes with the mouse to move them."></canvas>
         <div class="maphead">
-          <div><h2>SKILLS MAP</h2><p>Analyses Escanor has finished and saved. Drag a node, click it for details.</p></div>
+          <div><h2>SKILLS MAP</h2><p>Analyses Escanor has finished and saved. Drag a node, click it for details, or use the arrow keys.</p></div>
           <div class="legend">
             <span><i style="background:#cfe9ff"></i>Saved analyses</span>
           </div>
         </div>
-        <div class="detail" id="detail"><div class="kind">Core</div><h3>Escanor</h3><p>Click any node to see what it is.</p></div>
+        <div class="detail" id="detail" aria-live="polite"><div class="kind">Core</div><h3>Escanor</h3><p>Click any node to see what it is.</p></div>
       </div>
     </div>
   </section>

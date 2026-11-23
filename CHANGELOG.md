@@ -4,6 +4,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Added
+
+- The Skills map can be used with the keyboard: Tab reaches it, the arrow keys (and Home and End) move between nodes, and the detail panel is announced to screen readers.
+
 ### Fixed
 
 - Closing Settings in a narrow window no longer sends keyboard focus to a Settings button that is out of view: focus now goes back to the sidebar toggle there, and to the Settings button in a wide window.
