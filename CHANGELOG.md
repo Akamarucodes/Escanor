@@ -10,6 +10,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- When Escanor cannot start, for example because its chat database cannot be opened, it now shows a message that names the file and says not to delete it, then quits. Before, the release build crashed without a word (a macOS crash report was all you saw).
 - Closing Settings in a narrow window no longer sends keyboard focus to a Settings button that is out of view: focus now goes back to the sidebar toggle there, and to the Settings button in a wide window.
 
 ## 0.2.1 - 2026-11-23

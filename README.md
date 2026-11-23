@@ -141,6 +141,7 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 | Chat says "Google Gemini rejected the API key". | The provider answered HTTP 401 or 403. Check the key in Settings under API key and replace it if needed. |
 | Chat says "OpenAI GPT has no model that can read pictures" (or the same with Anthropic Claude). | Only Gemini reads pictures in this version. Remove the picture from your message, or choose Google Gemini in Settings. |
 | An analysis or a test run says "Node.js is not installed, or Escanor cannot find it". | Install Node.js (22.13 or newer) from nodejs.org, then quit and reopen Escanor. Node.js is not bundled with the app. |
+| A dialog says "Escanor could not start" and the app quits. | The chat database could not be opened; the dialog names the file. Do not delete it, your chats are in it. If the message says it was made by a newer version, install the newest Escanor. Otherwise quit, copy the file somewhere safe and ask for help with the error shown. |
 | Voice is silent, or Settings > Voice setup shows Missing. | Click Install voice components. This needs an internet connection and Apple's Command Line Tools. |
 | The microphone button does nothing. | macOS asks for microphone permission the first time. If you answered No, allow escanor under System Settings > Privacy & Security > Microphone. |
 | The opening animation shows the name in a plain font. | The fonts ship inside the app (`src/fonts`, made by `npm run fonts`). If they are missing from your build, run `npm run fonts` and build again. |

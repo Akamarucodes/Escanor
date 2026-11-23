@@ -25,12 +25,13 @@ mod voice_setup_cmd;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let result = tauri::Builder::default()
         .setup(|app| {
             use tauri::Manager;
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let store = store::Store::open_file(&dir.join("escanor.db"))?;
+            let db_path = dir.join("escanor.db");
+            let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
             app.manage(std::sync::Mutex::new(store));
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
             app.manage(tts::Speaker::new());
@@ -66,6 +67,9 @@ pub fn run() {
             persona_cmd::get_call_master,
             persona_cmd::set_call_master
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .run(tauri::generate_context!());
+    if let Err(e) = result {
+        startup::report(startup::TITLE, &e.to_string());
+        std::process::exit(1);
+    }
 }

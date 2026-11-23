@@ -1,7 +1,45 @@
+/* Start-up failure report (P52). When Escanor cannot start (the chat database cannot be opened, or the app folder cannot be made), the
+   window never appears. Release builds abort on a panic, which gave only a macOS crash report and no explanation, so the setup
+   error is now shown in a dialog (through osascript, no extra dependency) and the process exits with code 1. The database file
+   is never deleted or moved here: a corrupt or newer file is the user's chat history. */
+use std::path::Path;
+use std::process::Command;
+
+pub const TITLE: &str = "Escanor could not start";
+
+/// The text for a database that cannot be opened: the error first, then the file and what to do about it.
+pub fn database_failure_message(error: &str, db_path: &Path) -> String {
+    let advice = if error.contains("newer version of Escanor") {
+        "Install the newest Escanor from the GitHub releases page. Do not delete the file: your chats are still in it."
+    } else {
+        "Your chats are still in the file. Do not delete it. Quit Escanor, copy the file somewhere safe, and ask for help with the error above."
+    };
+    format!("{error}\n\nThe chat database is this file:\n{}\n\n{advice}", db_path.display())
+}
+
+/// Escapes text for an AppleScript string literal (backslash first, so the escapes added later are not doubled).
+pub fn escape_applescript(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('"', "\\\"").replace('\r', "\\r").replace('\n', "\\n")
+}
+
+/// One stop-sign dialog with a single Quit button.
+pub fn dialog_script(title: &str, message: &str) -> String {
+    format!(
+        "display dialog \"{}\" with title \"{}\" buttons {{\"Quit\"}} default button \"Quit\" with icon stop",
+        escape_applescript(message),
+        escape_applescript(title)
+    )
+}
+
+/// Prints the failure to stderr and shows the dialog (waits until it is dismissed). A failure to start osascript is ignored.
+pub fn report(title: &str, message: &str) {
+    eprintln!("escanor: {title}: {message}");
+    let _ = Command::new("osascript").arg("-e").arg(dialog_script(title, message)).status();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     const DB: &str = "/Users/x/Library/Application Support/com.vivekkumar.escanor/escanor.db";
 
