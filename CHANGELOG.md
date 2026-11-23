@@ -4,6 +4,12 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.1 - 2026-11-23
+
+A patch release: the Keychain and Node.js changes made since 0.2.0, and four fixes found by running the real window in a browser against a stand-in backend. Published as a GitHub Release with `escanor_0.2.1_aarch64.dmg`. As in 0.2.0, the Claude and OpenAI providers stay untested end to end.
+
 ### Changed
 
 - A clear message when Node.js is missing. An analysis or a test run on a Mac without Node.js now says "Node.js is not installed, or Escanor cannot find it" and what to do (install Node.js 22.13 or newer from nodejs.org, then quit and reopen Escanor), instead of "cannot start npx" or a bare `node --version` failure. Other start failures keep the program name and the system text.
