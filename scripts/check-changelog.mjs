@@ -14,6 +14,7 @@ const h3 = lines.filter((l) => l.startsWith('### ')).map((l) => l.slice(4).trim(
 const section = (v) => (text.split('\n## ' + v + ' - ')[1] || '').split('\n## ')[0];
 const current = section(version);
 const v020 = section('0.2.0');
+const section_unreleased = () => (text.split('\n## Unreleased')[1] || '').split('\n## ')[0];
 const hashes = [...new Set([...text.matchAll(/\(([0-9a-f]{7})(?:[, ][^)]*)?\)/g)].map((m) => m[1]))];
 
 const git = (...args) => { try { return execFileSync('git', args, { cwd: root.pathname, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; } };
@@ -40,6 +41,9 @@ const checks = [
   ['the Unreleased section comes right after the title and before the current release', h2[0] === '## Unreleased' && h2[1] !== undefined && h2[1].startsWith('## ' + version + ' - ')],
   ['the 0.2.0 release section records the optional Anthropic workspace ID', /workspace ID/i.test(v020)],
   ['the 0.2.1 section records the Keychain change, the Node.js message and the three fixes (half answer, composition Enter, dialog focus)', (() => { const u = section('0.2.1'); return /Keychain/.test(u) && /Node\.js is not installed/.test(u) && /half way/.test(u) && /composition/i.test(u) && /focus/i.test(u); })()],
+  ['version 0.2.2 is dated 2026-11-23, newest first, with an empty Unreleased section above it', h2.includes('## 0.2.2 - 2026-11-23') && h2[1] === '## 0.2.2 - 2026-11-23' && /^\s*Nothing yet\.\s*$/.test(section_unreleased())],
+  ['the 0.2.2 section records the Skills map keyboard use, the start-up message and the Settings focus fix in a narrow window', (() => { const u = section('0.2.2'); return /Skills map/.test(u) && /keyboard/i.test(u) && /could not start|cannot start/i.test(u) && /narrow/i.test(u) && /### Added/.test(u) && /### Fixed/.test(u); })()],
+  ['the 0.2.2 section cites the commits of the three changes (c2a9627, 628f3a4, 3134e9b)', (() => { const u = section('0.2.2'); return ['c2a9627', '628f3a4', '3134e9b'].every((h) => u.includes(h)); })()],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
   ['package.json lists this check as check:changelog', /"check:changelog":\s*"node scripts\/check-changelog\.mjs"/.test(pkg)],
