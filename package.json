@@ -36,6 +36,7 @@
     "check:composer-wiring": "node scripts/check-composer-wiring.mjs",
     "check:mapkeys": "node scripts/check-mapkeys.mjs",
     "check:mapkeys-wiring": "node scripts/check-mapkeys-wiring.mjs",
+    "check:startup-wiring": "node scripts/check-startup-wiring.mjs",
     "check:modal": "node scripts/check-modal.mjs",
     "check:modal-wiring": "node scripts/check-modal-wiring.mjs",
     "check:version-sync": "node scripts/check-version-sync.mjs",

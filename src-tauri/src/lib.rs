@@ -11,6 +11,7 @@ mod provider;
 mod persona_cmd;
 mod provider_cmd;
 mod sse;
+mod startup;
 mod store;
 mod toolpath;
 mod sandbox;
