@@ -4,14 +4,20 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.2 - 2026-11-23
+
+A patch release: keyboard use of the Skills map, a message when Escanor cannot start, and a focus fix for Settings in a narrow window. Published as a GitHub Release with `escanor_0.2.2_aarch64.dmg`.
+
 ### Added
 
-- The Skills map can be used with the keyboard: Tab reaches it, the arrow keys (and Home and End) move between nodes, and the detail panel is announced to screen readers.
+- The Skills map can be used with the keyboard: Tab reaches it, the arrow keys (and Home and End) move between nodes, and the detail panel is announced to screen readers. (628f3a4)
 
 ### Fixed
 
-- When Escanor cannot start, for example because its chat database cannot be opened, it now shows a message that names the file and says not to delete it, then quits. Before, the release build crashed without a word (a macOS crash report was all you saw).
-- Closing Settings in a narrow window no longer sends keyboard focus to a Settings button that is out of view: focus now goes back to the sidebar toggle there, and to the Settings button in a wide window.
+- When Escanor cannot start, for example because its chat database cannot be opened, it now shows a message that names the file and says not to delete it, then quits. Before, the release build crashed without a word (a macOS crash report was all you saw). (3134e9b)
+- Closing Settings in a narrow window no longer sends keyboard focus to a Settings button that is out of view: focus now goes back to the sidebar toggle there, and to the Settings button in a wide window. (c2a9627)
 
 ## 0.2.1 - 2026-11-23
 

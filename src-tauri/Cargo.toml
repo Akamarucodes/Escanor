@@ -1,6 +1,6 @@
 [package]
 name = "escanor"
-version = "0.2.1"
+version = "0.2.2"
 description = "Escanor: a desktop assistant that analyzes JavaScript apps with REA and rebuilds features in a sandbox"
 authors = ["Akamarucodes"]
 repository = "https://github.com/Akamarucodes/escanor"
