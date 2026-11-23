@@ -9,6 +9,11 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - A clear message when Node.js is missing. An analysis or a test run on a Mac without Node.js now says "Node.js is not installed, or Escanor cannot find it" and what to do (install Node.js 22.13 or newer from nodejs.org, then quit and reopen Escanor), instead of "cannot start npx" or a bare `node --version` failure. Other start failures keep the program name and the system text.
 - Fewer macOS Keychain reads, so fewer password prompts. Settings no longer reads your keys to show "key saved": the app records that when you save or remove a key (the first run after this update asks the Keychain once per provider, then remembers). The chat reads a key from the Keychain once per run of the app instead of once per model call. An app that is not code signed is not trusted by the Keychain item, so macOS can still ask once after each new install.
 
+### Fixed
+
+- A reply that stops half way keeps its text on screen. Before, the error replaced the half answer, although 0.2.0 said the text stays. Now the text stays, and a note under it shows the error and says the answer is incomplete and not saved in the chat. Found by running the real window in a browser against a stand-in backend that streams half an answer and then stops.
+- Send with no open chat (the app could not read or create one) now says so on the status line, and a failed read of the saved chats or a failed new chat shows its reason there. Before, Send did nothing and said nothing.
+
 ## 0.2.0 - 2026-11-22
 
 Published as a GitHub Release with an Apple Silicon `.dmg`. It is not signed or notarized. Everything that changed since the 0.1.0 download. The Claude and OpenAI providers are untested end to end: the OpenAI request reaches OpenAI but the maintainer's key had no credits, and no Anthropic key has been tried.

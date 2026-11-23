@@ -12,6 +12,7 @@ import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
 import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
 import { afterDelete } from "./chat-state.js";
+import { showRunFailure, noChatMessage, startupFailure, newChatFailure } from "./failure.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
 
@@ -413,14 +414,16 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     return T.invoke("create_chat", { title: "New chat" }).then(function (id) {
       var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
       busy = false; persistTabs(); setView("chat"); renderMsgs(); $("input").focus();
-    }).catch(function (e) { busy = false; console.error("create_chat failed", e); });
+    }).catch(function (e) { busy = false; console.error("create_chat failed", e); setStatus(newChatFailure(e)); });
   }
 
   function send(text) {
     text = (text || "").trim(); var atts = pending;
     if ((!text && !atts.length) || busy) return;
     if (view !== "chat") setView("chat");
-    var c = byId(active); busy = true; clearOrbActivity(); stopSpeech();
+    var c = byId(active);
+    if (!c) { setStatus(noChatMessage()); return; }
+    busy = true; clearOrbActivity(); stopSpeech();
     var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
     if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
@@ -493,7 +496,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     };
     window.__TAURI__.core.invoke("chat_agent", { messages: history, onEvent: channel })
       .then(function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); })
-      .catch(function (err) { p.textContent = "Error: " + err; finish(true); });
+      .catch(function (err) { showRunFailure(document, el, p, reply, err); finish(true); });
   }
 
   $("msgs").addEventListener("click", function (e) {
@@ -808,5 +811,5 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     if (!chats.length) return newChat();
     if (!open.length) { open.push(chats[0].id); active = chats[0].id; }
     persistTabs(); refresh();
-  }).catch(function (e) { console.error("load_state failed", e); });
+  }).catch(function (e) { console.error("load_state failed", e); setStatus(startupFailure(e)); });
 })();
