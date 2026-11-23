@@ -13,6 +13,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 - A reply that stops half way keeps its text on screen. Before, the error replaced the half answer, although 0.2.0 said the text stays. Now the text stays, and a note under it shows the error and says the answer is incomplete and not saved in the chat. Found by running the real window in a browser against a stand-in backend that streams half an answer and then stops.
 - Send with no open chat (the app could not read or create one) now says so on the status line, and a failed read of the saved chats or a failed new chat shows its reason there. Before, Send did nothing and said nothing.
+- The Enter that confirms a composition (the word being typed) on an IME keyboard (Hindi, Japanese, Chinese, Korean) no longer sends the message half typed. Plain Enter still sends and Shift+Enter still makes a new line.
 
 ## 0.2.0 - 2026-11-22
 

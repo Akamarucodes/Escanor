@@ -13,6 +13,7 @@ import { loadImage } from "./image.js";
 import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
 import { afterDelete } from "./chat-state.js";
 import { showRunFailure, noChatMessage, startupFailure, newChatFailure } from "./failure.js";
+import { isSendKey } from "./composer.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
 
@@ -745,7 +746,7 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     }, Promise.resolve()).then(function () { renderTray(notes.join(" ")); });
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
-  $("input").addEventListener("keydown", function (e) { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send($("input").value); } });
+  $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
   function loadActions() {
     return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
