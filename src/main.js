@@ -14,6 +14,7 @@ import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, 
 import { afterDelete } from "./chat-state.js";
 import { showRunFailure, noChatMessage, startupFailure, newChatFailure } from "./failure.js";
 import { isSendKey } from "./composer.js";
+import { createModal } from "./modal.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
 
@@ -759,13 +760,14 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
     var want = ev.target.checked === true;
     T.invoke("set_call_master", { on: want }).then(function () { callMaster = want; }).catch(function (e) { console.error("set_call_master failed", e); $("personaMaster").checked = callMaster; });
   });
-  function openSettings() { $("settings").hidden = false; $("settingsClose").focus(); loadActions(); loadSetup(); keyCtl.load(); loadPersona(); }
-  function closeSettings() { $("settings").hidden = true; $("navSettings").focus(); }
+  var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: $("navSettings") });
+  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); loadPersona(); }
+  function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
   $("settings").addEventListener("click", function (ev) { if (ev.target === $("settings")) closeSettings(); });
   document.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape" && !$("settings").hidden) { closeSettings(); }
+    if (ev.key === "Escape" && settingsModal.isOpen()) { closeSettings(); }
     else if (ev.key === "Escape" && confirmingDelete !== null) { confirmingDelete = null; renderRail(); }
   });
   $("newChat").addEventListener("click", function () { newChat(); $("app").classList.remove("open"); });
