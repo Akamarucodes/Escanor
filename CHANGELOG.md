@@ -4,9 +4,19 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.0 - 2026-11-24
+
+A minor release: the download is now a universal app. Published as a GitHub Release with `escanor_0.3.0_universal.dmg`. The Intel half has not been run on an Intel Mac.
+
 ### Added
 
-- A universal build: `npm run build:universal` (`tauri build --target universal-apple-darwin`) builds one `escanor.app` with both an arm64 and an x86_64 binary. It was built and checked with `lipo -archs` (`x86_64 arm64`) on an Apple Silicon Mac; it has not been run on an Intel Mac, and the published download is still the Apple Silicon one. The README Build section and Known limits say so. The pinned voice packages were checked for Intel builds on PyPI with `pip download` (Python 3.9); they were not installed on an Intel Mac.
+- A universal build: `npm run build:universal` (`tauri build --target universal-apple-darwin`) builds one `escanor.app` with both an arm64 and an x86_64 binary. It was built and checked with `lipo -archs` (`x86_64 arm64`) on an Apple Silicon Mac; it has not been run on an Intel Mac. The README Build section and Known limits say so. The pinned voice packages were checked for Intel builds on PyPI with `pip download` (Python 3.9); they were not installed on an Intel Mac (6b48923).
+
+### Changed
+
+- The download is now `escanor_0.3.0_universal.dmg`: one app with an Apple Silicon (arm64) and an Intel (x86_64) binary, instead of an Apple Silicon only `.dmg`. The Apple Silicon half runs on the author's Mac; the Intel half has not been run on an Intel Mac, so it is untested. It is still not signed or notarized.
 
 ## 0.2.2 - 2026-11-23
 

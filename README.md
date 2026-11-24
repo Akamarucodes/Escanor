@@ -8,8 +8,8 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 | | |
 |---|---|
-| Version | 0.2.2 |
-| Platform | macOS on Apple Silicon (arm64) |
+| Version | 0.3.0 |
+| Platform | macOS on Apple Silicon (arm64); the download also holds an Intel build that has never been run |
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
 | Voice | Piper (speech out) and Whisper `small.en` (speech in), installed on first run |
@@ -56,8 +56,8 @@ The model decides which tool to call. The app then shows an Allow card, and the 
 
 ## Install
 
-1. Open `escanor_0.2.2_aarch64.dmg` and drag `escanor.app` into Applications.
-2. The app is for Apple Silicon Macs only. It will not run on an Intel Mac.
+1. Open `escanor_0.3.0_universal.dmg` and drag `escanor.app` into Applications.
+2. The download is universal: one app that holds an Apple Silicon (arm64) binary and an Intel (x86_64) binary. Only the Apple Silicon half has been run, on the author's Mac. The Intel half has not been run on an Intel Mac, so it is untested.
 3. The app is not signed with an Apple Developer ID and is not notarized, so macOS may refuse to open it the first time. If that happens, allow it under System Settings > Privacy & Security. This has not been tested on another Mac yet; it was only run on the Mac it was built on.
 
 ## First run
@@ -73,7 +73,7 @@ The first time you use the microphone, macOS asks for permission.
 
 ## What it needs
 
-- macOS on Apple Silicon, an internet connection, and an API key for the provider you choose (a free Gemini key is enough to start).
+- macOS (Apple Silicon is the tested one; see Install for Intel), an internet connection, and an API key for the provider you choose (a free Gemini key is enough to start).
 - Node.js for analyses (`npx` runs REA) and for the sandbox tests (`node`). Node.js is not bundled; install it yourself. The sandbox test run needs Node 22.13 or newer (23.0 to 23.4 are not supported); the author used Node 24. REA 6.8.0 itself declares the Node versions `^22.23.4 || ^24.22.1 || >=26.12.1` (from the npm registry); the app does not check that range, only the 22.13 minimum above.
 - For voice: Apple's Command Line Tools (for `/usr/bin/python3`) and the Voice setup step above.
 
@@ -107,7 +107,7 @@ npm run tauri dev
 npm run tauri build -- --bundles dmg
 ```
 
-The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.2.2_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
+The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.3.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
 To build one app that holds both an Apple Silicon (arm64) and an Intel (x86_64) binary:
 
@@ -118,6 +118,8 @@ lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor
 ```
 
 The app ends up in `src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app`, and `lipo` prints `x86_64 arm64`. That is what was built and checked on the author's Apple Silicon Mac. The Intel half has not been run on an Intel Mac.
+
+To make the universal disk image that the release uses, run `CI=true npm run build:universal -- --bundles dmg`. It ends up in `src-tauri/target/universal-apple-darwin/release/bundle/dmg/escanor_0.3.0_universal.dmg`.
 
 ### 3. Run the checks
 
@@ -177,7 +179,7 @@ The interface fonts ship inside the app, so the window asks the web for nothing 
 
 ## Known limits
 
-- The published download is for Apple Silicon only. A universal app (Apple Silicon and Intel) can be built from source (see Build it yourself), but it has not been run on an Intel Mac. The voice packages that Voice setup installs have Intel builds on PyPI (checked with `pip download` for Python 3.9), but they have not been installed or run on an Intel Mac. There is no Windows build; parts of the code use macOS-only programs.
+- The download is universal (Apple Silicon and Intel), but the Intel half has not been run on an Intel Mac. The voice packages that Voice setup installs have Intel builds on PyPI (checked with `pip download` for Python 3.9), but they have not been installed or run on an Intel Mac. There is no Windows build; parts of the code use macOS-only programs.
 - Chat does not work without a key for the chosen provider, and the free Gemini models have daily limits.
 - Pictures are read by Gemini only; the Claude and OpenAI entries have no picture model.
 - The Claude and OpenAI entries have not been tried with a working chat: the OpenAI request reaches OpenAI, but the key used for testing had no credit, and no Claude key was tried.
