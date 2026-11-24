@@ -1,0 +1,73 @@
+/* Mic input controller (P57): the click handling and the life of one take, kept out of main.js so it can be tested.
+   A click on the mic starts a take (the orb is cleared and any speech stopped first, so the mic does not hear Escanor);
+   a click while recording, the time limit, or a pause after speech ends it; the take is judged, sent to the transcribe_audio
+   command as a 16 kHz WAV and the text is put in the composer for the person to read, change and send. Nothing is sent
+   automatically. Everything it needs comes in as an argument:
+     makeRecorder(onLimit, onEnd)  builds the recorder (the page gives it its browser pieces) and hands it the two callbacks
+     world        the shared orb state ({ mode }); busy() says whether a reply is being made; setStatus(text) writes the status line
+     clearActivity(), stopSpeech()  what a new take starts from
+     invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
+     composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
+   The state is one of idle, starting, recording, transcribing and is kept inside the controller. */
+
+import { judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
+
+export function createMicController(o) {
+  var world = o.world;
+  var state = "idle"; /* idle | starting | recording | transcribing */
+  var recorder = o.makeRecorder(onLimit, onEnd);
+
+  function setState(next) {
+    state = next;
+    o.button.setPressed(next === "recording");
+    o.button.setDisabled(next === "transcribing");
+  }
+
+  /* a take that reaches the time limit is ended like a click */
+  function onLimit() { if (state === "recording") endTake(); }
+  /* ended by itself (a pause after speech, or no speech found): transcribed like a click, since Whisper's voice filter
+     decides if words are in it and a misjudged quiet take must not be thrown away unheard */
+  function onEnd(why) {
+    if (state !== "recording") return;
+    endTake();
+  }
+
+  function startTake() {
+    o.clearActivity(); o.stopSpeech();
+    setState("starting"); o.setStatus("OPENING THE MICROPHONE...");
+    recorder.start().then(function () {
+      setState("recording");
+      world.mode = "listening"; o.setStatus("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
+    }).catch(function (err) {
+      o.log("mic start failed", err);
+      setState("idle"); world.mode = "idle"; o.setStatus(explainMicError(err));
+    });
+  }
+
+  function endTake() {
+    setState("transcribing"); o.setStatus("TRANSCRIBING...");
+    if (!o.busy()) world.mode = "processing";
+    recorder.stop().then(function (samples) {
+      var verdict = judgeTake(samples);
+      if (!verdict.ok) { o.setStatus(verdict.message); return null; }
+      return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
+        var said = String(text || "").trim();
+        if (!said) { o.setStatus("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
+        o.composer.put(joinTranscript(o.composer.read(), said));
+        o.setStatus("");
+      });
+    }).catch(function (err) {
+      o.log("transcribe failed", err);
+      o.setStatus(explainTranscribeError(err));
+    }).then(function () { setState("idle"); if (!o.busy()) world.mode = "idle"; });
+  }
+
+  function click() {
+    if (state === "transcribing" || state === "starting") return;
+    if (state === "recording") { endTake(); return; }
+    if (o.busy()) return;
+    startTake();
+  }
+
+  return { click: click, state: function () { return state; } };
+}

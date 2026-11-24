@@ -18,7 +18,8 @@ import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
 import { nextNode } from "./map-keys.js";
 import { actionRows, renderActions } from "./actions-ui.js";
-import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
+import { createRecorder } from "./mic.js";
+import { createMicController } from "./mic-ctl.js";
 
 (function () {
   var TAU = Math.PI * 2;
@@ -474,65 +475,32 @@ import { createRecorder, judgeTake, encodeWav, bytesToBase64, explainMicError, e
   }
 
   /* ================= Mic input (P11) ================= */
-  /* Click the mic, speak, click it again: the take becomes text through the transcribe_audio command (Whisper) and is put
-     in the composer for the user to read, change and send. Nothing is sent automatically. */
-  var micState = "idle"; /* idle | starting | recording | transcribing */
-  var recorder = createRecorder({
-    getUserMedia: navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? function (constraints) { return navigator.mediaDevices.getUserMedia(constraints); } : null,
-    AudioContext: window.AudioContext || window.webkitAudioContext
-  }, function () { if (micState === "recording") endTake(); }, function (why) {
-    if (micState !== "recording") return;
-    /* ended by itself (a pause after speech, or no speech found): transcribe it like a click, since Whisper's voice filter
-       decides if words are in it and a misjudged quiet take must not be thrown away unheard */
-    endTake();
+  /* Click the mic, speak, click it again (or just pause): the take becomes text through the transcribe_audio command (Whisper) and is put
+     in the composer for the user to read, change and send. Nothing is sent automatically. The logic is in mic-ctl.js. */
+  var micCtl = createMicController({
+    makeRecorder: function (onLimit, onEnd) {
+      return createRecorder({
+        getUserMedia: navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? function (constraints) { return navigator.mediaDevices.getUserMedia(constraints); } : null,
+        AudioContext: window.AudioContext || window.webkitAudioContext
+      }, onLimit, onEnd);
+    },
+    world: world,
+    busy: function () { return busy; },
+    setStatus: setStatus,
+    clearActivity: clearOrbActivity,
+    stopSpeech: stopSpeech,
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    button: {
+      setPressed: function (on) { $("mic").setAttribute("aria-pressed", on ? "true" : "false"); },
+      setDisabled: function (off) { $("mic").disabled = off; }
+    },
+    composer: {
+      read: function () { return $("input").value; },
+      put: function (text) { $("input").value = text; $("input").dispatchEvent(new Event("input")); $("input").focus(); }
+    },
+    log: function (m, e) { console.error(m, e); }
   });
-
-  function setMic(state) {
-    micState = state;
-    var b = $("mic");
-    b.setAttribute("aria-pressed", state === "recording" ? "true" : "false");
-    b.disabled = state === "transcribing";
-  }
-  function idleIfFree() { if (!busy) { world.mode = "idle"; setStatus(""); } }
-
-  function startTake() {
-    clearOrbActivity(); stopSpeech();
-    setMic("starting"); setStatus("OPENING THE MICROPHONE...");
-    recorder.start().then(function () {
-      setMic("recording");
-      world.mode = "listening"; setStatus("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
-    }).catch(function (err) {
-      console.error("mic start failed", err);
-      setMic("idle"); world.mode = "idle"; setStatus(explainMicError(err));
-    });
-  }
-
-  function endTake() {
-    setMic("transcribing"); setStatus("TRANSCRIBING...");
-    if (!busy) world.mode = "processing";
-    recorder.stop().then(function (samples) {
-      var verdict = judgeTake(samples);
-      if (!verdict.ok) { setStatus(verdict.message); return null; }
-      return T.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
-        var said = String(text || "").trim();
-        if (!said) { setStatus("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
-        $("input").value = joinTranscript($("input").value, said);
-        $("input").dispatchEvent(new Event("input"));
-        $("input").focus();
-        setStatus("");
-      });
-    }).catch(function (err) {
-      console.error("transcribe failed", err);
-      setStatus(explainTranscribeError(err));
-    }).then(function () { setMic("idle"); if (!busy) world.mode = "idle"; });
-  }
-
-  $("mic").addEventListener("click", function () {
-    if (micState === "transcribing" || micState === "starting") return;
-    if (micState === "recording") { endTake(); return; }
-    if (busy) return;
-    startTake();
-  });
+  $("mic").addEventListener("click", function () { micCtl.click(); });
 
   /* ================= Skills map ================= */
   var COLORS = { pkg: [207, 233, 255], skill: [180, 186, 196], proj: [242, 184, 75], file: [201, 149, 79], int: [255, 255, 255], tool: [122, 162, 247], leaf: [160, 200, 235] };
