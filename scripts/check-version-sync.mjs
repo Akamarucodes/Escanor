@@ -20,7 +20,7 @@ const checks = [
   ['tauri.conf.json: version matches', conf.version === v],
   ['src-tauri/Cargo.toml: the package version matches', tomlVersion === v],
   ['src-tauri/Cargo.lock: the escanor entry matches', lockedEscanor === v],
-  ['README.md: the At a glance table and the .dmg name carry the same version', readme.includes('| Version | ' + v + ' |') && readme.includes('escanor_' + v + '_aarch64.dmg')],
+  ['README.md: the At a glance table and the published universal .dmg name carry the same version', readme.includes('| Version | ' + v + ' |') && readme.includes('escanor_' + v + '_universal.dmg')],
   ['package.json lists this check as check:version-sync', typeof pkg.scripts['check:version-sync'] === 'string' && pkg.scripts['check:version-sync'].includes('check-version-sync.mjs')],
 ];
 

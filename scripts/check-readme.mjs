@@ -55,7 +55,7 @@ const checks = [
   ['README is no longer the Tauri template', !has('Tauri + Vanilla') && !has('Recommended IDE Setup')],
   ['README starts with the app name (heading, banner may follow)', /^# Escanor\b/m.test(readme)],
   ['sections: What it is, Install, First run, Needs, Where things are kept, Build, Credits, Limits', ['What it is', 'How it works', 'Install', 'First run', 'What it needs', 'Where things are kept', 'Build it yourself', 'Project layout', 'Credits', 'Known limits'].every(heading)],
-  ['Install says Apple Silicon only (the shipped binary is arm64)', has('Apple Silicon') && /Intel/.test(readme)],
+  ['Install says the download is universal (Apple Silicon and Intel) and that the Intel half has not been run on an Intel Mac', (() => { const i = sec('Install'); return /universal/i.test(i) && /Apple Silicon/.test(i) && /Intel/.test(i) && /not been run on an Intel Mac/i.test(i); })()],
   ['Install says the app is not signed or notarized', /not signed/i.test(readme) && /not notarized/i.test(readme) && !/\b(is|are) (signed|notarized)\b/i.test(readme)],
   ['Install says how to allow a blocked app and says that it was not tested on another Mac', has('Privacy & Security') && /not (been )?tested on another Mac/i.test(readme)],
   ['First run names the three Settings sections in order: API key, Voice setup', readme.indexOf('API key') > -1 && readme.indexOf('Voice setup') > readme.indexOf('API key')],
@@ -69,7 +69,7 @@ const checks = [
   ['Credits: Alba licence line and the required Jenny (Dioco) attribution', has('Alba') && has('CC BY 4.0') && has('Jenny (Dioco)')],
   ['Credits: Piper, Whisper (faster-whisper) and REA are named', has('Piper') && has('faster-whisper') && has('REA')],
   ['Known limits: no Windows, no Intel, no per-finding REA list claims, chat needs a key', /Windows/.test(readme) && /Intel/.test(readme) && /key/.test(readme)],
-  ['the version in the README matches tauri.conf.json', has(conf.version) && has('escanor_' + conf.version + '_aarch64.dmg')],
+  ['the version in the README matches tauri.conf.json', has(conf.version) && has('escanor_' + conf.version + '_universal.dmg')],
   ['README never contains an API key shape (AIza...) or a path of the author’s home folder', !/AIza[0-9A-Za-z_-]{10,}/.test(readme) && !/\/Users\/vivekkumar/.test(readme)],
   // Providers (P13): the README must follow provider.rs, not say that Gemini is the only choice.
   ['README names every provider label from provider.rs (so a new provider forces a README update)', (() => { const labels = [...read('src-tauri/src/provider.rs').matchAll(/label: "([^"]+)"/g)].map((m) => m[1]); return labels.length >= 3 && labels.every((l) => readme.includes(l)); })()],
