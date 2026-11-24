@@ -109,6 +109,16 @@ npm run tauri build -- --bundles dmg
 
 The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.2.2_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
+To build one app that holds both an Apple Silicon (arm64) and an Intel (x86_64) binary:
+
+```
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+npm run build:universal -- --bundles app
+lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor
+```
+
+The app ends up in `src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app`, and `lipo` prints `x86_64 arm64`. That is what was built and checked on the author's Apple Silicon Mac. The Intel half has not been run on an Intel Mac.
+
 ### 3. Run the checks
 
 ```
@@ -167,7 +177,7 @@ The interface fonts ship inside the app, so the window asks the web for nothing 
 
 ## Known limits
 
-- macOS on Apple Silicon only. There is no Windows build and none for Intel Macs; parts of the code use macOS-only programs.
+- The published download is for Apple Silicon only. A universal app (Apple Silicon and Intel) can be built from source (see Build it yourself), but it has not been run on an Intel Mac. The voice packages that Voice setup installs have Intel builds on PyPI (checked with `pip download` for Python 3.9), but they have not been installed or run on an Intel Mac. There is no Windows build; parts of the code use macOS-only programs.
 - Chat does not work without a key for the chosen provider, and the free Gemini models have daily limits.
 - Pictures are read by Gemini only; the Claude and OpenAI entries have no picture model.
 - The Claude and OpenAI entries have not been tried with a working chat: the OpenAI request reaches OpenAI, but the key used for testing had no credit, and no Claude key was tried.

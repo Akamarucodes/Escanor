@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- A universal build: `npm run build:universal` (`tauri build --target universal-apple-darwin`) builds one `escanor.app` with both an arm64 and an x86_64 binary. It was built and checked with `lipo -archs` (`x86_64 arm64`) on an Apple Silicon Mac; it has not been run on an Intel Mac, and the published download is still the Apple Silicon one. The README Build section and Known limits say so. The pinned voice packages were checked for Intel builds on PyPI with `pip download` (Python 3.9); they were not installed on an Intel Mac.
 
 ## 0.2.2 - 2026-11-23
 

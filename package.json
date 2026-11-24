@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
+    "build:universal": "tauri build --target universal-apple-darwin",
     "gate": "node scripts/check-all.mjs",
     "check:port": "node scripts/check-port.mjs",
     "check:offline-ui": "node scripts/check-offline-ui.mjs",
