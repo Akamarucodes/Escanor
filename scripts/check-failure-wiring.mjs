@@ -9,8 +9,8 @@ const unreleased = log.split('\n## 0.2.0 - ')[0]; // everything newer than 0.2.0
 const at = (needle) => main.indexOf(needle);
 
 const checks = [
-  ['main.js imports showRunFailure, noChatMessage, startupFailure and newChatFailure from ./failure.js', /import\s*\{(?=[^}]*showRunFailure)(?=[^}]*noChatMessage)(?=[^}]*startupFailure)(?=[^}]*newChatFailure)[^}]*\}\s*from\s*"\.\/failure\.js"/.test(main)],
-  ['main.js: a failed run goes through showRunFailure(document, el, p, reply, err) and then finish(true)', /\.catch\(function \(err\) \{ showRunFailure\(document, el, p, reply, err\); finish\(true\); \}\)/.test(main)],
+  ['main.js imports noChatMessage, startupFailure and newChatFailure from ./failure.js; run-ctl.js imports showRunFailure', /import\s*\{(?=[^}]*noChatMessage)(?=[^}]*startupFailure)(?=[^}]*newChatFailure)[^}]*\}\s*from\s*"\.\/failure\.js"/.test(main) && /import\s*\{[^}]*\bshowRunFailure\b[^}]*\}\s*from\s*"\.\/failure\.js"/.test((() => { try { return readFileSync('src/run-ctl.js', 'utf8'); } catch (e) { return ''; } })())],
+  ['main.js: a failed run goes through run.fail(err), which shows it with showRunFailure and gives the chat back (tested in check-run-ctl.mjs)', /\.catch\(function \(err\) \{ run\.fail\(err\); \}\)/.test(main)],
   ['main.js: the failed run no longer writes the error straight into the reply body (that wiped the half answer)', !main.includes('p.textContent = "Error: "')],
   ['main.js: send looks for the open chat before it takes the busy lock, and says so on the status line when there is none', /var c = byId\(active\);\s*if \(!c\) \{ setStatus\(noChatMessage\(\)\); return; \}\s*busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js: the guard comes before the user message is added (send does nothing else when there is no chat)', at('setStatus(noChatMessage())') > 0 && at('setStatus(noChatMessage())') < at('c.msgs.push({ r: "u"')],

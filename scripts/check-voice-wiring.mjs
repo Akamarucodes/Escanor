@@ -18,7 +18,7 @@ const checks = [
   ['main.js: a speak failure is shown on the status line as VOICE ERROR and cleared after 5 seconds when idle', /onSpeakError: function \(m\) \{[\s\S]{0,200}setStatus\("VOICE ERROR: " \+ m\)[\s\S]{0,200}5000/.test(main)],
   ['main.js: the Speak replies switch is kept in localStorage under escanor.speakReplies inside try/catch', /try \{[^}]*localStorage\.getItem\("escanor\.speakReplies"\)[^}]*\} catch/.test(main) && /try \{[^}]*localStorage\.setItem\("escanor\.speakReplies"[^}]*\} catch/.test(main)],
   ['main.js: automatic speaking is read from storage and is on only for the stored "1"', /function readSpeakOn\(\) \{[\s\S]{0,200}=== "1"/.test(main)],
-  ['main.js: a finished reply is spoken only when it did not fail, has text and the switch is on', /function finish\(failed\) \{[\s\S]{0,1500}if \(!failed && reply && voiceCtl\.isOn\(\)\) speakReply\(reply, el\)/.test(main)],
+  ['main.js: the run speaks a finished reply through the voice controller switch and speakReply (when it speaks is tested in check-run-ctl.mjs)', /speech: \{ isOn: function \(\) \{ return voiceCtl\.isOn\(\); \}, speak: speakReply \}/.test(main)],
   ['main.js: sending a new message clears the orb and cuts off speech that is still playing', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js and voice-ctl.js: the four voice commands are all used', ['list_voices', 'set_voice_choice', '"speak"', 'stop_speaking'].every((s) => (main + ctl).includes(s))],
   ['voice-ctl.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(ctl)],

@@ -30,7 +30,7 @@ const checks = [
   ['main.js clears the orb tool and status through clearOrbActivity when a message is sent', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js clears the orb tool and status through clearOrbActivity when a mic take starts', /function startTake\(\) \{\s*clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js defines clearOrbActivity as orb.clearTool plus an empty status', /function clearOrbActivity\(\) \{\s*orb\.clearTool\(performance\.now\(\)\); setStatus\(""\);\s*\}/.test(main)],
-  ['main.js still sets the speaking orb state for a real streamed reply', /if \(world\.mode !== "speaking"\) \{ world\.mode = "speaking"; setStatus\(""\); \}/.test(main)],
+  ['main.js hands the run the shared orb state, the status line and the orb (the run sets the speaking state for a streamed reply: check-run-ctl.mjs)', /world: world, setStatus: setStatus, orb: orb,/.test(main)],
   ['main.js keeps the voice Preview button handler (vp-preview)', /vp-preview/.test(main)],
   ['styles.css has no .preview group rules', !/(^|\n)\s*\.preview[\s{.\[]/.test(css)],
   ['styles.css keeps the voice .vp-preview rules', /\.vp-preview \{/.test(css)],

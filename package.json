@@ -31,6 +31,8 @@
     "check:key-ctl": "node scripts/check-key-ctl.mjs",
     "check:voice-ctl": "node scripts/check-voice-ctl.mjs",
     "check:setup-ctl": "node scripts/check-setup-ctl.mjs",
+    "check:run-ctl": "node scripts/check-run-ctl.mjs",
+    "check:run-wiring": "node scripts/check-run-wiring.mjs",
     "check:failure": "node scripts/check-failure.mjs",
     "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:composer": "node scripts/check-composer.mjs",
