@@ -22,7 +22,7 @@ const checks = [
   ['main.js: sending a new message clears the orb and cuts off speech that is still playing', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
   ['main.js and voice-ctl.js: the four voice commands are all used', ['list_voices', 'set_voice_choice', '"speak"', 'stop_speaking'].every((s) => (main + ctl).includes(s))],
   ['voice-ctl.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(ctl)],
-  ['main.js: markdown rendering of replies is still there', main.includes('renderMarkdown(p, reply)')],
+  ['main.js: markdown rendering of replies is still there', /renderMarkdown: renderMarkdown,/.test(main)],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['styles.css: the voice box and panel', ['.voicebox {', '.voicepanel {', '.vp-row {', '.vp-label {'].every((s) => css.includes(s))],
   ['styles.css: select, preview button, switch, credit line and the note under replies', ['.vp-select {', '.vp-preview {', '.vp-switch {', '.vp-credit {', '.voice-note {'].every((s) => css.includes(s))],

@@ -1,0 +1,96 @@
+/* Chat run handler (P56): what happens on the page and in the chat while one answer is made, kept out of main.js so it can be
+   tested. The app sends the events of an answer one by one (text, a tool asking for approval, a tool starting, its progress,
+   finishing, being denied or failing); onEvent shows each of them, complete() or fail(err) ends the run. Everything it needs
+   comes in as an argument:
+     el, body  the reply box and the part of it where the markdown of the reply is drawn
+     doc       the page's createElement owner (used to show a failure)
+     now()     the time in milliseconds
+     timers    { setInterval, clearInterval } as the page provides them: the elapsed-time redraw of the REA overlay
+     world     the shared orb state ({ mode }); setStatus(text) writes the status line; orb { setTool(name, now), clearTool(now) }
+     ui        { approvalEl(req), chipEl(label, done), testResultEl(view), evidenceEl(summary), overlayEl(),
+                 drawOverlay(element, state, now), renderMarkdown(body, text), scrollToEnd() }
+     speech    { isOn(), speak(text, box) }
+     save(msg) keeps the finished answer in the chat; release() gives the chat back (it is busy while a run is going)
+   All state lives inside one run, nothing is kept in the module, so two runs never mix. */
+
+import { ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence } from "./tools-ui.js";
+import { overlayStart, overlayProgress, overlayDone, overlayFail } from "./overlay.js";
+import { showRunFailure } from "./failure.js";
+
+export function createRun(o) {
+  var el = o.el, p = o.body, ui = o.ui, world = o.world;
+  var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [];
+  var ovState = null, ovEl = null, ovId = null, ovTimer = null;
+
+  function drawOverlay() { if (ovEl && ovState) ui.drawOverlay(ovEl, ovState, o.now()); }
+  function stopTimer() { if (ovTimer !== null) { o.timers.clearInterval(ovTimer); ovTimer = null; } }
+
+  function onEvent(ev) {
+    if (!ev) return;
+    if (ev.type === "text") {
+      if (afterTool && reply) reply += "\n\n";
+      afterTool = false;
+      if (world.mode !== "speaking") { world.mode = "speaking"; o.setStatus(""); }
+      reply += ev.text; ui.renderMarkdown(p, reply);
+    } else if (ev.type === "toolRequest") {
+      items[ev.id] = { name: ev.name, path: ev.path, card: ui.approvalEl(ev), chip: null };
+      el.insertBefore(items[ev.id].card, p); afterTool = true;
+      world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL...");
+    } else if (ev.type === "toolStart") {
+      var st = items[ev.id]; if (!st) return;
+      if (st.card) { st.card.remove(); st.card = null; }
+      st.chip = ui.chipEl(toolLabel(st.name, st.path), false); el.insertBefore(st.chip, p);
+      if (st.name === ANALYZE) {
+        stopTimer(); ovId = ev.id; ovState = overlayStart(st.path, o.now()); ovEl = ui.overlayEl(); el.insertBefore(ovEl, p); drawOverlay();
+        ovTimer = o.timers.setInterval(function () { drawOverlay(); }, 1000);
+      }
+      world.mode = "processing"; o.orb.setTool(st.name, o.now()); o.setStatus(statusFor(st.name));
+    } else if (ev.type === "toolProgress") {
+      if (ovState && ev.id === ovId) { ovState = overlayProgress(ovState, ev.progress); drawOverlay(); }
+      var pr = ev.progress || {}, line = "ANALYZING";
+      if (pr.total) line += " " + (pr.completed || 0) + "/" + pr.total;
+      if (pr.message) line += " " + String(pr.message).slice(0, 48);
+      o.setStatus(line.toUpperCase());
+    } else if (ev.type === "toolDone") {
+      var dn = items[ev.id];
+      if (ovState && ev.id === ovId) { stopTimer(); ovState = overlayDone(ovState, ev.summary, o.now()); drawOverlay(); }
+      if (dn && dn.chip) { var lbl = doneLabel(dn.name, dn.path, ev.summary); dn.chip.className = "tool done"; dn.chip.lastChild.textContent = lbl; steps.push(lbl); }
+      if (ev.name === "run_tests") { var tv = testView(ev.summary); testViews.push(tv); el.insertBefore(ui.testResultEl(tv), p); }
+      if (ev.summary && ev.summary.rows) { if (evEl) evEl.remove(); evidence = ev.summary; evEl = ui.evidenceEl(evidence); el.appendChild(evEl); }
+      o.orb.clearTool(o.now()); o.setStatus("THINKING...");
+    } else if (ev.type === "toolDenied") {
+      var dd = items[ev.id];
+      if (dd) {
+        if (dd.card) { dd.card.remove(); dd.card = null; }
+        dd.chip = ui.chipEl(toolLabel(dd.name, dd.path) + " · denied", false); el.insertBefore(dd.chip, p);
+      }
+      o.setStatus("THINKING...");
+    } else if (ev.type === "toolFailed") {
+      if (ovState && ev.id === ovId) { stopTimer(); ovState = overlayFail(ovState, ev.error, o.now()); drawOverlay(); }
+      var ff = items[ev.id] || (items[ev.id] = { name: "", path: "", card: null, chip: null });
+      if (ff.card) { ff.card.remove(); ff.card = null; }
+      if (!ff.chip) { ff.chip = ui.chipEl("", false); el.insertBefore(ff.chip, p); }
+      ff.chip.lastChild.textContent = (ff.name ? toolLabel(ff.name, ff.path) : "tool call") + " · failed: " + String(ev.error).slice(0, 200);
+      o.orb.clearTool(o.now()); o.setStatus("THINKING..."); afterTool = true;
+    }
+    ui.scrollToEnd();
+  }
+
+  /* The end of every run: a still-running overlay is closed as failed, a finished answer is kept (and spoken when the switch
+     is on), and the orb, the status line and the chat go back to rest. */
+  function finish(failed) {
+    stopTimer();
+    if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", o.now()); drawOverlay(); }
+    if (!failed && reply) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews), t: reply });
+    if (!failed && reply && o.speech.isOn()) o.speech.speak(reply, el);
+    o.orb.clearTool(o.now());
+    world.mode = "idle"; o.setStatus(""); o.release();
+  }
+
+  return {
+    onEvent: onEvent,
+    complete: function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); },
+    fail: function (err) { showRunFailure(o.doc, el, p, reply, err); finish(true); },
+    reply: function () { return reply; }
+  };
+}
