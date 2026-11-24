@@ -63,7 +63,8 @@
     "check:rea-pin": "node scripts/check-rea-pin.mjs",
     "verify:rea-pin": "node scripts/check-rea-pin-online.mjs",
     "check:gate": "node scripts/check-gate.mjs",
-    "check:ci": "node scripts/check-ci.mjs"
+    "check:ci": "node scripts/check-ci.mjs",
+    "check:universal": "node scripts/check-universal.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
