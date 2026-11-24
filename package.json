@@ -55,6 +55,7 @@
     "check:actions": "node scripts/check-actions.mjs",
     "check:mic": "node scripts/check-mic.mjs",
     "check:mic-wiring": "node scripts/check-mic-wiring.mjs",
+    "check:mic-ctl": "node scripts/check-mic-ctl.mjs",
     "check:stt-helper": "python3 -I scripts/check-stt-helper.py",
     "check:rail": "node scripts/check-rail.mjs",
     "check:attach": "node scripts/check-attach.mjs",
