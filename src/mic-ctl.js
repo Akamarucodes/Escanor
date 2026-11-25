@@ -5,6 +5,8 @@
    automatically. Everything it needs comes in as an argument:
      makeRecorder(onLimit, onEnd)  builds the recorder (the page gives it its browser pieces) and hands it the two callbacks
      world        the shared orb state ({ mode }); busy() says whether a reply is being made; setStatus(text) writes the status line
+                  (while a reply is being made the status line and the orb belong to the reply: the take still goes on and its text still
+                  reaches the composer, but it writes neither, so a take that ends later cannot wipe the reply's THINKING...)
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
@@ -16,6 +18,9 @@ export function createMicController(o) {
   var world = o.world;
   var state = "idle"; /* idle | starting | recording | transcribing */
   var recorder = o.makeRecorder(onLimit, onEnd);
+
+  /* the status line belongs to a reply while one is being made */
+  function say(text) { if (!o.busy()) o.setStatus(text); }
 
   function setState(next) {
     state = next;
@@ -34,31 +39,33 @@ export function createMicController(o) {
 
   function startTake() {
     o.clearActivity(); o.stopSpeech();
-    setState("starting"); o.setStatus("OPENING THE MICROPHONE...");
+    setState("starting"); say("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
       setState("recording");
-      world.mode = "listening"; o.setStatus("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
+      if (!o.busy()) world.mode = "listening";
+      say("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
     }).catch(function (err) {
       o.log("mic start failed", err);
-      setState("idle"); world.mode = "idle"; o.setStatus(explainMicError(err));
+      setState("idle"); if (!o.busy()) world.mode = "idle";
+      say(explainMicError(err));
     });
   }
 
   function endTake() {
-    setState("transcribing"); o.setStatus("TRANSCRIBING...");
+    setState("transcribing"); say("TRANSCRIBING...");
     if (!o.busy()) world.mode = "processing";
     recorder.stop().then(function (samples) {
       var verdict = judgeTake(samples);
-      if (!verdict.ok) { o.setStatus(verdict.message); return null; }
+      if (!verdict.ok) { say(verdict.message); return null; }
       return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
-        if (!said) { o.setStatus("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
+        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
         o.composer.put(joinTranscript(o.composer.read(), said));
-        o.setStatus("");
+        say("");
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);
-      o.setStatus(explainTranscribeError(err));
+      say(explainTranscribeError(err));
     }).then(function () { setState("idle"); if (!o.busy()) world.mode = "idle"; });
   }
 
