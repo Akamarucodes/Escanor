@@ -428,7 +428,7 @@ import { createMicController } from "./mic-ctl.js";
     if (view !== "chat") setView("chat");
     var c = byId(active);
     if (!c) { setStatus(noChatMessage()); return; }
-    busy = true; clearOrbActivity(); stopSpeech();
+    busy = true; clearOrbActivity(); stopSpeech(); micCtl.cancel();
     var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
     if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();

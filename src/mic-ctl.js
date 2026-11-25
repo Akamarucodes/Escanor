@@ -10,6 +10,9 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
+   The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
+   that is still recording or still opening is thrown away, so it cannot go on while the reply is made and spoken, hear Escanor and
+   put that in the composer; a take that is already being transcribed is left alone (its text still reaches the composer).
    The state is one of idle, starting, recording, transcribing and is kept inside the controller. */
 
 import { judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribeError, joinTranscript, TARGET_RATE, normalizePeak, describeTake, describeLevels } from "./mic.js";
@@ -17,6 +20,7 @@ import { judgeTake, encodeWav, bytesToBase64, explainMicError, explainTranscribe
 export function createMicController(o) {
   var world = o.world;
   var state = "idle"; /* idle | starting | recording | transcribing */
+  var dropStart = false; /* cancel() came while the microphone was still opening: the take is thrown away when it is ready (every new take starts with it false) */
   var recorder = o.makeRecorder(onLimit, onEnd);
 
   /* the status line belongs to a reply while one is being made */
@@ -39,8 +43,10 @@ export function createMicController(o) {
 
   function startTake() {
     o.clearActivity(); o.stopSpeech();
+    dropStart = false;
     setState("starting"); say("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
+      if (dropStart) { recorder.cancel(); setState("idle"); return; }
       setState("recording");
       if (!o.busy()) world.mode = "listening";
       say("LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC");
@@ -76,5 +82,11 @@ export function createMicController(o) {
     startTake();
   }
 
-  return { click: click, state: function () { return state; } };
+  /* a message is being sent: an open take is thrown away */
+  function cancel() {
+    if (state === "recording") { recorder.cancel(); setState("idle"); }
+    else if (state === "starting") dropStart = true;
+  }
+
+  return { click: click, cancel: cancel, state: function () { return state; } };
 }
