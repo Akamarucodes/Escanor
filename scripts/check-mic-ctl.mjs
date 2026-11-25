@@ -209,6 +209,60 @@ await check('the controller keeps no state between controllers: a second control
   return a.ctl.state() === 'starting' && b.ctl.state() === 'idle' && b.rec.madeBy === 1;
 });
 
+// P58: while a reply is being made the status line and the orb belong to the reply (its "THINKING..." must not be wiped by a take
+// that finishes later). The take itself still goes on: its text is still put in the composer and its errors are still logged.
+// `ending` starts a take and clicks it to its end, so the recorder's samples are the only thing still pending.
+const ending = async (t) => { t.ctl.click(); t.rec.startD.resolve(); await settle(); t.ctl.click(); };
+const replyStarts = (t) => { t.state.busy = true; t.world.mode = 'processing'; return t.status.length; };
+await check('a transcript that arrives while a reply is being made is still put in the composer, but the status line is not cleared', async () => {
+  const t = setup(); await ending(t); const n = replyStarts(t); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.composer.puts.length === 1 && t.composer.puts[0] === 'hello world' && t.status.length === n && t.ctl.state() === 'idle' && t.button.disabled === false && t.world.mode === 'processing';
+});
+await check('a take refused as too short while a reply is being made leaves the status line alone', async () => {
+  const t = setup(); await ending(t); const n = replyStarts(t); t.rec.stopD.resolve(tone(0.2, 0.3)); await settle();
+  return t.status.length === n && t.invokes.length === 0 && t.ctl.state() === 'idle';
+});
+await check('a silent take while a reply is being made leaves the status line alone', async () => {
+  const t = setup(); await ending(t); const n = replyStarts(t); t.rec.stopD.resolve(tone(1, 0.005)); await settle();
+  return t.status.length === n && t.invokes.length === 0 && t.ctl.state() === 'idle';
+});
+await check('an empty transcript while a reply is being made leaves the status line alone', async () => {
+  const t = setup({ invoke: () => Promise.resolve('') }); await ending(t); const n = replyStarts(t); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.status.length === n && t.composer.puts.length === 0 && t.ctl.state() === 'idle';
+});
+await check('a failed transcription while a reply is being made is still logged and the mic is idle again, but the status line is left alone', async () => {
+  const t = setup({ invoke: () => Promise.reject(new Error('the voice model is missing')) }); await ending(t); const n = replyStarts(t); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.status.length === n && t.logs.length === 1 && t.logs[0][0] === 'transcribe failed' && t.ctl.state() === 'idle' && t.button.disabled === false && t.composer.puts.length === 0;
+});
+await check('a recorder that cannot stop, while a reply is being made, is logged and leaves the status line alone', async () => {
+  const t = setup(); await ending(t); const n = replyStarts(t); t.rec.stopD.reject(new Error('not recording')); await settle();
+  return t.status.length === n && t.logs.length === 1 && t.ctl.state() === 'idle';
+});
+await check('ending a take with a click while a reply is being made does not write TRANSCRIBING... over the reply status (and the orb is left alone)', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); const n = replyStarts(t); t.ctl.click();
+  return t.status.length === n && t.rec.stops === 1 && t.ctl.state() === 'transcribing' && t.world.mode === 'processing';
+});
+await check('a microphone that finishes opening while a reply is being made does not write LISTENING over the reply status or take over the orb, and the take can still be ended', async () => {
+  const t = setup(); t.ctl.click(); const n = replyStarts(t); t.world.mode = 'speaking'; t.rec.startD.resolve(); await settle();
+  const quiet = t.status.length === n && t.world.mode === 'speaking' && t.ctl.state() === 'recording' && t.button.pressed === true;
+  t.ctl.click();
+  return quiet && t.rec.stops === 1 && t.ctl.state() === 'transcribing';
+});
+await check('a microphone that fails to open while a reply is being made is logged and the mic is idle again, but the status line and the orb are left alone', async () => {
+  const t = setup(); t.ctl.click(); const n = replyStarts(t); t.world.mode = 'speaking'; t.rec.startD.reject(micError('NotAllowedError')); await settle();
+  return t.status.length === n && t.world.mode === 'speaking' && t.ctl.state() === 'idle' && t.logs.length === 1 && t.logs[0][0] === 'mic start failed' && t.button.pressed === false;
+});
+await check('when the reply is over before the transcription is, the status line is written again: the transcript clears it, an error shows', async () => {
+  const t = setup(); await ending(t); replyStarts(t); t.state.busy = false; t.rec.stopD.resolve(goodTake()); await settle();
+  const ok = t.composer.puts.length === 1 && t.lastStatus() === '';
+  const u = setup({ invoke: () => Promise.reject(new Error('boom')) }); await ending(u); replyStarts(u); u.state.busy = false; u.rec.stopD.resolve(goodTake()); await settle();
+  return ok && u.lastStatus() === 'VOICE INPUT ERROR: boom';
+});
+await check('with no reply being made nothing changed: LISTENING, TRANSCRIBING... and the end texts are all written', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.status.join('|') === 'OPENING THE MICROPHONE...|LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC|TRANSCRIBING...|';
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
