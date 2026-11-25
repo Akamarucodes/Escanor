@@ -63,7 +63,7 @@ const checks = [
   ['styles.css: reduced motion removes the fade', /@media \(prefers-reduced-motion: reduce\) \{[^@]*\.app \{[^}]*transition: none/.test(styles.replace(/\n\s*/g, ' '))],
   ['main.js: imports armReveal from ./reveal.js and no longer imports runSplash', /import \{ armReveal \} from "\.\/reveal\.js";/.test(main) && !/runSplash|splash\.js/.test(main)],
   ['main.js: arming is inside try/catch and uses the real Tauri event listen', /try \{ armReveal\(document\.body, revealEnv\(\)\); \} catch \(e\) \{/.test(main) && /listen: [\s\S]{0,200}__TAURI__\.event\.listen/.test(main)],
-  ['main.js: arming happens before the state is loaded', main.indexOf('armReveal(') > -1 && main.indexOf('armReveal(') < main.indexOf('T.invoke("load_state")')],
+  ['main.js: arming happens before the state is loaded', main.indexOf('armReveal(') > -1 && main.indexOf('armReveal(') < main.indexOf('chatsCtl.load()')],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['src/splash.js (the old overlay timer) is deleted', !existsSync('src/splash.js')],
   ['package.json: check:reveal and check:splash-wiring exist, old check:splash is gone', pkg.scripts && pkg.scripts['check:reveal'] === 'node scripts/check-reveal.mjs' && pkg.scripts['check:splash-wiring'] === 'node scripts/check-splash-wiring.mjs' && !('check:splash' in pkg.scripts)],

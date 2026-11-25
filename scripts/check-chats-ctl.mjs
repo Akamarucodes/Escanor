@@ -1,0 +1,367 @@
+import { createChats } from '../src/chats-ctl.js';
+
+// Behaviour tests for the chat list controller (src/chats-ctl.js, P60): the saved chats and tabs at start, the history list on the
+// left (open, ask before deleting, delete), the tab bar on top (open, close, new), the new-chat lock, and the name a first message gives.
+// It runs the real code against a small stand-in for the page (with real event bubbling) and a scripted app, so what is checked is
+// what ends up on the page and what is sent to the app, not what the source says.
+const checks = [];
+function check(name, fn) {
+  const done = (ok) => checks.push([name, ok === true]);
+  return Promise.resolve().then(fn).then(done, (e) => { console.log('     threw: ' + (e && e.stack || e)); done(false); });
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
+function node(tag) {
+  const n = {
+    tag, className: '', type: '', tabIndex: -1, parent: null, children: [], attrs: {}, listeners: {}, _text: '',
+    get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
+    set textContent(v) { n.children.forEach((c) => { c.parent = null; }); n.children = []; n._text = String(v); },
+    appendChild(c) { if (c.parent) c.remove(); c.parent = n; n.children.push(c); return c; },
+    remove() { if (n.parent) { n.parent.children.splice(n.parent.children.indexOf(n), 1); n.parent = null; } },
+    setAttribute(k, v) { n.attrs[k] = String(v); },
+    getAttribute(k) { return k in n.attrs ? n.attrs[k] : null; },
+    addEventListener(type, fn) { (n.listeners[type] = n.listeners[type] || []).push(fn); },
+    querySelectorAll(sel) {
+      const wanted = sel.split(',').map((s) => s.trim().replace(/^\./, ''));
+      const out = [];
+      (function walk(x) { x.children.forEach((c) => { if (wanted.some((w) => c.className.split(/\s+/).includes(w))) out.push(c); walk(c); }); })(n);
+      return out;
+    },
+  };
+  return n;
+}
+// An event that bubbles from the target up through its parents, like the real thing (stopPropagation ends it after the current node).
+function fire(target, type, init = {}) {
+  const ev = Object.assign({ type, target, defaultPrevented: false, stopped: false }, init);
+  ev.preventDefault = () => { ev.defaultPrevented = true; };
+  ev.stopPropagation = () => { ev.stopped = true; };
+  for (let n = target; n; n = n.parent) {
+    (n.listeners[type] || []).slice().forEach((fn) => fn.call(n, ev));
+    if (ev.stopped) break;
+  }
+  return ev;
+}
+
+const chat = (id, title, msgs = []) => ({ id, title: title || ('Chat ' + id), msgs });
+const threeChats = () => ({ chats: [chat(3, 'Third chat'), chat(2, 'Second chat'), chat(1, 'First chat')], open: [1, 2, 3], active: 2 });
+
+function setup(opts = {}) {
+  const calls = [], effects = [], status = [], logs = [];
+  const ui = { busy: !!opts.busy, view: opts.view || 'chat' };
+  let nextId = opts.nextId || 100;
+  const fail = Object.assign({}, opts.fail);     // command -> reason: the next call of that command is rejected
+  const hold = Object.assign({}, opts.hold);     // command -> true: the next call stays pending until held[command].resolve(...)
+  const held = {};
+  const history = node('ul');
+  const tabbar = node('div');
+  const railToggle = node('button'); railToggle.className = 'rail-toggle'; tabbar.appendChild(railToggle);
+  const invoke = (cmd, args) => {
+    calls.push([cmd, args === undefined ? null : JSON.parse(JSON.stringify(args))]);
+    if (cmd in fail) { const r = fail[cmd]; delete fail[cmd]; return Promise.reject(r); }
+    if (hold[cmd]) { delete hold[cmd]; held[cmd] = deferred(); return held[cmd].promise; }
+    if (cmd === 'load_state') return Promise.resolve(opts.state || { chats: [], open: [], active: null });
+    if (cmd === 'create_chat') return Promise.resolve(nextId++);
+    if (cmd === 'delete_chat') return Promise.resolve(true);
+    return Promise.resolve(null);
+  };
+  let ctl = null;
+  ctl = createChats({
+    invoke, doc: { createElement: node }, history, tabbar,
+    busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
+    // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
+    view: () => ui.view, setView: (v) => { ui.view = v; effects.push('setView:' + v); ctl.renderRail(); ctl.renderTabs(); },
+    renderMessages: () => { const c = ctl.current(); effects.push('renderMessages:' + (c ? c.id : null)); },
+    closeRail: () => effects.push('closeRail'), focusInput: () => effects.push('focusInput'),
+    setStatus: (t) => status.push(t), log: (...a) => logs.push(a),
+  });
+  const rows = () => history.children.map((li) => {
+    const first = li.children[0];
+    if (first && first.className === 'hist-confirm') return { confirm: true, text: first.children[0].textContent, buttons: first.children.slice(1).map((b) => b.textContent) };
+    return { title: first.textContent, current: first.getAttribute('aria-current'), del: li.children[1] ? li.children[1].getAttribute('aria-label') : null };
+  });
+  const titles = () => rows().map((r) => r.title);
+  const tabs = () => tabbar.children.filter((c) => c.className === 'tab').map((t) => ({ title: t.children[0].textContent, selected: t.getAttribute('aria-selected'), role: t.getAttribute('role'), tabIndex: t.tabIndex, close: t.children[1].getAttribute('aria-label'), x: t.children[1].textContent }));
+  const tabTitles = () => tabs().map((t) => t.title);
+  const tabEl = (i) => tabbar.children.filter((c) => c.className === 'tab')[i];
+  const plusEl = () => tabbar.children.filter((c) => c.className === 'plus')[0];
+  const rowEl = (i) => history.children[i];
+  const clickRow = (i) => fire(rowEl(i).children[0], 'click');
+  const clickDel = (i) => fire(rowEl(i).children[1], 'click');
+  const confirmBtn = (kind) => history.children.map((li) => li.children[0]).find((c) => c && c.className === 'hist-confirm').children.find((b) => b.className === 'hist-confirm-' + kind);
+  const clickX = (i) => fire(tabEl(i).children[1], 'click');
+  const clickTab = (i) => fire(tabEl(i), 'click');
+  const keyOnTab = (i, key) => fire(tabEl(i), 'keydown', { key });
+  const callsOf = (c) => calls.filter((x) => x[0] === c);
+  const lastTabs = () => { const t = callsOf('set_tabs'); return t.length ? t[t.length - 1][1] : null; };
+  const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
+  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, loaded, opts, nextIdNow: () => nextId };
+}
+
+// ---------------------------------------------------------------- start
+await check('creating the controller changes nothing on the page and talks to nobody', async () => {
+  const t = setup();
+  return t.calls.length === 0 && t.effects.length === 0 && t.history.children.length === 0 && t.tabbar.children.length === 1 && t.ctl.current() === undefined;
+});
+await check('load() asks the app for the saved state, draws the chats in the order given and the open tabs, and shows the active chat', async () => {
+  const t = setup({ state: threeChats() });
+  await t.ctl.load(); await settle();
+  return t.calls[0][0] === 'load_state'
+    && same(t.titles(), ['Third chat', 'Second chat', 'First chat'])
+    && same(t.tabTitles(), ['First chat', 'Second chat', 'Third chat'])
+    && t.effects.includes('renderMessages:2') && t.ctl.current().id === 2;
+});
+await check('load() remembers the tabs it ended up with (set_tabs with the open ids and the active id)', async () => {
+  const t = setup({ state: threeChats() });
+  await t.ctl.load(); await settle();
+  return same(t.callsOf('set_tabs'), [['set_tabs', { open: [1, 2, 3], active: 2 }]]);
+});
+await check('load() marks only the active chat as current in the history list, and selects only its tab', async () => {
+  const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
+  return same(t.rows().map((r) => r.current), [null, 'true', null]) && same(t.tabs().map((x) => x.selected), ['false', 'true', 'false']);
+});
+await check('every tab is a role=tab that Tab can reach and carries a Close button named after its chat; a + button comes last', async () => {
+  const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
+  const last = t.tabbar.children[t.tabbar.children.length - 1];
+  return t.tabs().every((x) => x.role === 'tab' && x.tabIndex === 0 && x.x === '×') && same(t.tabs().map((x) => x.close), ['Close First chat', 'Close Second chat', 'Close Third chat'])
+    && last.className === 'plus' && last.getAttribute('aria-label') === 'New tab' && last.textContent === '+';
+});
+await check('every history row has a × button named "Delete <title>"', async () => {
+  const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
+  return same(t.rows().map((r) => r.del), ['Delete Third chat', 'Delete Second chat', 'Delete First chat']);
+});
+await check('a redraw replaces the tabs and never duplicates them, and the button that opens the sidebar stays in the tab bar', async () => {
+  const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
+  t.ctl.renderTabs(); t.ctl.renderTabs(); t.ctl.renderRail(); t.ctl.renderRail();
+  return t.tabs().length === 3 && t.tabbar.querySelectorAll('.plus').length === 1 && t.history.children.length === 3 && t.tabbar.children[0] === t.railToggle;
+});
+await check('load(): an open tab that is not a chat any more is dropped; an active id that is not a chat falls back to the last open tab', async () => {
+  const t = setup({ state: { chats: [chat(5, 'Only'), chat(4, 'Older')], open: [4, 77, 5], active: 77 } }); await t.ctl.load(); await settle();
+  return same(t.lastTabs(), { open: [4, 5], active: 5 }) && same(t.tabTitles(), ['Older', 'Only']) && t.ctl.current().id === 5;
+});
+await check('load(): with no open tabs the first chat of the list opens and is active', async () => {
+  const t = setup({ state: { chats: [chat(5, 'Newest'), chat(4, 'Older')], open: [], active: 9 } }); await t.ctl.load(); await settle();
+  return same(t.lastTabs(), { open: [5], active: 5 }) && same(t.tabTitles(), ['Newest']) && t.effects.includes('renderMessages:5');
+});
+await check('load(): with no chat at all a new one is made and opened (and nothing is remembered before it exists)', async () => {
+  const t = setup({ state: { chats: [], open: [], active: null } }); await t.ctl.load(); await settle();
+  return same(t.calls.map((c) => c[0]), ['load_state', 'create_chat', 'set_tabs']) && same(t.callsOf('create_chat')[0][1], { title: 'New chat' })
+    && same(t.lastTabs(), { open: [100], active: 100 }) && same(t.titles(), ['New chat']) && t.effects.includes('focusInput');
+});
+await check('load(): when the app cannot read the chats the failure is logged and the status line says so, with the reason cut to 80 characters', async () => {
+  const t = setup({ fail: { load_state: 'x'.repeat(200) } }); await t.ctl.load(); await settle();
+  return t.logs.length === 1 && t.logs[0][0] === 'load_state failed' && same(t.status, ['COULD NOT READ YOUR SAVED CHATS: ' + 'x'.repeat(80)]) && t.history.children.length === 0 && t.ctl.current() === undefined;
+});
+await check('current() is the active chat object itself (the page adds messages to it)', async () => {
+  const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
+  return t.ctl.current() === t.ctl.state().chats.find((c) => c.id === 2) && t.ctl.state().active === 2;
+});
+
+// ---------------------------------------------------------------- history list
+await check('clicking a history row opens that chat: its tab is added when it was not open, the tabs are remembered, the chat view and its messages are shown, then the sidebar closes', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(3, 'Third chat'), chat(1, 'First chat')], open: [1], active: 1 });
+  t.clickRow(0); await settle();
+  return same(t.lastTabs(), { open: [1, 3], active: 3 }) && same(t.effects, ['setView:chat', 'renderMessages:3', 'closeRail']) && same(t.tabTitles(), ['First chat', 'Third chat']);
+});
+await check('clicking the row of a chat that is already open only changes which chat is active', async () => {
+  const t = setup(); await t.loaded();
+  t.clickRow(2); await settle();
+  return same(t.lastTabs(), { open: [1, 2, 3], active: 1 }) && t.ctl.current().id === 1;
+});
+await check('a row of a chat that is open elsewhere in the list is marked current only in the chat view (not in the Skills map)', async () => {
+  const t = setup(); await t.loaded();
+  t.ui.view = 'map'; t.ctl.renderRail(); t.ctl.renderTabs();
+  return t.rows().every((r) => r.current === null) && t.tabs().every((x) => x.selected === 'false');
+});
+await check('the × on a row does not delete: it turns that row into the question "Delete this chat?" with Delete and Cancel, the other rows stay as they were', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1);
+  const r = t.rows();
+  return t.calls.length === 0 && r[1].confirm === true && r[1].text === 'Delete this chat?' && same(r[1].buttons, ['Delete', 'Cancel']) && r[0].title === 'Third chat' && r[2].title === 'First chat';
+});
+await check('Cancel puts the row back and deletes nothing', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('no'), 'click');
+  return t.calls.length === 0 && same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.ctl.isConfirming() === false;
+});
+await check('only one row asks at a time: pressing × on another row moves the question to it', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(0); t.clickDel(2);
+  const r = t.rows();
+  return r[0].title === 'Third chat' && r[1].title === 'Second chat' && r[2].confirm === true;
+});
+await check('isConfirming() says whether a row is asking, and cancelConfirm() (the Escape key) puts it back', async () => {
+  const t = setup(); await t.loaded();
+  const before = t.ctl.isConfirming();
+  t.clickDel(0);
+  const asking = t.ctl.isConfirming();
+  t.ctl.cancelConfirm();
+  return before === false && asking === true && t.ctl.isConfirming() === false && same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.calls.length === 0;
+});
+await check('Delete sends delete_chat with that chat id, takes the chat out of the history and the tabs, and remembers the tabs', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.callsOf('delete_chat'), [['delete_chat', { id: 3 }]]) && same(t.titles(), ['Second chat', 'First chat']) && same(t.tabTitles(), ['First chat', 'Second chat']) && same(t.lastTabs(), { open: [1, 2], active: 2 }) && t.ctl.isConfirming() === false;
+});
+await check('deleting the active chat moves to the tab on its left and shows that chat', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.ctl.current().id === 1 && same(t.lastTabs(), { open: [1, 3], active: 1 }) && t.effects.includes('renderMessages:1') && same(t.tabs().map((x) => x.selected), ['true', 'false']);
+});
+await check('deleting the very last chat makes a new one, after delete_chat, and opens it', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(1, 'Only chat')], open: [1], active: 1 });
+  t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.calls.map((c) => c[0]), ['delete_chat', 'create_chat', 'set_tabs']) && same(t.titles(), ['New chat']) && same(t.lastTabs(), { open: [100], active: 100 }) && t.ctl.current().id === 100;
+});
+await check('a delete the app refuses is logged, nothing changes and the row is drawn normally again', async () => {
+  const t = setup(); await t.loaded();
+  t.fail.delete_chat = 'database is locked';
+  t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.logs.length === 1 && t.logs[0][0] === 'delete_chat failed' && t.logs[0][1] === 'database is locked' && same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.rows().every((r) => !r.confirm) && t.callsOf('set_tabs').length === 0 && t.ctl.state().chats.length === 3;
+});
+await check('the × does nothing while a reply is being made (no question appears)', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  t.clickDel(0);
+  return t.rows().every((r) => !r.confirm) && t.ctl.isConfirming() === false && t.calls.length === 0;
+});
+await check('Delete pressed while a reply is being made (the question was asked before it started) deletes nothing and does not ask the app', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(0); t.ui.busy = true;
+  fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.callsOf('delete_chat').length === 0 && t.ctl.state().chats.length === 3 && same(t.ctl.state().open, [1, 2, 3]) && t.logs.length === 0;
+});
+await check('the page keeps the class names, button types and × signs its stylesheet and layout rely on', async () => {
+  const t = setup(); await t.loaded(); t.clickDel(0);
+  const row = t.rowEl(1);
+  const confirm = t.rowEl(0).children[0];
+  const buttons = [row.children[0], row.children[1], confirm.children[1], confirm.children[2], t.tabEl(0).children[1], t.plusEl()];
+  return t.rowEl(0).className === 'hist-row' && row.className === 'hist-row' && row.children[1].className === 'hist-del' && row.children[1].textContent === '×'
+    && confirm.className === 'hist-confirm' && confirm.children[1].className === 'hist-confirm-yes' && confirm.children[2].className === 'hist-confirm-no'
+    && t.tabEl(0).className === 'tab' && t.tabEl(0).children[0].className === 't' && t.tabEl(0).children[1].className === 'x' && t.plusEl().className === 'plus'
+    && buttons.every((b) => b.type === 'button');
+});
+
+// ---------------------------------------------------------------- tabs
+await check('clicking a tab opens that chat: remembered, chat view, its messages', async () => {
+  const t = setup(); await t.loaded();
+  t.clickTab(2); await settle();
+  return same(t.lastTabs(), { open: [1, 2, 3], active: 3 }) && same(t.effects, ['setView:chat', 'renderMessages:3']) && same(t.tabs().map((x) => x.selected), ['false', 'false', 'true']);
+});
+await check('Enter or Space on a tab opens it and the key does not do anything else (default action prevented)', async () => {
+  const t = setup(); await t.loaded();
+  const e1 = t.keyOnTab(0, 'Enter'); await settle();
+  const a1 = t.ctl.current().id;
+  const e2 = t.keyOnTab(2, ' '); await settle();
+  return e1.defaultPrevented === true && a1 === 1 && e2.defaultPrevented === true && t.ctl.current().id === 3;
+});
+await check('other keys on a tab do nothing', async () => {
+  const t = setup(); await t.loaded();
+  const evs = ['a', 'Tab', 'Escape', 'ArrowRight'].map((k) => t.keyOnTab(0, k)); await settle();
+  return evs.every((e) => e.defaultPrevented === false) && t.calls.length === 0 && t.ctl.current().id === 2;
+});
+await check('the × on a tab closes that tab (a tab that is not active leaves the active chat alone) and does not also open the chat it closes', async () => {
+  const t = setup(); await t.loaded();
+  t.clickX(2); await settle();
+  return same(t.lastTabs(), { open: [1, 2], active: 2 }) && same(t.tabTitles(), ['First chat', 'Second chat']) && t.callsOf('set_tabs').length === 1 && t.ctl.state().chats.length === 3 && same(t.titles(), ['Third chat', 'Second chat', 'First chat']);
+});
+await check('closing a tab that is not the active one never changes which chat is active, even when another chat is on its left', async () => {
+  const t = setup(); await t.loaded({ chats: threeChats().chats, open: [1, 2, 3], active: 1 });
+  t.clickX(2); await settle();
+  return same(t.lastTabs(), { open: [1, 2], active: 1 }) && t.ctl.current().id === 1 && same(t.tabs().map((x) => x.selected), ['true', 'false']);
+});
+await check('closing the active tab makes the tab on its left active', async () => {
+  const t = setup(); await t.loaded();
+  t.clickX(1); await settle();
+  return same(t.lastTabs(), { open: [1, 3], active: 1 }) && t.effects.includes('renderMessages:1');
+});
+await check('closing the active first tab makes the new first tab active', async () => {
+  const t = setup(); await t.loaded({ chats: threeChats().chats, open: [1, 2, 3], active: 1 });
+  t.clickX(0); await settle();
+  return same(t.lastTabs(), { open: [2, 3], active: 2 });
+});
+await check('closing the last open tab makes a new chat; the closed chat stays in the history list', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(1, 'Only chat')], open: [1], active: 1 });
+  t.clickX(0); await settle();
+  return same(t.callsOf('create_chat'), [['create_chat', { title: 'New chat' }]]) && same(t.lastTabs(), { open: [100], active: 100 }) && same(t.titles(), ['New chat', 'Only chat']) && same(t.tabTitles(), ['New chat']);
+});
+await check('closing a tab does nothing while a reply is being made', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  t.clickX(0); await settle();
+  return t.calls.length === 0 && same(t.tabTitles(), ['First chat', 'Second chat', 'Third chat']) && same(t.ctl.state().open, [1, 2, 3]);
+});
+await check('opening a chat (tab, row or key) does nothing while a reply is being made', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  t.clickTab(0); t.keyOnTab(2, 'Enter'); t.clickRow(0); await settle();
+  return t.calls.length === 0 && t.ctl.current().id === 2 && t.effects.every((e) => e === 'closeRail');
+});
+await check('a set_tabs the app refuses is logged and the page carries on', async () => {
+  const t = setup(); await t.loaded(); t.fail.set_tabs = 'no space left';
+  t.clickTab(0); await settle();
+  return t.logs.length === 1 && t.logs[0][0] === 'set_tabs failed' && t.logs[0][1] === 'no space left' && t.ctl.current().id === 1 && t.effects.includes('renderMessages:1');
+});
+
+// ---------------------------------------------------------------- new chat
+await check('the + button and newChat() make a chat: it goes to the top of the history, becomes the last tab and the active chat, is remembered, and the message box gets the cursor', async () => {
+  const t = setup(); await t.loaded();
+  fire(t.plusEl(), 'click'); await settle();
+  return same(t.callsOf('create_chat'), [['create_chat', { title: 'New chat' }]]) && same(t.titles(), ['New chat', 'Third chat', 'Second chat', 'First chat'])
+    && same(t.tabTitles(), ['First chat', 'Second chat', 'Third chat', 'New chat']) && same(t.lastTabs(), { open: [1, 2, 3, 100], active: 100 })
+    && same(t.effects, ['busy:true', 'busy:false', 'setView:chat', 'renderMessages:100', 'focusInput']) && t.ctl.current().title === 'New chat' && same(t.ctl.current().msgs, []);
+});
+await check('while the app makes the chat the lock is held (so nothing else starts), and it is given back afterwards', async () => {
+  const t = setup({ hold: {} }); await t.loaded(); t.hold.create_chat = true;
+  const p = t.ctl.newChat(); await settle();
+  const during = t.ui.busy;
+  t.held.create_chat.resolve(55); await p; await settle();
+  return during === true && t.ui.busy === false && t.ctl.current().id === 55;
+});
+await check('a second newChat() while one is being made does nothing (one create_chat only)', async () => {
+  const t = setup(); await t.loaded(); t.hold.create_chat = true;
+  const p = t.ctl.newChat(); t.ctl.newChat(); t.ctl.newChat(); await settle();
+  t.held.create_chat.resolve(55); await p; await settle();
+  return t.callsOf('create_chat').length === 1 && t.ctl.state().chats.length === 4;
+});
+await check('newChat() does nothing while a reply is being made', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  const r = t.ctl.newChat(); await settle();
+  return r === undefined && t.calls.length === 0 && t.ctl.state().chats.length === 3;
+});
+await check('a chat the app cannot create: the lock is given back, the failure is logged, the status line says so (reason cut to 80 characters), the lists are as they were', async () => {
+  const t = setup(); await t.loaded(); t.fail.create_chat = 'y'.repeat(200);
+  await t.ctl.newChat(); await settle();
+  return t.ui.busy === false && t.logs.length === 1 && t.logs[0][0] === 'create_chat failed' && same(t.status, ['COULD NOT START A NEW CHAT: ' + 'y'.repeat(80)])
+    && t.ctl.state().chats.length === 3 && same(t.ctl.state().open, [1, 2, 3]) && t.ctl.current().id === 2 && t.callsOf('set_tabs').length === 0;
+});
+
+// ---------------------------------------------------------------- the name a first message gives
+await check('autoTitle(): a chat still called "New chat" is named after its first message; the list and the tabs are redrawn and the app is told', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(7, 'New chat')], open: [7], active: 7 });
+  const c = t.ctl.current();
+  t.ctl.autoTitle(c, 'Explain this binary'); await settle();
+  return c.title === 'Explain this binary' && same(t.titles(), ['Explain this binary']) && same(t.tabTitles(), ['Explain this binary']) && same(t.callsOf('rename_chat'), [['rename_chat', { id: 7, title: 'Explain this binary' }]]);
+});
+await check('autoTitle(): a name longer than 30 characters is cut to 30 with an ellipsis; exactly 30 is kept whole', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(7, 'New chat'), chat(8, 'New chat')], open: [7, 8], active: 7 });
+  const [c7, c8] = [t.ctl.state().chats[0], t.ctl.state().chats[1]];
+  t.ctl.autoTitle(c7, 'a'.repeat(31)); t.ctl.autoTitle(c8, 'b'.repeat(30)); await settle();
+  return c7.title === 'a'.repeat(30) + '…' && c8.title === 'b'.repeat(30) && same(t.callsOf('rename_chat').map((x) => x[1].title), ['a'.repeat(30) + '…', 'b'.repeat(30)]);
+});
+await check('autoTitle(): a chat that already has a name keeps it (no rename, no redraw)', async () => {
+  const t = setup(); await t.loaded();
+  const c = t.ctl.current(); const before = t.history.children[0];
+  t.ctl.autoTitle(c, 'something else'); await settle();
+  return c.title === 'Second chat' && t.calls.length === 0 && t.history.children[0] === before;
+});
+await check('autoTitle(): a rename the app refuses is logged; the name still shows on the page', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(7, 'New chat')], open: [7], active: 7 }); t.fail.rename_chat = 'read only';
+  t.ctl.autoTitle(t.ctl.current(), 'hello'); await settle();
+  return t.logs.length === 1 && t.logs[0][0] === 'rename_chat failed' && same(t.titles(), ['hello']);
+});
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);

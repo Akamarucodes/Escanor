@@ -52,6 +52,8 @@
     "check:splash-wiring": "node scripts/check-splash-wiring.mjs",
     "check:polish": "node scripts/check-polish.mjs",
     "check:chat-state": "node scripts/check-chat-state.mjs",
+    "check:chats-ctl": "node scripts/check-chats-ctl.mjs",
+    "check:chats-wiring": "node scripts/check-chats-wiring.mjs",
     "check:actions": "node scripts/check-actions.mjs",
     "check:mic": "node scripts/check-mic.mjs",
     "check:mic-wiring": "node scripts/check-mic-wiring.mjs",
