@@ -24,13 +24,14 @@ function setup(opts = {}) {
   const state = { busy: !!opts.busy };
   const button = { pressed: false, disabled: false, history: [] };
   const composer = { text: opts.composerText === undefined ? '' : opts.composerText, puts: [] };
-  const rec = { starts: 0, stops: 0, madeBy: 0, levels: opts.levels || { loudest: 0.05, floor: 0.004, threshold: 0.012 }, startD: null, stopD: null };
+  const rec = { starts: 0, stops: 0, cancels: 0, madeBy: 0, levels: opts.levels || { loudest: 0.05, floor: 0.004, threshold: 0.012 }, startD: null, stopD: null };
   let onLimit = null, onEnd = null;
   const makeRecorder = (limit, end) => {
     rec.madeBy++; onLimit = limit; onEnd = end;
     return {
       start() { rec.starts++; rec.startD = deferred(); events.push('recorder.start'); return rec.startD.promise; },
       stop() { rec.stops++; rec.stopD = deferred(); events.push('recorder.stop'); return rec.stopD.promise; },
+      cancel() { rec.cancels++; events.push('recorder.cancel'); },
       get levels() { return rec.levels; },
     };
   };
@@ -261,6 +262,61 @@ await check('when the reply is over before the transcription is, the status line
 await check('with no reply being made nothing changed: LISTENING, TRANSCRIBING... and the end texts are all written', async () => {
   const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
   return t.status.join('|') === 'OPENING THE MICROPHONE...|LISTENING... PAUSE WHEN YOU ARE DONE, OR CLICK THE MIC|TRANSCRIBING...|';
+});
+
+// P59: sending a message throws an open take away. A take that is still recording (or still opening) when a reply starts would
+// otherwise go on while the reply is made and spoken, hear Escanor, end by itself and put what it heard in the composer.
+// cancel() is what the page calls when a message is sent; a take that is already being transcribed is not touched.
+await check('cancel() with no take open does nothing at all', async () => {
+  const t = setup(); t.ctl.cancel();
+  return t.events.length === 0 && t.rec.cancels === 0 && t.ctl.state() === 'idle' && t.button.history.length === 0;
+});
+await check('cancel() while recording throws the take away: the recorder is cancelled once (not stopped), nothing is transcribed, the mic is idle and released', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.state.busy = true; t.ctl.cancel(); await settle();
+  return t.rec.cancels === 1 && t.rec.stops === 0 && t.invokes.length === 0 && t.composer.puts.length === 0 && t.ctl.state() === 'idle' && t.button.pressed === false && t.button.disabled === false;
+});
+await check('cancel() while recording leaves the status line and the orb to the reply', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); const n = replyStarts(t); t.ctl.cancel(); await settle();
+  return t.status.length === n && t.world.mode === 'processing';
+});
+await check('after cancel() the recorder ending the take by itself (pause or time limit) is ignored: nothing is stopped or sent', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.state.busy = true; t.ctl.cancel();
+  t.end('silence'); t.limit(); await settle();
+  return t.rec.stops === 0 && t.invokes.length === 0 && t.ctl.state() === 'idle';
+});
+await check('after cancel() the mic works again as soon as the reply is over: the next click starts a new take', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.state.busy = true; t.ctl.cancel(); t.state.busy = false;
+  t.ctl.click();
+  return t.rec.starts === 2 && t.ctl.state() === 'starting';
+});
+await check('cancel() while the microphone is still opening: the take is thrown away the moment it is ready (the recorder is cancelled, never LISTENING, never pressed)', async () => {
+  const t = setup(); t.ctl.click(); const n = replyStarts(t); t.world.mode = 'speaking'; t.ctl.cancel();
+  const during = t.ctl.state() === 'starting' && t.rec.cancels === 0;
+  t.rec.startD.resolve(); await settle();
+  return during && t.rec.cancels === 1 && t.rec.stops === 0 && t.ctl.state() === 'idle' && t.button.pressed === false && t.status.length === n && t.world.mode === 'speaking' && t.invokes.length === 0;
+});
+await check('a click while the microphone is still opening after cancel() is still ignored (the recorder is started once)', async () => {
+  const t = setup(); t.ctl.click(); t.state.busy = true; t.ctl.cancel(); t.ctl.click();
+  return t.rec.starts === 1 && t.ctl.state() === 'starting';
+});
+await check('cancel() while the microphone is opening and then fails to open: logged, idle, and the next take is NOT thrown away', async () => {
+  const t = setup(); t.ctl.click(); t.state.busy = true; t.ctl.cancel(); t.rec.startD.reject(micError('NotAllowedError')); await settle();
+  const idle = t.ctl.state() === 'idle' && t.logs.length === 1 && t.rec.cancels === 0;
+  t.state.busy = false; t.ctl.click(); t.rec.startD.resolve(); await settle();
+  return idle && t.ctl.state() === 'recording' && t.rec.cancels === 0 && t.button.pressed === true;
+});
+await check('the take after a take that was cancelled while opening is a normal take (it is not thrown away)', async () => {
+  const t = setup(); t.ctl.click(); t.state.busy = true; t.ctl.cancel(); t.rec.startD.resolve(); await settle(); t.state.busy = false;
+  t.ctl.click(); t.rec.startD.resolve(); await settle();
+  return t.rec.cancels === 1 && t.ctl.state() === 'recording' && t.button.pressed === true;
+});
+await check('cancel() while transcribing does not touch the take: its text still reaches the composer', async () => {
+  const t = setup(); await ending(t); t.state.busy = true; t.ctl.cancel(); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.rec.cancels === 0 && t.composer.puts.length === 1 && t.composer.puts[0] === 'hello world' && t.ctl.state() === 'idle';
+});
+await check('cancel() twice does nothing the second time', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.state.busy = true; t.ctl.cancel(); t.ctl.cancel();
+  return t.rec.cancels === 1 && t.ctl.state() === 'idle';
 });
 
 let failed = 0;
