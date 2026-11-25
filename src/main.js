@@ -11,8 +11,8 @@ import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
 import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
-import { afterDelete } from "./chat-state.js";
-import { noChatMessage, startupFailure, newChatFailure } from "./failure.js";
+import { createChats } from "./chats-ctl.js";
+import { noChatMessage } from "./failure.js";
 import { createRun } from "./run-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -183,8 +183,7 @@ import { createMicController } from "./mic-ctl.js";
   function setStatus(txt) { status.text = txt || ""; status.t0 = performance.now(); if (!txt) $("status").textContent = ""; }
 
   /* ================= Chats ================= */
-  var chats = [];
-  var open = [], active = null, busy = false, view = "chat";
+  var busy = false, view = "chat";
   var T = window.__TAURI__.core;
 
   /* ================= Voice (P9): Piper speaks replies; the panel in Settings picks the voice. The logic is in voice-ctl.js ================= */
@@ -245,60 +244,20 @@ import { createMicController } from "./mic-ctl.js";
     if (ev.target.className !== "vp-preview") return;
     voiceCtl.preview();
   });
-  function persistTabs() { T.invoke("set_tabs", { open: open, active: active }).catch(function (e) { console.error("set_tabs failed", e); }); }
-  function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
-
-  var confirmingDelete = null; /* id of the chat whose row currently asks "Delete this chat?" */
-  function renderRail() {
-    var ul = $("history"); ul.textContent = "";
-    chats.forEach(function (c) {
-      var li = document.createElement("li"); li.className = "hist-row";
-      if (confirmingDelete === c.id) {
-        var q = document.createElement("div"); q.className = "hist-confirm";
-        var msg = document.createElement("span"); msg.textContent = "Delete this chat?";
-        var yes = document.createElement("button"); yes.type = "button"; yes.className = "hist-confirm-yes"; yes.textContent = "Delete";
-        var no = document.createElement("button"); no.type = "button"; no.className = "hist-confirm-no"; no.textContent = "Cancel";
-        yes.addEventListener("click", function () { confirmingDelete = null; deleteChat(c.id); });
-        no.addEventListener("click", function () { confirmingDelete = null; renderRail(); });
-        q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
-        return;
-      }
-      var b = document.createElement("button");
-      b.type = "button"; b.textContent = c.title; if (c.id === active && view === "chat") b.setAttribute("aria-current", "true");
-      b.addEventListener("click", function () { openChat(c.id); $("app").classList.remove("open"); });
-      var d = document.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
-      d.setAttribute("aria-label", "Delete " + c.title);
-      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (busy) return; confirmingDelete = c.id; renderRail(); });
-      li.appendChild(b); li.appendChild(d); ul.appendChild(li);
-    });
-  }
-  function deleteChat(id) {
-    if (busy) return;
-    T.invoke("delete_chat", { id: id }).then(function (found) {
-      var r = afterDelete(chats, open, active, id);
-      chats = r.chats; open = r.open; active = r.active;
-      if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
-      refresh(); persistTabs();
-    }).catch(function (e) { console.error("delete_chat failed", e); renderRail(); });
-  }
-  function renderTabs() {
-    var bar = $("tabbar");
-    Array.prototype.slice.call(bar.querySelectorAll(".tab,.plus")).forEach(function (n) { n.remove(); });
-    open.forEach(function (id) {
-      var c = byId(id), tab = document.createElement("div");
-      tab.className = "tab"; tab.setAttribute("role", "tab"); tab.tabIndex = 0;
-      tab.setAttribute("aria-selected", id === active && view === "chat" ? "true" : "false");
-      var s = document.createElement("span"); s.className = "t"; s.textContent = c.title;
-      var x = document.createElement("button"); x.className = "x"; x.type = "button"; x.setAttribute("aria-label", "Close " + c.title); x.textContent = "×";
-      x.addEventListener("click", function (ev) { ev.stopPropagation(); closeTab(id); });
-      tab.appendChild(s); tab.appendChild(x);
-      tab.addEventListener("click", function () { openChat(id); });
-      tab.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); } });
-      bar.appendChild(tab);
-    });
-    var p = document.createElement("button"); p.className = "plus"; p.type = "button"; p.setAttribute("aria-label", "New tab"); p.textContent = "+";
-    p.addEventListener("click", newChat); bar.appendChild(p);
-  }
+  /* ================= Chats: the open chats, the tabs and the history list. The logic is in chats-ctl.js ================= */
+  var chatsCtl = createChats({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    doc: document, history: $("history"), tabbar: $("tabbar"),
+    busy: function () { return busy; },
+    setBusy: function (on) { busy = on; },
+    view: function () { return view; },
+    setView: function (v) { setView(v); },
+    renderMessages: function () { renderMsgs(); },
+    closeRail: function () { $("app").classList.remove("open"); },
+    focusInput: function () { $("input").focus(); },
+    setStatus: setStatus,
+    log: function (m, e) { console.error(m, e); }
+  });
   function chipEl(label, done) {
     var d = document.createElement("div"); d.className = "tool" + (done ? " done" : "");
     var dot = document.createElement("span"); dot.className = "dot"; var b = document.createElement("b"); b.textContent = label;
@@ -369,7 +328,7 @@ import { createMicController } from "./mic-ctl.js";
     return box;
   }
   function renderMsgs() {
-    var c = byId(active), box = $("msgs"); box.textContent = "";
+    var c = chatsCtl.current(), box = $("msgs"); box.textContent = "";
     c.msgs.forEach(function (m) {
       var el = document.createElement("div");
       if (m.r === "u") {
@@ -397,40 +356,23 @@ import { createMicController } from "./mic-ctl.js";
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
   }
-  function refresh() { renderRail(); renderTabs(); renderMsgs(); }
   function setView(v) {
     view = v;
     $("viewChat").classList.toggle("on", v === "chat"); $("viewMap").classList.toggle("on", v === "map");
     $("navChat").setAttribute("aria-current", v === "chat" ? "page" : "false"); $("navMap").setAttribute("aria-current", v === "map" ? "page" : "false");
     if (v === "map") { mapReveal = performance.now(); loadMap(); }
-    renderRail(); renderTabs();
-  }
-  function openChat(id) { if (busy) return; if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); setView("chat"); renderMsgs(); }
-  function closeTab(id) {
-    if (busy) return;
-    var i = open.indexOf(id); open.splice(i, 1);
-    if (!open.length) { newChat(); return; }
-    if (active === id) active = open[Math.max(0, i - 1)];
-    refresh(); persistTabs();
-  }
-  function newChat() {
-    if (busy) return;
-    busy = true;
-    return T.invoke("create_chat", { title: "New chat" }).then(function (id) {
-      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
-      busy = false; persistTabs(); setView("chat"); renderMsgs(); $("input").focus();
-    }).catch(function (e) { busy = false; console.error("create_chat failed", e); setStatus(newChatFailure(e)); });
+    chatsCtl.renderRail(); chatsCtl.renderTabs();
   }
 
   function send(text) {
     text = (text || "").trim(); var atts = pending;
     if ((!text && !atts.length) || busy) return;
     if (view !== "chat") setView("chat");
-    var c = byId(active);
+    var c = chatsCtl.current();
     if (!c) { setStatus(noChatMessage()); return; }
     busy = true; clearOrbActivity(); stopSpeech(); micCtl.cancel();
     var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
-    if (c.title === "New chat") { c.title = title.length > 30 ? title.slice(0, 30) + "…" : title; renderRail(); renderTabs(); T.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { console.error("rename_chat failed", e); }); }
+    chatsCtl.autoTitle(c, title);
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
     T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
     $("input").value = ""; $("input").style.height = "auto";
@@ -706,9 +648,9 @@ import { createMicController } from "./mic-ctl.js";
   $("settings").addEventListener("click", function (ev) { if (ev.target === $("settings")) closeSettings(); });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && settingsModal.isOpen()) { closeSettings(); }
-    else if (ev.key === "Escape" && confirmingDelete !== null) { confirmingDelete = null; renderRail(); }
+    else if (ev.key === "Escape" && chatsCtl.isConfirming()) { chatsCtl.cancelConfirm(); }
   });
-  $("newChat").addEventListener("click", function () { newChat(); $("app").classList.remove("open"); });
+  $("newChat").addEventListener("click", function () { chatsCtl.newChat(); $("app").classList.remove("open"); });
   $("navChat").addEventListener("click", function () { setView("chat"); $("app").classList.remove("open"); });
   $("navMap").addEventListener("click", function () { setView("map"); $("app").classList.remove("open"); });
   function railStorage() { try { return window.localStorage; } catch (e) { return null; } }
@@ -744,13 +686,5 @@ import { createMicController } from "./mic-ctl.js";
   showDetail(0);
   requestAnimationFrame(loop);
   loadVoices();
-  T.invoke("load_state").then(function (st) {
-    chats = st.chats;
-    open = st.open.filter(function (id) { return !!byId(id); });
-    active = st.active;
-    if (!byId(active)) active = open.length ? open[open.length - 1] : null;
-    if (!chats.length) return newChat();
-    if (!open.length) { open.push(chats[0].id); active = chats[0].id; }
-    persistTabs(); refresh();
-  }).catch(function (e) { console.error("load_state failed", e); setStatus(startupFailure(e)); });
+  chatsCtl.load();
 })();

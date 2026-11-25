@@ -1,0 +1,132 @@
+/* Chat list controller (P60): the chats, the tabs that are open, the one that is active, the history list on the left and the
+   tab bar on top, kept out of main.js so it can be tested. It remembers which history row is asking "Delete this chat?" and it
+   talks to the app to load, create, delete, rename and remember the open tabs. How a chat's messages are drawn stays in main.js
+   (renderMessages), and so does the choice between the chat view and the Skills map (setView). Everything it needs comes in as
+   an argument:
+     invoke(command, args)  talks to the app; log(message, error) reports a failure; setStatus(text) writes the status line
+     doc, history, tabbar   the page's document, the history list (#history) and the tab bar (#tabbar)
+     busy(), setBusy(on)    the shared lock: while a reply (or a new chat) is being made, chats cannot be opened, closed, created or deleted
+     view()                 "chat" or "map": only in the chat view is a chat marked as the current one
+     setView(name)          shows the chat view or the Skills map and redraws the history list and the tabs with renderRail() and renderTabs()
+                            (openChat and newChat rely on that redraw); renderMessages() draws the active chat's messages
+     closeRail()            closes the sidebar in a narrow window once a history row has been picked
+     focusInput()           puts the cursor in the message box after a new chat
+   What it hands back: load(), current() (the active chat or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text),
+   renderRail(), renderTabs(), isConfirming(), cancelConfirm() and state() (the live lists, for tests: read only). */
+
+import { afterDelete } from "./chat-state.js";
+import { startupFailure, newChatFailure } from "./failure.js";
+
+export function createChats(o) {
+  var chats = [];
+  var open = [];
+  var active = null;
+  var confirming = null; /* id of the chat whose history row currently asks "Delete this chat?" */
+
+  function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
+  function current() { return byId(active); }
+  function persistTabs() { o.invoke("set_tabs", { open: open, active: active }).catch(function (e) { o.log("set_tabs failed", e); }); }
+
+  function renderRail() {
+    var ul = o.history; ul.textContent = "";
+    chats.forEach(function (c) {
+      var li = o.doc.createElement("li"); li.className = "hist-row";
+      if (confirming === c.id) {
+        var q = o.doc.createElement("div"); q.className = "hist-confirm";
+        var msg = o.doc.createElement("span"); msg.textContent = "Delete this chat?";
+        var yes = o.doc.createElement("button"); yes.type = "button"; yes.className = "hist-confirm-yes"; yes.textContent = "Delete";
+        var no = o.doc.createElement("button"); no.type = "button"; no.className = "hist-confirm-no"; no.textContent = "Cancel";
+        yes.addEventListener("click", function () { confirming = null; deleteChat(c.id); });
+        no.addEventListener("click", function () { confirming = null; renderRail(); });
+        q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
+        return;
+      }
+      var b = o.doc.createElement("button");
+      b.type = "button"; b.textContent = c.title; if (c.id === active && o.view() === "chat") b.setAttribute("aria-current", "true");
+      b.addEventListener("click", function () { openChat(c.id); o.closeRail(); });
+      var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
+      d.setAttribute("aria-label", "Delete " + c.title);
+      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); });
+      li.appendChild(b); li.appendChild(d); ul.appendChild(li);
+    });
+  }
+
+  function deleteChat(id) {
+    if (o.busy()) return;
+    o.invoke("delete_chat", { id: id }).then(function (found) {
+      var r = afterDelete(chats, open, active, id);
+      chats = r.chats; open = r.open; active = r.active;
+      if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
+      refresh(); persistTabs();
+    }).catch(function (e) { o.log("delete_chat failed", e); renderRail(); });
+  }
+
+  function renderTabs() {
+    var bar = o.tabbar;
+    Array.prototype.slice.call(bar.querySelectorAll(".tab,.plus")).forEach(function (n) { n.remove(); });
+    open.forEach(function (id) {
+      var c = byId(id), tab = o.doc.createElement("div");
+      tab.className = "tab"; tab.setAttribute("role", "tab"); tab.tabIndex = 0;
+      tab.setAttribute("aria-selected", id === active && o.view() === "chat" ? "true" : "false");
+      var s = o.doc.createElement("span"); s.className = "t"; s.textContent = c.title;
+      var x = o.doc.createElement("button"); x.className = "x"; x.type = "button"; x.setAttribute("aria-label", "Close " + c.title); x.textContent = "×";
+      x.addEventListener("click", function (ev) { ev.stopPropagation(); closeTab(id); });
+      tab.appendChild(s); tab.appendChild(x);
+      tab.addEventListener("click", function () { openChat(id); });
+      tab.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); } });
+      bar.appendChild(tab);
+    });
+    var p = o.doc.createElement("button"); p.className = "plus"; p.type = "button"; p.setAttribute("aria-label", "New tab"); p.textContent = "+";
+    p.addEventListener("click", newChat); bar.appendChild(p);
+  }
+
+  function refresh() { renderRail(); renderTabs(); o.renderMessages(); }
+
+  function openChat(id) { if (o.busy()) return; if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); o.setView("chat"); o.renderMessages(); }
+
+  function closeTab(id) {
+    if (o.busy()) return;
+    var i = open.indexOf(id); open.splice(i, 1);
+    if (!open.length) { newChat(); return; }
+    if (active === id) active = open[Math.max(0, i - 1)];
+    refresh(); persistTabs();
+  }
+
+  function newChat() {
+    if (o.busy()) return;
+    o.setBusy(true);
+    return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
+      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
+      o.setBusy(false); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
+    }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
+  }
+
+  /* the first message names a chat that still has the default name: its first 30 characters */
+  function autoTitle(c, title) {
+    if (c.title !== "New chat") return;
+    c.title = title.length > 30 ? title.slice(0, 30) + "…" : title;
+    renderRail(); renderTabs();
+    o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); });
+  }
+
+  /* at start: the saved chats and tabs; with no chat at all a new one is made */
+  function load() {
+    return o.invoke("load_state").then(function (st) {
+      chats = st.chats;
+      open = st.open.filter(function (id) { return !!byId(id); });
+      active = st.active;
+      if (!byId(active)) active = open.length ? open[open.length - 1] : null;
+      if (!chats.length) return newChat();
+      if (!open.length) { open.push(chats[0].id); active = chats[0].id; }
+      persistTabs(); refresh();
+    }).catch(function (e) { o.log("load_state failed", e); o.setStatus(startupFailure(e)); });
+  }
+
+  return {
+    load: load, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
+    renderRail: renderRail, renderTabs: renderTabs,
+    isConfirming: function () { return confirming !== null; },
+    cancelConfirm: function () { confirming = null; renderRail(); },
+    state: function () { return { chats: chats, open: open, active: active, confirming: confirming }; }
+  };
+}
