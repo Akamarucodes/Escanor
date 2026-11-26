@@ -32,7 +32,7 @@ const checks = [
   ['the README makes no claim that Intel works or is supported', !/\b(runs|works|is supported|supports?) (on )?(an? )?Intel\b/i.test(readme)],
   ['CHANGELOG 0.3.0: Added entry for npm run build:universal and a Changed entry that the download is now the universal dmg, honest that the Intel half has not been run on an Intel Mac', /### Added/.test(release) && /### Changed/.test(release) && /build:universal/.test(release) && release.includes('escanor_0.3.0_universal.dmg') && /not been run on an Intel Mac/i.test(release)],
   ['CHANGELOG 0.3.0: says the pinned voice packages were checked for Intel builds with pip download, not installed on an Intel Mac', /pip download/.test(release) && /not installed on an Intel Mac/i.test(release)],
-  ['CHANGELOG: the Unreleased section is empty again after the release', /^\s*Nothing yet\.\s*$/.test(section(changelog, 'Unreleased').replace(/^## Unreleased/, ''))],
+  ['CHANGELOG: the 0.3.0 release moved everything out of Unreleased (it holds only changes made after the release, listed under Fixed, Added, Changed or Removed)', (() => { const u = section(changelog, 'Unreleased').replace(/^## Unreleased/, '').trim(); return /^Nothing yet\.$/.test(u) || /^### (Added|Changed|Removed|Fixed)/.test(u); })()],
 ];
 
 let failed = 0;

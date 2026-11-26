@@ -233,6 +233,15 @@ await check('Delete pressed while a reply is being made (the question was asked 
   fire(t.confirmBtn('yes'), 'click'); await settle();
   return t.callsOf('delete_chat').length === 0 && t.ctl.state().chats.length === 3 && same(t.ctl.state().open, [1, 2, 3]) && t.logs.length === 0;
 });
+await check('Delete pressed while a reply is being made drops the question: the row is drawn normally again, nothing is deleted, and the question can be asked again afterwards', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(0); t.ui.busy = true;
+  fire(t.confirmBtn('yes'), 'click'); await settle();
+  const back = t.rows().every((r) => !r.confirm) && same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.ctl.isConfirming() === false;
+  t.ui.busy = false;
+  t.clickDel(0); const again = t.rows()[0].confirm === true; fire(t.confirmBtn('yes'), 'click'); await settle();
+  return back && again && same(t.callsOf('delete_chat'), [['delete_chat', { id: 3 }]]) && same(t.titles(), ['Second chat', 'First chat']);
+});
 await check('the page keeps the class names, button types and × signs its stylesheet and layout rely on', async () => {
   const t = setup(); await t.loaded(); t.clickDel(0);
   const row = t.rowEl(1);
@@ -261,6 +270,12 @@ await check('other keys on a tab do nothing', async () => {
   const t = setup(); await t.loaded();
   const evs = ['a', 'Tab', 'Escape', 'ArrowRight'].map((k) => t.keyOnTab(0, k)); await settle();
   return evs.every((e) => e.defaultPrevented === false) && t.calls.length === 0 && t.ctl.current().id === 2;
+});
+await check('Enter or Space pressed on the x inside a tab is left alone (the tab does not open its chat and does not swallow the key), so the button can close the tab from the keyboard', async () => {
+  const t = setup(); await t.loaded();
+  const x = t.tabEl(2).children[1];
+  const evs = ['Enter', ' '].map((k) => fire(x, 'keydown', { key: k })); await settle();
+  return evs.every((e) => e.defaultPrevented === false) && t.calls.length === 0 && t.ctl.current().id === 2 && same(t.ctl.state().open, [1, 2, 3]) && t.effects.length === 0;
 });
 await check('the × on a tab closes that tab (a tab that is not active leaves the active chat alone) and does not also open the chat it closes', async () => {
   const t = setup(); await t.loaded();
