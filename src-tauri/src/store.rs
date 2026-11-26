@@ -1525,7 +1525,18 @@ mod key_saved_flag_tests {
     #[test]
     fn an_unreadable_value_counts_as_unknown() {
         let store = Store::open_in_memory().unwrap();
-        store.meta_set("key_saved_gemini", "banana").unwrap();
+        store.meta_set("key_file_saved_gemini", "banana").unwrap();
         assert_eq!(store.key_saved_flag("gemini").unwrap(), None);
+    }
+
+    #[test]
+    fn the_answer_lives_under_a_new_name_so_an_older_versions_answer_about_the_keychain_is_ignored() {
+        let store = Store::open_in_memory().unwrap();
+        store.meta_set("key_saved_gemini", "1").unwrap();
+        store.meta_set("key_saved_claude", "0").unwrap();
+        assert_eq!(store.key_saved_flag("gemini").unwrap(), None);
+        assert_eq!(store.key_saved_flag("claude").unwrap(), None);
+        store.set_key_saved_flag("gemini", true).unwrap();
+        assert_eq!(store.meta_get("key_file_saved_gemini").unwrap().as_deref(), Some("1"));
     }
 }

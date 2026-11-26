@@ -29,8 +29,8 @@ const find = (n, cls) => { const out = []; walk(n, (x) => { if ((' ' + x.classNa
 const one = (n, cls) => find(n, cls)[0];
 const render = (saved, run, providers, workspace) => { const box = makeDoc().createElement('div'); m.renderKeyPanel(box, m.keyState(saved, run, providers, workspace), makeDoc()); return box; };
 const PROVIDERS = [
-  { id: 'gemini', label: 'Google Gemini', key_hint: 'Get a free key at aistudio.google.com/apikey. It is kept in your Mac\'s Keychain.', selected: true, key_saved: true },
-  { id: 'claude', label: 'Anthropic Claude', key_hint: 'Create an API key in the Claude Console. It is kept in your Mac\'s Keychain.', selected: false, key_saved: false },
+  { id: 'gemini', label: 'Google Gemini', key_hint: 'Get a free key at aistudio.google.com/apikey. It is kept in a private file on this Mac.', selected: true, key_saved: true },
+  { id: 'claude', label: 'Anthropic Claude', key_hint: 'Create an API key in the Claude Console. It is kept in a private file on this Mac.', selected: false, key_saved: false },
 ];
 const CLAUDE_SELECTED = [{ ...PROVIDERS[0], selected: false }, { ...PROVIDERS[1], selected: true }];
 
@@ -48,7 +48,7 @@ const checks = [
   ['render: Remove button only when a key is saved', t(() => !one(render(false, {}), 'kp-remove') && one(render(true, {}), 'kp-remove').textContent === 'Remove key')],
   ['render: buttons are type=button and disabled while busy', t(() => { const b = render(true, { busy: true }); return ['kp-save', 'kp-remove'].every((c) => one(b, c).disabled === true && one(b, c).attrs.type === 'button') && one(b, 'kp-input').disabled === true; })],
   ['render: buttons are enabled when not busy', t(() => { const b = render(true, {}); return one(b, 'kp-save').disabled === false && one(b, 'kp-remove').disabled === false; })],
-  ['render: without provider data the hint only says the key stays in the Keychain and names no provider', t(() => { const h = one(render(false, {}), 'kp-hint').textContent; return /Keychain/.test(h) && !/Gemini|Claude|aistudio/i.test(h); })],
+  ['render: without provider data the hint only says the key stays in a private file on this Mac and names no provider', t(() => { const h = one(render(false, {}), 'kp-hint').textContent; return /private file/.test(h) && !/Keychain/.test(h) && !/Gemini|Claude|aistudio/i.test(h); })],
   ['render: the hint comes from the selected provider', t(() => one(render(true, {}, PROVIDERS), 'kp-hint').textContent.includes('aistudio.google.com/apikey') && one(render(false, {}, CLAUDE_SELECTED), 'kp-hint').textContent.includes('Claude Console'))],
   ['render: no provider list means no provider picker', t(() => !one(render(false, {}), 'kp-provider') && !one(render(false, {}, []), 'kp-provider'))],
   ['render: the provider picker is a select with an accessible label, first in the panel', t(() => { const b = render(true, {}, PROVIDERS); const sel = one(b, 'kp-provider'); return sel && sel.tag === 'select' && sel.attrs['aria-label'] === 'Provider' && b.children.indexOf(sel) < b.children.indexOf(one(b, 'kp-status')); })],
