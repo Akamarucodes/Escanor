@@ -11,8 +11,9 @@
                             (openChat and newChat rely on that redraw); renderMessages() draws the active chat's messages
      closeRail()            closes the sidebar in a narrow window once a history row has been picked
      focusInput()           puts the cursor in the message box after a new chat
-   What it hands back: load(), current() (the active chat or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text),
-   renderRail(), renderTabs(), isConfirming(), cancelConfirm() and state() (the live lists, for tests: read only). */
+   What it hands back: load(), startFresh() (P63: called once after load(), the app starts in a new empty chat), current() (the active chat
+   or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
+   and state() (the live lists, for tests: read only). */
 
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
@@ -124,8 +125,20 @@ export function createChats(o) {
     }).catch(function (e) { o.log("load_state failed", e); o.setStatus(startupFailure(e)); });
   }
 
+  /* P63: the app starts in a new, empty chat, like a normal AI app. Called once after load(); the chats and tabs that load() restored stay
+     (the old chats stay in the history list, their tabs stay open). A newest chat that is still empty is reused instead of making another,
+     so empty chats do not pile up; either way the cursor ends up in the message box. If the new chat cannot be made the restored state is left as
+     it was and the failure is shown. */
+  function startFresh() {
+    if (!chats.length) return; /* nothing was loaded: load() has already shown why */
+    var newest = chats[0];
+    if (newest.msgs.length) return newChat();
+    if (active === newest.id && open.indexOf(newest.id) >= 0) { o.focusInput(); return; }
+    openChat(newest.id); o.focusInput();
+  }
+
   return {
-    load: load, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
+    load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
     renderRail: renderRail, renderTabs: renderTabs,
     isConfirming: function () { return confirming !== null; },
     cancelConfirm: function () { confirming = null; renderRail(); },

@@ -686,5 +686,5 @@ import { createMicController } from "./mic-ctl.js";
   showDetail(0);
   requestAnimationFrame(loop);
   loadVoices();
-  chatsCtl.load();
+  chatsCtl.load().then(function () { return chatsCtl.startFresh(); });
 })();

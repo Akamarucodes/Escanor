@@ -184,18 +184,31 @@ await check('startFresh(): a newest chat that is still empty is reused (no creat
   await t.ctl.startFresh(); await settle();
   return t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [3, 4, 5], active: 5 })
     && t.ctl.current().id === 5 && same(t.titles(), ['New chat', 'Older', 'Oldest']) && same(t.tabTitles(), ['Oldest', 'Older', 'New chat'])
-    && t.effects.includes('renderMessages:5') && same(t.rows().map((r) => r.current), ['true', null, null]);
+    && t.effects.includes('renderMessages:5') && t.effects.includes('focusInput') && same(t.rows().map((r) => r.current), ['true', null, null]);
 });
 await check('startFresh(): an empty newest chat that already has its tab is reused without a second tab', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4, 5], active: 4 });
   await t.ctl.startFresh(); await settle();
   return same(t.lastTabs(), { open: [4, 5], active: 5 }) && t.tabs().length === 2 && t.callsOf('create_chat').length === 0;
 });
-await check('startFresh(): when the empty newest chat is already the active one nothing is asked of the app and nothing is redrawn', async () => {
+await check('startFresh(): when the empty newest chat is already the active one nothing is asked of the app and nothing is redrawn; the cursor still goes to the message box', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4, 5], active: 5 });
   const before = t.history.children[0];
   await t.ctl.startFresh(); await settle();
-  return t.calls.length === 0 && t.effects.length === 0 && t.history.children[0] === before;
+  return t.calls.length === 0 && same(t.effects, ['focusInput']) && t.history.children[0] === before;
+});
+await check('startFresh(): the promise it returns stays pending until the app has made the new chat, then the chat exists (main.js can rely on it)', async () => {
+  const t = setup({ hold: { create_chat: true } }); await t.loaded();
+  const p = t.ctl.startFresh(); let done = false; Promise.resolve(p).then(() => { done = true; });
+  await settle();
+  const pendingOk = done === false && t.ctl.current().id === 2 && t.ui.busy === true;
+  t.held.create_chat.resolve(100); await p;
+  return pendingOk && t.ctl.current().id === 100 && t.ui.busy === false && t.callsOf('set_tabs').length === 1;
+});
+await check('startFresh(): an empty newest chat that is the active one but has no tab (the saved tabs did not list it) still gets its tab', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4], active: 5 });
+  await t.ctl.startFresh(); await settle();
+  return same(t.lastTabs(), { open: [4, 5], active: 5 }) && same(t.tabTitles(), ['Older', 'New chat']) && t.callsOf('create_chat').length === 0;
 });
 await check('startFresh(): right after load() made the first chat (no chats before) no second chat is made', async () => {
   const t = setup({ state: { chats: [], open: [], active: null } });
