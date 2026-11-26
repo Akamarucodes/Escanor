@@ -52,7 +52,8 @@ export function createChats(o) {
   }
 
   function deleteChat(id) {
-    if (o.busy()) return;
+    /* nothing is deleted while a reply is being made; the row that asked is drawn normally again so that its Delete button does not look dead */
+    if (o.busy()) { renderRail(); return; }
     o.invoke("delete_chat", { id: id }).then(function (found) {
       var r = afterDelete(chats, open, active, id);
       chats = r.chats; open = r.open; active = r.active;
@@ -73,7 +74,8 @@ export function createChats(o) {
       x.addEventListener("click", function (ev) { ev.stopPropagation(); closeTab(id); });
       tab.appendChild(s); tab.appendChild(x);
       tab.addEventListener("click", function () { openChat(id); });
-      tab.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); } });
+      /* only a key pressed on the tab itself opens it; a key pressed on the x inside it is left to the button, which closes the tab */
+      tab.addEventListener("keydown", function (ev) { if (ev.target !== tab) return; if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); } });
       bar.appendChild(tab);
     });
     var p = o.doc.createElement("button"); p.className = "plus"; p.type = "button"; p.setAttribute("aria-label", "New tab"); p.textContent = "+";
