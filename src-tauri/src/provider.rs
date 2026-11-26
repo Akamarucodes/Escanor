@@ -1,5 +1,5 @@
 // Provider table (P13, batch A): which model providers Escanor can talk to, and what is different about each one.
-// Tests are written before the code (red first). Nothing here reads or stores a key; the Keychain account name is only
+// Tests are written before the code (red first). Nothing here reads or stores a key; the account name is only
 // the label the key is saved under (api_key_cmd.rs does the saving).
 
 use crate::chat::{GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, IMAGE_MODEL, SMART_MODEL};
@@ -15,7 +15,7 @@ pub struct Provider {
     pub label: &'static str,
     /// The full chat-completions URL.
     pub url: &'static str,
-    /// The Keychain account the key is saved under (the service is always KEYCHAIN_SERVICE).
+    /// The account the key is saved under, which names its key file (the service is always KEYCHAIN_SERVICE).
     pub account: &'static str,
     /// The models tried in order for an ordinary request.
     pub models: &'static [&'static str],
@@ -44,7 +44,7 @@ pub static PROVIDERS: [Provider; 3] = [
         models: &GEMINI_MODELS,
         smart_model: Some(SMART_MODEL),
         image_model: Some(IMAGE_MODEL),
-        key_hint: "Get a free key at aistudio.google.com/apikey. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+        key_hint: "Get a free key at aistudio.google.com/apikey. It is kept in a private file on this Mac, never in the app's chats.",
     },
     Provider {
         id: "claude",
@@ -54,7 +54,7 @@ pub static PROVIDERS: [Provider; 3] = [
         models: &["claude-haiku-5-5"],
         smart_model: Some("claude-sonnet-5-5"),
         image_model: None,
-        key_hint: "Create an API key in the Claude Console; API use is billed separately from a Claude.ai plan. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+        key_hint: "Create an API key in the Claude Console; API use is billed separately from a Claude.ai plan. It is kept in a private file on this Mac, never in the app's chats.",
     },
     Provider {
         id: "openai",
@@ -64,7 +64,7 @@ pub static PROVIDERS: [Provider; 3] = [
         models: &["gpt-4.1-mini"],
         smart_model: Some("gpt-4.1"),
         image_model: None,
-        key_hint: "Create an API key in the OpenAI dashboard; API use is billed separately from a ChatGPT plan. It is kept in your Mac's Keychain, never in a file or in the app's chats.",
+        key_hint: "Create an API key in the OpenAI dashboard; API use is billed separately from a ChatGPT plan. It is kept in a private file on this Mac, never in the app's chats.",
     },
 ];
 
@@ -200,7 +200,7 @@ mod tests {
         let o = provider_by_id("openai").unwrap();
         assert_eq!(o.label, "OpenAI GPT");
         assert_eq!(o.url, "https://api.openai.com/v1/chat/completions");
-        // The same Keychain account the earlier OpenAI key test already used.
+        // The same account the earlier OpenAI key test already used.
         assert_eq!(o.account, "openai-api-key");
         // Both names were in the model list returned for the user's own key (probe run 2026-11-15).
         assert_eq!(o.models, &["gpt-4.1-mini"][..]);

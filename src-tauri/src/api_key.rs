@@ -1,5 +1,5 @@
 // API key handling, pure part (P11): what a pasted key must look like and the message shown when no key is available.
-// The Keychain and the Tauri commands live in api_key_cmd.rs. Tests are written before the code (red first).
+// The key files and the Tauri commands live in keystore.rs and api_key_cmd.rs. Tests are written before the code (red first).
 // Nothing here ever puts the key itself into a message: a pasted secret must not end up in the UI, a log or an error.
 
 /// The longest key accepted (real keys are about 40 characters; this only stops a wrong paste of a whole document).

@@ -9,7 +9,7 @@ If you find a security problem, please do not post the details in a public issue
 ## What is protected
 
 - **Every tool call waits for your Allow.** Analyzing a folder, writing a file, running the sandbox tests, remembering a fact and forgetting a fact each show an Allow card first, and nothing runs until you click Allow. Settings > Activity lists every call that reached an Allow prompt, with what you chose and the result.
-- **API keys live in the macOS Keychain** (service `com.vivekkumar.escanor`, one account per provider). A key is never written to a file and is never shown again in the app.
+- **API keys are kept in a private file readable only by your macOS user.** Each provider has one small file in `~/Library/Application Support/com.vivekkumar.escanor/keys/` (the folder is mode 0700, the files 0600), a key is never shown again in the app, and it is sent only to the provider you chose.
 - **File writes stay in one folder.** The agent writes only inside `~/Projects/escanor-sandbox`. Absolute paths, `..` parts, any name that starts with `.` (such as `.git/hooks` or `.npmrc`), backslashes, control and invisible characters, and symlinks are refused, and one write is limited to 200,000 bytes.
 - **Sandbox tests run with a limited Node and no network.** The test runner starts Node with `--permission`, so it can read and write only the sandbox folder, and it runs under macOS `sandbox-exec` with every network operation denied. Its environment is cleared except `PATH`, its output is capped, and it is stopped at a timeout. If `sandbox-exec` is missing, the tests are not run: the call fails instead of starting without it.
 - **The run-tests card lists what will run.** The run-tests card lists every `*.test.js` file in the sandbox folder with its size, and the run starts only those files; Node's own file discovery is not used. With no test file, or a test file whose path has a pattern character such as `*` or `[` (Node would read it as a pattern and could run other files), the call is refused before you are asked.
@@ -20,6 +20,7 @@ If you find a security problem, please do not post the details in a public issue
 
 These are real gaps in the current version. They are listed so you can decide what to trust.
 
+- **The API key files are not encrypted, and the app does not use the macOS Keychain.** An older version kept keys in the Keychain, and macOS asked for the login password again and again because the app is not signed. Now any program that runs as your macOS user can read a key file, and a backup or copy of the folder contains the keys. Remove a key in Settings when you stop using the app, and prefer a key with a spend limit where your provider offers one.
 - **The network denial covers only the test run.** Analyses (REA through `npx`) and your model requests use the network normally.
 - **Other file names are accepted.** A file such as `run.sh` or `package.json` can be written inside the sandbox folder, and a tool that later runs there could act on it. Read the path and the content on the Allow card before you click.
 - **The run-tests card shows file names and sizes, not what is inside the files.** Test files are code. They run with no network and only inside the sandbox folder, but the card does not show their content, so read the earlier write cards.

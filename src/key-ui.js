@@ -89,7 +89,7 @@ export function renderKeyPanel(box, state, doc) {
   }
   box.appendChild(row);
 
-  box.appendChild(node("div", "kp-hint", current && current.hint ? current.hint : "The key is kept in your Mac's Keychain, never in a file or in the app's chats."));
+  box.appendChild(node("div", "kp-hint", current && current.hint ? current.hint : "The key is kept in a private file on this Mac, never in the app's chats."));
   var ws = state.workspace || { offered: false, value: "" };
   if (ws.offered) {
     box.appendChild(node("div", "kp-label", "Workspace ID (optional)"));

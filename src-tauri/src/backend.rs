@@ -56,7 +56,7 @@ pub fn key_error(provider: &Provider, reason: &str) -> String {
     crate::api_key::missing_key_message(provider.label, reason)
 }
 
-/// Reads the key of `provider` with `load` (the Keychain in the app). A key that cannot be read becomes the message that points to Settings.
+/// Reads the key of `provider` with `load` (the key file in the app). A key that cannot be read becomes the message that points to Settings.
 pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Result<String, String>) -> Result<String, String> {
     load(KEYCHAIN_SERVICE, provider.account).map_err(|e| key_error(provider, &e))
 }
@@ -361,7 +361,7 @@ mod real_tests {
 
     const TARGET: &str = "/Applications/Visual Studio Code.app/Contents/Resources/app/extensions/media-preview";
 
-    // Needs: the Gemini key in the Keychain, network access, Node/npm, and VS Code installed.
+    // Needs: the Gemini key saved in Settings, network access, Node/npm, and VS Code installed.
     // Run with: cargo test --lib backend::real_tests -- --ignored --nocapture
     #[test]
     #[ignore]

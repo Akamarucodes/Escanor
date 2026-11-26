@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-// Every macOS Keychain read can ask for the login password (an unsigned app is not trusted by the Keychain item).
+// A key is read from its file once per run (an earlier version read the macOS Keychain, where every read could ask for the login password).
 // These checks keep the number of reads small: opening Settings and sending a chat message must not read the key again and again.
 const cmd = readFileSync('src-tauri/src/api_key_cmd.rs', 'utf8').split('#[cfg(test)]')[0];
 const prov = readFileSync('src-tauri/src/provider_cmd.rs', 'utf8').split('#[cfg(test)]')[0];

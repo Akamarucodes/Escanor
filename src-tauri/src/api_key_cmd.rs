@@ -1,4 +1,4 @@
-// API key commands (P11, P13): save, check and remove the key of the chosen provider in the macOS Keychain from Settings.
+// API key commands (P11, P13): save, check and remove the key of the chosen provider (a private key file, see keystore.rs) from Settings.
 // The rules for a pasted key live in api_key.rs (tested there). Tests are written before the code (red first).
 
 use crate::chat::KEYCHAIN_SERVICE;
@@ -12,8 +12,8 @@ pub fn key_saved(service: &str, account: &str) -> bool {
     load_secret_cached(service, account).is_ok()
 }
 
-/// Whether a key is saved for `account`, without reading the Keychain when the app already knows: the answer recorded in the
-/// store is used. Only when nothing is recorded yet (first run after an update) is `probe` called (it reads the Keychain),
+/// Whether a key is saved for `account`, without reading the key file when the app already knows: the answer recorded in the
+/// store is used. Only when nothing is recorded yet (first run after an update) is `probe` called (it reads the key file),
 /// and its answer is recorded so it is asked once.
 pub fn saved_status(store: &Mutex<Store>, account: &str, probe: &dyn Fn() -> bool) -> bool {
     let known = match store.lock() {
@@ -28,7 +28,7 @@ pub fn saved_status(store: &Mutex<Store>, account: &str, probe: &dyn Fn() -> boo
     answer
 }
 
-/// Records whether a key is saved for `account`. A store problem is ignored: the next status check asks the Keychain again.
+/// Records whether a key is saved for `account`. A store problem is ignored: the next status check asks the key file again.
 pub fn record_saved(store: &Mutex<Store>, account: &str, saved: bool) {
     if let Ok(guard) = store.lock() {
         let _ = guard.set_key_saved_flag(account, saved);

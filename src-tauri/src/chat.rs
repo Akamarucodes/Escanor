@@ -10,6 +10,7 @@ pub struct ChatMessage {
 
 use crate::provider::Provider;
 
+/// The first part of every key file name (keystore.rs). The constant keeps its old name from when keys were kept in the macOS Keychain.
 pub const KEYCHAIN_SERVICE: &str = "com.vivekkumar.escanor";
 pub const GEMINI_ACCOUNT: &str = "gemini-api-key";
 pub const GEMINI_URL: &str = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";

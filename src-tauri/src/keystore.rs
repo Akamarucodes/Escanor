@@ -1,11 +1,12 @@
-/// Thin wrapper around the macOS Keychain (keyring crate, v1 API).
-/// All functions take service/account so tests can use a throwaway entry.
+/// Where the API keys are kept: one small file per key in a private `keys` folder inside the app's data folder. The macOS Keychain is
+/// not used, so macOS never asks for the login password for a key. The files are not encrypted; they are readable only by the user
+/// (mode 0600 in a folder with mode 0700). All functions take service/account so tests can use throwaway names.
 
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
-/// Keys already read from the Keychain in this run of the app. Every Keychain read can ask for the login password
-/// (an unsigned app is not trusted by the item), so a key is read once per run and then kept in memory, instead of once
+/// Keys already read from their file in this run of the app, so a key is read once per run and then kept in memory, instead of once
 /// per model call. Only successful reads are kept; saving or deleting a key forgets its copy.
 pub struct SecretCache {
     map: Mutex<HashMap<(String, String), String>>,
@@ -28,7 +29,7 @@ impl SecretCache {
         Ok(secret)
     }
 
-    /// Drops the cached copy, so the next read goes to the Keychain.
+    /// Drops the cached copy, so the next read goes to the key file.
     pub fn forget(&self, service: &str, account: &str) {
         self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&(service.to_string(), account.to_string()));
     }
@@ -45,21 +46,104 @@ pub fn load_secret_cached(service: &str, account: &str) -> Result<String, String
     cache().get_or_load(service, account, &load_secret)
 }
 
+static KEY_FOLDER: OnceLock<PathBuf> = OnceLock::new();
+
+/// Tells the key store which folder holds the key files. Called once at start-up with a `keys` folder inside the app data folder.
+pub fn use_key_folder(dir: PathBuf) {
+    let _ = KEY_FOLDER.set(dir);
+}
+
+fn key_folder() -> Result<PathBuf, String> {
+    if cfg!(test) {
+        return Ok(std::env::temp_dir().join("escanor-key-tests"));
+    }
+    KEY_FOLDER.get().cloned().ok_or_else(|| "the folder for the API keys is not set up".to_string())
+}
+
+/// The file that holds the key of `account` under `service`. A name may only use letters, digits, '.', '-' and '_' (and not "__",
+/// which separates the two parts), so a name can never point outside the folder or collide with another key.
+pub fn key_file(dir: &Path, service: &str, account: &str) -> Result<PathBuf, String> {
+    for part in [service, account] {
+        let allowed = !part.is_empty()
+            && part.len() <= 120
+            && !part.contains("__")
+            && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_');
+        if !allowed {
+            return Err("the name of a key may only use letters, digits, '.', '-' and '_'".to_string());
+        }
+    }
+    Ok(dir.join(format!("{service}__{account}.key")))
+}
+
+/// Saves the key in `dir`, replacing an older one. The key is written to a temporary file that only the user can read and then renamed
+/// into place, so a half-written key is never read. No error message contains the key.
+pub fn save_secret_in(dir: &Path, service: &str, account: &str, secret: &str) -> Result<(), String> {
+    let path = key_file(dir, service, account)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("cannot create the folder for the API keys: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    let tmp = path.with_extension("tmp");
+    let _ = std::fs::remove_file(&tmp);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let written = options.open(&tmp).and_then(|mut file| {
+        use std::io::Write;
+        file.write_all(secret.as_bytes())?;
+        file.sync_all()
+    });
+    if let Err(e) = written {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("cannot save the key: {e}"));
+    }
+    std::fs::rename(&tmp, &path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot save the key: {e}")
+    })
+}
+
+/// Reads the key from `dir`. A missing or empty file is "no key saved".
+pub fn load_secret_in(dir: &Path, service: &str, account: &str) -> Result<String, String> {
+    let path = key_file(dir, service, account)?;
+    match std::fs::read_to_string(&path) {
+        Ok(text) => {
+            let key = text.trim().to_string();
+            if key.is_empty() { Err("No key saved".to_string()) } else { Ok(key) }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err("No key saved".to_string()),
+        Err(e) => Err(format!("cannot read the key: {e}")),
+    }
+}
+
+/// Deletes the key from `dir`. A key that is not there is not an error.
+pub fn delete_secret_in(dir: &Path, service: &str, account: &str) -> Result<(), String> {
+    let path = key_file(dir, service, account)?;
+    match std::fs::remove_file(&path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot remove the key: {e}")),
+    }
+}
+
 pub fn save_secret(service: &str, account: &str, secret: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
-    let result = entry.set_password(secret).map_err(|e| e.to_string());
+    let result = key_folder().and_then(|dir| save_secret_in(&dir, service, account, secret));
     cache().forget(service, account);
     result
 }
 
 pub fn load_secret(service: &str, account: &str) -> Result<String, String> {
-    let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
-    entry.get_password().map_err(|e| e.to_string())
+    load_secret_in(&key_folder()?, service, account)
 }
 
 pub fn delete_secret(service: &str, account: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(service, account).map_err(|e| e.to_string())?;
-    let result = entry.delete_credential().map_err(|e| e.to_string());
+    let result = key_folder().and_then(|dir| delete_secret_in(&dir, service, account));
     cache().forget(service, account);
     result
 }

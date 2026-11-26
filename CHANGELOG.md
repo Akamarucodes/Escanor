@@ -4,6 +4,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Changed
+
+- API keys are now kept in a private file (one per provider, readable only by your macOS user) in the app's data folder instead of the macOS Keychain, so macOS no longer asks for your login password. The files are not encrypted. After updating, paste each key again once in Settings: the Keychain item of the older version is not read.
+
 ### Fixed
 
 - A voice take that finishes or fails while Escanor is answering no longer clears the status line (it kept losing "THINKING...") or changes the orb. The transcript still lands in the message box. (1552135)
