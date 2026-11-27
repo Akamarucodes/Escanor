@@ -38,7 +38,7 @@ export function createChats(o) {
         var yes = o.doc.createElement("button"); yes.type = "button"; yes.className = "hist-confirm-yes"; yes.textContent = "Delete";
         var no = o.doc.createElement("button"); no.type = "button"; no.className = "hist-confirm-no"; no.textContent = "Cancel";
         yes.addEventListener("click", function () { confirming = null; deleteChat(c.id); });
-        no.addEventListener("click", function () { confirming = null; renderRail(); });
+        no.addEventListener("click", function () { confirming = null; renderRail(); focusRow(chats.indexOf(c), "del"); });
         q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
         return;
       }
@@ -47,20 +47,33 @@ export function createChats(o) {
       b.addEventListener("click", function () { openChat(c.id); o.closeRail(); });
       var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
       d.setAttribute("aria-label", "Delete " + c.title);
-      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); });
+      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(chats.indexOf(c), "no"); });
       li.appendChild(b); li.appendChild(d); ul.appendChild(li);
     });
   }
 
   function deleteChat(id) {
     /* nothing is deleted while a reply is being made; the row that asked is drawn normally again so that its Delete button does not look dead */
-    if (o.busy()) { renderRail(); return; }
+    var at = chats.indexOf(byId(id));
+    if (o.busy()) { renderRail(); focusRow(at, "del"); return; }
     o.invoke("delete_chat", { id: id }).then(function (found) {
       var r = afterDelete(chats, open, active, id);
       chats = r.chats; open = r.open; active = r.active;
       if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
-      refresh(); persistTabs();
-    }).catch(function (e) { o.log("delete_chat failed", e); renderRail(); });
+      refresh(); persistTabs(); focusRow(at, "row");
+    }).catch(function (e) { o.log("delete_chat failed", e); renderRail(); focusRow(at, "del"); });
+  }
+
+  /* P66: the button that was used in a history row (the x, Delete or Cancel) is removed when the row is redrawn, so the keyboard cursor would fall to
+     the page. It goes to Cancel when the row asks "Delete this chat?", to the row's x after Cancel, a refused delete or a delete during an answer, and to
+     the row that took the deleted one's place (the new last row if it was the last). It only moves when the cursor really was lost, so it never takes
+     the cursor from the message box or anywhere else the person has moved it to meanwhile. */
+  function focusRow(index, which) {
+    var a = o.doc.activeElement;
+    if (a && a !== o.doc.body) return;
+    var li = o.history.children[Math.max(0, Math.min(index, o.history.children.length - 1))];
+    var el = !li ? null : which === "no" ? li.children[0].children[2] : which === "del" ? li.children[1] : li.children[0];
+    if (el && el.focus) el.focus();
   }
 
   function renderTabs() {

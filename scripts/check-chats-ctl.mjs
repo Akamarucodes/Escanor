@@ -58,6 +58,7 @@ function setup(opts = {}) {
   const hold = Object.assign({}, opts.hold);     // command -> true: the next call stays pending until held[command].resolve(...)
   const held = {};
   const history = node('ul');
+  const body = node('body');
   const tabbar = node('div');
   const railToggle = node('button'); railToggle.className = 'rail-toggle'; tabbar.appendChild(railToggle);
   const invoke = (cmd, args) => {
@@ -71,7 +72,7 @@ function setup(opts = {}) {
   };
   let ctl = null;
   ctl = createChats({
-    invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; } }, history, tabbar,
+    invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; }, body }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
     view: () => ui.view, setView: (v) => { ui.view = v; effects.push('setView:' + v); ctl.renderRail(); ctl.renderTabs(); },
@@ -100,7 +101,7 @@ function setup(opts = {}) {
   const callsOf = (c) => calls.filter((x) => x[0] === c);
   const lastTabs = () => { const t = callsOf('set_tabs'); return t.length ? t[t.length - 1][1] : null; };
   const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
-  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, loaded, opts, nextIdNow: () => nextId };
+  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, body, loaded, opts, nextIdNow: () => nextId };
 }
 
 // ---------------------------------------------------------------- start
@@ -499,6 +500,34 @@ await check('a delete the app refuses leaves the chat in the list and puts the c
   const t = setup(); await t.loaded(); t.fail.delete_chat = 'database is locked';
   t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
   return same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.focused() === t.rowEl(1).children[1];
+});
+await check('deleting the only chat leaves the cursor to the new chat (the message box), not to a history row', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(1, 'Only chat')], open: [1], active: 1 });
+  t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.effects.filter((e) => e === 'focusInput').length === 1 && t.focusLog.length === 1 && t.focusLog[0].textContent === 'Cancel';
+});
+await check('the cursor is not moved when it is somewhere else (the message box, say): asking, cancelling and deleting leave it alone', async () => {
+  const t = setup({ activeEl: { id: 'input' } }); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('no'), 'click'); t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.focusLog.length === 0 && same(t.titles(), ['Third chat', 'First chat']);
+});
+await check('a delete that ends after the cursor was moved elsewhere does not take it back', async () => {
+  const t = setup({ hold: { delete_chat: true } }); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
+  t.ui.activeEl = { id: 'input' }; t.focusLog.length = 0;
+  t.held.delete_chat.resolve(true); await settle();
+  return same(t.titles(), ['Third chat', 'First chat']) && t.focusLog.length === 0;
+});
+await check('the cursor moves exactly once per step: asking, cancelling, deleting', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); const a = t.focusLog.length; fire(t.confirmBtn('no'), 'click'); const b = t.focusLog.length;
+  t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return a === 1 && b === 2 && t.focusLog.length === 4;
+});
+await check('when the page itself has the cursor (the used button is gone), the cursor is moved into the list', async () => {
+  const t = setup(); await t.loaded(); t.ui.activeEl = t.body;
+  t.clickDel(1); await settle();
+  return t.focused() === t.confirmBtn('no');
 });
 await check('opening a chat (tab, row or key) does nothing while a reply is being made', async () => {
   const t = setup(); await t.loaded(); t.ui.busy = true;

@@ -16,6 +16,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - The Close (x) button inside a chat tab now works from the keyboard: Enter or Space on it closes the tab. Before, the tab took the key and opened the chat instead.
 - Pressing Delete in a "Delete this chat?" row while Escanor is answering no longer looks like a dead button: the row goes back to normal and nothing is deleted (a chat cannot be deleted during an answer). Ask again once the answer is finished.
 - Closing a chat tab from the keyboard no longer drops your place: after the Close (x) button is used, the cursor lands on a tab (the one now showing, or the one that took the closed tab's place) instead of falling back to the start of the page. Closing the last open tab still starts a new chat with the cursor in the message box.
+- Deleting a chat from the history list with the keyboard no longer drops your place: the cursor goes to Cancel when "Delete this chat?" appears, back to the row's × after Cancel (or a refused delete), and to the row that took the deleted chat's place after Delete. It does not move if you have already put the cursor somewhere else.
 
 ## 0.3.0 - 2026-11-24
 
