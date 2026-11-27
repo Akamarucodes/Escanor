@@ -2,19 +2,21 @@
 """Probe: do Escanor's free Gemini models accept an image on the OpenAI-compatible endpoint, and do they see it?
 
 Sends a tiny generated PNG (left half red, right half blue) as a base64 data URL to each model and asks what colours
-it shows. Prints the HTTP status, the reply, and a verdict. Uses the Gemini key from the macOS Keychain (the item
-Escanor itself uses); the key is never printed and never put on a command line (curl reads it from stdin).
+it shows. Prints the HTTP status, the reply, and a verdict. Uses the Gemini key from Escanor's private key file (the file
+Escanor itself uses since P62); the key is never printed and never put on a command line (curl reads it from stdin).
 
 Only the two default models are probed, not gemini-3.5-flash (its free quota is 20 requests a day).
 
   python3 scripts/probes/probe-image.py          real probe (2 requests)
   python3 scripts/probes/probe-image.py --dry    only builds and checks the PNG and the request body, no network
+  python3 scripts/probes/probe-image.py --check-key    only reads the key file and says how many characters it has, no network
 """
 import base64, json, struct, subprocess, sys, tempfile, zlib, os
 
 URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 MODELS = ["gemini-flash-lite-latest", "gemma-4-26b-a4b-it"]
 SERVICE, ACCOUNT = "com.vivekkumar.escanor", "gemini-api-key"
+KEY_FILE = os.path.join(os.path.expanduser("~"), "Library", "Application Support", SERVICE, "keys", SERVICE + "__" + ACCOUNT + ".key")
 QUESTION = "What colours do you see in this image, and where is each one? Answer in one short sentence."
 
 
@@ -65,12 +67,14 @@ def body_for(model, png):
     }
 
 
-def keychain_key():
-    r = subprocess.run(["security", "find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"],
-                       capture_output=True, text=True)
-    key = r.stdout.strip()
-    if r.returncode != 0 or not key:
-        sys.exit("Could not read the Gemini key from the Keychain (item %s / %s). Open Escanor Settings and check API key." % (SERVICE, ACCOUNT))
+def read_key():
+    try:
+        with open(KEY_FILE) as f:
+            key = f.read().strip()
+    except OSError:
+        key = ""
+    if not key:
+        sys.exit("No Gemini key in %s. Open Escanor Settings and paste the key there." % KEY_FILE)
     return key
 
 
@@ -106,6 +110,9 @@ def reply_of(text):
 
 
 def main():
+    if "--check-key" in sys.argv:
+        print("key ok: %d characters read from %s" % (len(read_key()), KEY_FILE))
+        return
     png = make_png()
     check_png(png)
     print("png ok: %d bytes, left red, right blue" % len(png))
@@ -115,7 +122,7 @@ def main():
         assert part.startswith("data:image/png;base64,") and base64.b64decode(part.split(",", 1)[1]) == png
         print("request body ok: text part + image_url data URL (%d chars), models %s" % (len(part), MODELS))
         return
-    key = keychain_key()
+    key = read_key()
     for model in MODELS:
         code, text, err = call(key, body_for(model, png))
         reply, problem = reply_of(text)

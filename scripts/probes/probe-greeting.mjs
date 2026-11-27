@@ -2,7 +2,8 @@
 // Rebuilds the real history shape: system prompt, user request, assistant text + tool call (from a real
 // gemini-flash-lite-latest call, so its extra_content/thought_signature is kept verbatim), tool result.
 // Reads the system prompt from src-tauri/src/chat.rs (or PROMPT_FILE=path to test another prompt) and the key
-// from the macOS Keychain (never printed). Usage: node scripts/probes/probe-greeting.mjs [--dry] [runs] [model ...]
+// from Escanor's private key file (never printed). Usage: node scripts/probes/probe-greeting.mjs [--dry] [runs] [model ...]
+// `node scripts/probes/probe-greeting.mjs --check-key` only reads the key file and says how many characters it has (no network).
 // REAL=1 runs REA on PROBE_PATH (default: the VS Code media-preview folder) and sends the same condensed summary the app
 // sends as the tool message (same fields as condense_summary in src-tauri/src/rea.rs, keys sorted like serde_json).
 // STEP1_ONLY=1 STEP1_RUNS=8 only counts how often gemini-flash-lite-latest asks for a tool (no REA run, no second call).
@@ -10,10 +11,18 @@
 // PACE_MS=13000 spaces the calls out to stay under gemini-3.5-flash's 5 requests per minute.
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
 
 const args = process.argv.slice(2);
+const keyFile = join(homedir(), 'Library', 'Application Support', 'com.vivekkumar.escanor', 'keys', 'com.vivekkumar.escanor__gemini-api-key.key');
+function readKey() {
+  let k = '';
+  try { k = readFileSync(keyFile, 'utf8').trim(); } catch {}
+  if (!k) { console.log('FAIL No Gemini key in ' + keyFile + '. Open Escanor Settings and paste the key there.'); process.exit(1); }
+  return k;
+}
+if (args[0] === '--check-key') { console.log('key ok: ' + readKey().length + ' characters read from ' + keyFile); process.exit(0); }
 const dry = args[0] === '--dry';
 if (dry) args.shift();
 const runs = /^\d+$/.test(args[0] || '') ? Number(args.shift()) : 3;
@@ -51,7 +60,7 @@ console.log('tool message: ' + (real ? 'real REA run on ' + folder : 'made-up 5-
 console.log('prompt: ' + prompt.length + ' characters, mentions greeting rule: ' + prompt.includes(GREETING));
 if (dry) { console.log('dry run: ' + base.length + ' base messages, models ' + models.join(', ') + ', runs ' + runs); process.exit(0); }
 
-const key = execFileSync('security', ['find-generic-password', '-s', 'com.vivekkumar.escanor', '-a', 'gemini-api-key', '-w']).toString().trim();
+const key = readKey();
 const URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function call(model, messages, tools, extra) {
