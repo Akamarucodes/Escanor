@@ -449,6 +449,26 @@ await check('closing the last tab in the bar when it is not active puts the curs
   t.clickX(2); await settle();
   return t.ctl.current().id === 1 && t.focused() === t.tabEl(1) && t.focused().children[0].textContent === 'Second chat';
 });
+await check('closing a tab does not move the cursor while a reply is being made', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  t.clickX(0); await settle();
+  return t.focusLog.length === 0;
+});
+await check('closing the last open tab leaves the cursor to the new chat (the message box), not to a tab', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(1, 'Only chat')], open: [1], active: 1 });
+  t.clickX(0); await settle();
+  return t.focusLog.length === 0 && t.effects.filter((e) => e === 'focusInput').length === 1;
+});
+await check('closing a tab puts the cursor on a tab only, never in the message box, and moves it exactly once', async () => {
+  const t = setup(); await t.loaded();
+  t.clickX(1); await settle();
+  return t.focusLog.length === 1 && !t.effects.includes('focusInput');
+});
+await check('a tab that is not closed keeps its element: only the cursor moves, the other tabs are those drawn by the close', async () => {
+  const t = setup(); await t.loaded();
+  t.clickX(0); await settle();
+  return same(t.tabTitles(), ['Second chat', 'Third chat']) && t.focusLog.length === 1 && t.tabbar.children.includes(t.focused()) && t.focused().children[0].textContent === 'Second chat';
+});
 await check('opening a chat (tab, row or key) does nothing while a reply is being made', async () => {
   const t = setup(); await t.loaded(); t.ui.busy = true;
   t.clickTab(0); t.keyOnTab(2, 'Enter'); t.clickRow(0); await settle();

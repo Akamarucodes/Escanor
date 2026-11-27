@@ -91,8 +91,17 @@ export function createChats(o) {
     if (o.busy()) return;
     var i = open.indexOf(id); open.splice(i, 1);
     if (!open.length) { newChat(); return; }
-    if (active === id) active = open[Math.max(0, i - 1)];
+    var activeClosed = active === id;
+    if (activeClosed) active = open[Math.max(0, i - 1)];
     refresh(); persistTabs();
+    focusTabAfterClose(activeClosed ? open.indexOf(active) : Math.min(i, open.length - 1));
+  }
+
+  /* P65: the x that was used is removed together with its tab, so the keyboard cursor would fall to the page. It goes to the tab of the chat that
+     is now showing when the active tab was closed, otherwise to the tab that took the closed one's place (the new last tab if it was the last). */
+  function focusTabAfterClose(index) {
+    var el = o.tabbar.querySelectorAll(".tab")[index];
+    if (el) el.focus();
   }
 
   /* onlyTab (P64, used by startFresh only): the new chat's tab is the only open one, instead of one more next to the others */
