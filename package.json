@@ -45,6 +45,7 @@
     "check:version-sync": "node scripts/check-version-sync.mjs",
     "check:keychain-reads": "node scripts/check-keychain-reads.mjs",
     "check:key-file": "node scripts/check-key-file.mjs",
+    "check:probe-key": "node scripts/check-probe-key.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
     "check:saved-tests": "node scripts/check-saved-tests.mjs",
