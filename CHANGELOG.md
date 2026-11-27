@@ -6,7 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Changed
 
-- Escanor now opens in a new, empty chat every time it starts, like a normal AI app. Your earlier chats stay in the history list and their tabs stay open. If the newest chat is still empty it is reused, so empty chats do not pile up.
+- Escanor now opens in a new, empty chat every time it starts, like a normal AI app. Like ChatGPT and Claude, only that chat's tab is open then: your earlier chats stay in the history list (open one to get its tab back), so tabs no longer pile up from one launch to the next. If the newest chat is still empty it is reused, so empty chats do not pile up.
 - API keys are now kept in a private file (one per provider, readable only by your macOS user) in the app's data folder instead of the macOS Keychain, so macOS no longer asks for your login password. The files are not encrypted. After updating, paste each key again once in Settings: the Keychain item of the older version is not read.
 
 ### Fixed

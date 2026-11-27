@@ -261,8 +261,18 @@ await check('after startFresh() the + button and the history list still add tabs
   await t.ctl.startFresh(); await settle();
   fire(t.plusEl(), 'click'); await settle();
   const afterPlus = same(t.lastTabs(), { open: [100, 101], active: 101 });
-  t.clickRow(2); await settle();
+  t.clickRow(3); await settle(); // rows are now: New chat 101, New chat 100, Third chat, Second chat, First chat
   return afterPlus && same(t.lastTabs(), { open: [100, 101, 2], active: 2 }) && same(t.tabTitles(), ['New chat', 'New chat', 'Second chat']);
+});
+await check('startFresh(): an empty newest chat that is already the active one but is not the only tab closes the other tabs', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4, 5], active: 5 });
+  await t.ctl.startFresh(); await settle();
+  return same(t.lastTabs(), { open: [5], active: 5 }) && same(t.tabTitles(), ['New chat']) && t.callsOf('create_chat').length === 0 && t.effects.includes('focusInput');
+});
+await check('startFresh(): an empty newest chat that is the only tab but not the active chat becomes the active chat', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [5], active: 4 });
+  await t.ctl.startFresh(); await settle();
+  return same(t.lastTabs(), { open: [5], active: 5 }) && t.ctl.current().id === 5 && t.effects.includes('renderMessages:5') && t.callsOf('create_chat').length === 0;
 });
 await check('current() is the active chat object itself (the page adds messages to it)', async () => {
   const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();

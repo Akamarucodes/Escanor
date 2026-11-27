@@ -11,7 +11,7 @@
                             (openChat and newChat rely on that redraw); renderMessages() draws the active chat's messages
      closeRail()            closes the sidebar in a narrow window once a history row has been picked
      focusInput()           puts the cursor in the message box after a new chat
-   What it hands back: load(), startFresh() (P63: called once after load(), the app starts in a new empty chat), current() (the active chat
+   What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
    or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
    and state() (the live lists, for tests: read only). */
 
@@ -95,14 +95,17 @@ export function createChats(o) {
     refresh(); persistTabs();
   }
 
-  function newChat() {
+  /* onlyTab (P64, used by startFresh only): the new chat's tab is the only open one, instead of one more next to the others */
+  function makeChat(onlyTab) {
     if (o.busy()) return;
     o.setBusy(true);
     return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
-      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); open.push(c.id); active = c.id;
+      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
       o.setBusy(false); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
   }
+  /* the + button passes its click event: it must not be taken for onlyTab */
+  function newChat() { return makeChat(false); }
 
   /* the first message names a chat that still has the default name: its first 30 characters */
   function autoTitle(c, title) {
@@ -125,16 +128,17 @@ export function createChats(o) {
     }).catch(function (e) { o.log("load_state failed", e); o.setStatus(startupFailure(e)); });
   }
 
-  /* P63: the app starts in a new, empty chat, like a normal AI app. Called once after load(); the chats and tabs that load() restored stay
-     (the old chats stay in the history list, their tabs stay open). A newest chat that is still empty is reused instead of making another,
-     so empty chats do not pile up; either way the cursor ends up in the message box. If the new chat cannot be made the restored state is left as
-     it was and the failure is shown. */
+  /* P63: the app starts in a new, empty chat, like a normal AI app. Called once after load(). P64: like ChatGPT and Claude it then shows only
+     that chat: the tabs that load() restored are closed, the chats themselves stay in the history list, so tabs do not pile up from one
+     launch to the next (tabs opened later stay). A newest chat that is still empty is reused instead of making another, so empty chats do
+     not pile up; either way the cursor ends up in the message box. If the new chat cannot be made the restored state is left as it was and
+     the failure is shown. */
   function startFresh() {
-    if (!chats.length) return; /* nothing was loaded: load() has already shown why */
+    if (o.busy() || !chats.length) return;
     var newest = chats[0];
-    if (newest.msgs.length) return newChat();
-    if (active === newest.id && open.indexOf(newest.id) >= 0) { o.focusInput(); return; }
-    openChat(newest.id); o.focusInput();
+    if (newest.msgs.length) return makeChat(true);
+    if (active === newest.id && open.length === 1 && open[0] === newest.id) { o.focusInput(); return; }
+    open = [newest.id]; active = newest.id; persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
   }
 
   return {
