@@ -52,7 +52,7 @@ const threeChats = () => ({ chats: [chat(3, 'Third chat'), chat(2, 'Second chat'
 
 function setup(opts = {}) {
   const calls = [], effects = [], status = [], logs = [], focusLog = [];
-  const ui = { busy: !!opts.busy, view: opts.view || 'chat' };
+  const ui = { busy: !!opts.busy, view: opts.view || 'chat', activeEl: opts.activeEl || null };
   let nextId = opts.nextId || 100;
   const fail = Object.assign({}, opts.fail);     // command -> reason: the next call of that command is rejected
   const hold = Object.assign({}, opts.hold);     // command -> true: the next call stays pending until held[command].resolve(...)
@@ -71,7 +71,7 @@ function setup(opts = {}) {
   };
   let ctl = null;
   ctl = createChats({
-    invoke, doc: { createElement: (tag) => node(tag, focusLog) }, history, tabbar,
+    invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; } }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
     view: () => ui.view, setView: (v) => { ui.view = v; effects.push('setView:' + v); ctl.renderRail(); ctl.renderTabs(); },
@@ -468,6 +468,37 @@ await check('a tab that is not closed keeps its element: only the cursor moves, 
   const t = setup(); await t.loaded();
   t.clickX(0); await settle();
   return same(t.tabTitles(), ['Second chat', 'Third chat']) && t.focusLog.length === 1 && t.tabbar.children.includes(t.focused()) && t.focused().children[0].textContent === 'Second chat';
+});
+// P66: in the history list the button that was used is removed when its row changes, so the keyboard cursor would fall to the page
+await check('the × of a history row asks "Delete this chat?" and puts the cursor on Cancel (the safe button)', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); await settle();
+  return t.rows()[1].confirm === true && t.focused() === t.confirmBtn('no') && t.focused().textContent === 'Cancel';
+});
+await check('Cancel puts the cursor back on the × of the same row', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('no'), 'click'); await settle();
+  return t.rows()[1].confirm !== true && t.focused() === t.rowEl(1).children[1] && t.focused().getAttribute('aria-label') === 'Delete Second chat';
+});
+await check('deleting a chat puts the cursor on the history row that took its place', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.titles(), ['Third chat', 'First chat']) && t.focused() === t.rowEl(1).children[0] && t.focused().textContent === 'First chat';
+});
+await check('deleting the last row of the list puts the cursor on the new last row', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(2); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.titles(), ['Third chat', 'Second chat']) && t.focused() === t.rowEl(1).children[0] && t.focused().textContent === 'Second chat';
+});
+await check('Delete pressed while a reply is being made redraws the row and puts the cursor on its ×', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1); t.ui.busy = true; fire(t.confirmBtn('yes'), 'click'); await settle();
+  return t.callsOf('delete_chat').length === 0 && t.rows()[1].confirm !== true && t.focused() === t.rowEl(1).children[1];
+});
+await check('a delete the app refuses leaves the chat in the list and puts the cursor on its ×', async () => {
+  const t = setup(); await t.loaded(); t.fail.delete_chat = 'database is locked';
+  t.clickDel(1); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.focused() === t.rowEl(1).children[1];
 });
 await check('opening a chat (tab, row or key) does nothing while a reply is being made', async () => {
   const t = setup(); await t.loaded(); t.ui.busy = true;
