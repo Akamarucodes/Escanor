@@ -156,43 +156,45 @@ await check('load(): when the app cannot read the chats the failure is logged an
   return t.logs.length === 1 && t.logs[0][0] === 'load_state failed' && same(t.status, ['COULD NOT READ YOUR SAVED CHATS: ' + 'x'.repeat(80)]) && t.history.children.length === 0 && t.ctl.current() === undefined;
 });
 // P63: every launch starts in a new, empty chat (like a normal AI app): startFresh() runs once after load(). The old chats stay in the
-// history list and their tabs stay open. A newest chat that is still empty is reused, so empty chats do not pile up.
-await check('startFresh(): when the newest chat has messages a new chat is made and becomes the active one; set_tabs is remembered with the new id last', async () => {
+// history list. A newest chat that is still empty is reused, so empty chats do not pile up.
+// P64: like ChatGPT and Claude, the app then shows only that one chat: the tabs that were open at the last quit are closed (the chats
+// themselves stay in the history list), so tabs do not pile up from one launch to the next. Tabs opened after the start stay.
+await check('startFresh(): when the newest chat has messages a new chat is made and becomes the active one; only the new chat has a tab: set_tabs is remembered once, with just the new id', async () => {
   const t = setup(); await t.loaded();
   await t.ctl.startFresh(); await settle();
   return same(t.calls.map((c) => c[0]), ['create_chat', 'set_tabs'])
     && same(t.callsOf('create_chat')[0][1], { title: 'New chat' })
-    && same(t.lastTabs(), { open: [1, 2, 3, 100], active: 100 })
+    && same(t.lastTabs(), { open: [100], active: 100 })
     && t.ctl.current().id === 100 && t.ctl.current().msgs.length === 0
     && t.effects.includes('renderMessages:100') && t.effects.includes('focusInput');
 });
-await check('startFresh(): the old chats stay in the history list (the new one on top and the only one marked current) and their tabs stay open', async () => {
+await check('startFresh(): the old chats stay in the history list (the new one on top and the only one marked current) and only the new chat has a tab (the restored tabs are closed, the chats are not)', async () => {
   const t = setup(); await t.loaded();
   await t.ctl.startFresh(); await settle();
   return same(t.titles(), ['New chat', 'Third chat', 'Second chat', 'First chat'])
     && same(t.rows().map((r) => r.current), ['true', null, null, null])
-    && same(t.tabTitles(), ['First chat', 'Second chat', 'Third chat', 'New chat'])
-    && same(t.tabs().map((x) => x.selected), ['false', 'false', 'false', 'true']);
+    && same(t.tabTitles(), ['New chat'])
+    && same(t.tabs().map((x) => x.selected), ['true']);
 });
 await check('startFresh(): nothing is deleted or renamed', async () => {
   const t = setup(); await t.loaded();
   await t.ctl.startFresh(); await settle();
   return t.callsOf('delete_chat').length === 0 && t.callsOf('rename_chat').length === 0 && t.ctl.state().chats.length === 4;
 });
-await check('startFresh(): a newest chat that is still empty is reused (no create_chat); it becomes active and gets a tab when it had none', async () => {
+await check('startFresh(): a newest chat that is still empty is reused (no create_chat); it becomes active and is the only open tab', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older'), chat(3, 'Oldest')], open: [3, 4], active: 4 });
   await t.ctl.startFresh(); await settle();
-  return t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [3, 4, 5], active: 5 })
-    && t.ctl.current().id === 5 && same(t.titles(), ['New chat', 'Older', 'Oldest']) && same(t.tabTitles(), ['Oldest', 'Older', 'New chat'])
+  return t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [5], active: 5 })
+    && t.ctl.current().id === 5 && same(t.titles(), ['New chat', 'Older', 'Oldest']) && same(t.tabTitles(), ['New chat'])
     && t.effects.includes('renderMessages:5') && t.effects.includes('focusInput') && same(t.rows().map((r) => r.current), ['true', null, null]);
 });
-await check('startFresh(): an empty newest chat that already has its tab is reused without a second tab', async () => {
+await check('startFresh(): an empty newest chat that already has its tab is reused and its tab is the only one left', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4, 5], active: 4 });
   await t.ctl.startFresh(); await settle();
-  return same(t.lastTabs(), { open: [4, 5], active: 5 }) && t.tabs().length === 2 && t.callsOf('create_chat').length === 0;
+  return same(t.lastTabs(), { open: [5], active: 5 }) && t.tabs().length === 1 && t.callsOf('create_chat').length === 0;
 });
 await check('startFresh(): when the empty newest chat is already the active one nothing is asked of the app and nothing is redrawn; the cursor still goes to the message box', async () => {
-  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4, 5], active: 5 });
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [5], active: 5 });
   const before = t.history.children[0];
   await t.ctl.startFresh(); await settle();
   return t.calls.length === 0 && same(t.effects, ['focusInput']) && t.history.children[0] === before;
@@ -205,10 +207,10 @@ await check('startFresh(): the promise it returns stays pending until the app ha
   t.held.create_chat.resolve(100); await p;
   return pendingOk && t.ctl.current().id === 100 && t.ui.busy === false && t.callsOf('set_tabs').length === 1;
 });
-await check('startFresh(): an empty newest chat that is the active one but has no tab (the saved tabs did not list it) still gets its tab', async () => {
+await check('startFresh(): an empty newest chat that is the active one but has no tab (the saved tabs did not list it) still gets its tab, the only one', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4], active: 5 });
   await t.ctl.startFresh(); await settle();
-  return same(t.lastTabs(), { open: [4, 5], active: 5 }) && same(t.tabTitles(), ['Older', 'New chat']) && t.callsOf('create_chat').length === 0;
+  return same(t.lastTabs(), { open: [5], active: 5 }) && same(t.tabTitles(), ['New chat']) && t.callsOf('create_chat').length === 0;
 });
 await check('startFresh(): right after load() made the first chat (no chats before) no second chat is made', async () => {
   const t = setup({ state: { chats: [], open: [], active: null } });
@@ -219,12 +221,12 @@ await check('startFresh(): right after load() made the first chat (no chats befo
 await check('startFresh(): only the newest chat counts; an empty older chat does not stop a new chat from being made', async () => {
   const t = setup(); await t.loaded({ chats: [chat(6, 'Busy chat'), chat(5, 'New chat', [])], open: [6], active: 6 });
   await t.ctl.startFresh(); await settle();
-  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100 && same(t.titles(), ['New chat', 'Busy chat', 'New chat']) && same(t.lastTabs(), { open: [6, 100], active: 100 });
+  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100 && same(t.titles(), ['New chat', 'Busy chat', 'New chat']) && same(t.lastTabs(), { open: [100], active: 100 });
 });
-await check('startFresh(): with no open tabs after load() the newest chat was opened by load(); a new chat is added next to it and is the active one', async () => {
+await check('startFresh(): with no open tabs after load() the newest chat was opened by load(); a new chat is made and is the only open tab', async () => {
   const t = setup(); await t.loaded({ chats: [chat(5, 'Newest'), chat(4, 'Older')], open: [], active: 9 });
   await t.ctl.startFresh(); await settle();
-  return same(t.lastTabs(), { open: [5, 100], active: 100 }) && same(t.titles(), ['New chat', 'Newest', 'Older']);
+  return same(t.lastTabs(), { open: [100], active: 100 }) && same(t.titles(), ['New chat', 'Newest', 'Older']);
 });
 await check('startFresh(): if load() could not read the chats nothing is made (no create_chat, the failure message stays)', async () => {
   const t = setup({ fail: { load_state: 'broken' } });
@@ -248,6 +250,19 @@ await check('startFresh(): while the app is busy it does nothing', async () => {
   const t = setup(); await t.loaded(); t.ui.busy = true;
   await t.ctl.startFresh(); await settle();
   return t.calls.length === 0 && t.ctl.current().id === 2;
+});
+await check('startFresh(): while the app is busy an empty newest chat is not opened either (no tabs closed, nothing asked of the app)', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4], active: 4 }); t.ui.busy = true;
+  await t.ctl.startFresh(); await settle();
+  return t.calls.length === 0 && t.ctl.current().id === 4 && same(t.tabTitles(), ['Older']);
+});
+await check('after startFresh() the + button and the history list still add tabs next to the one tab (only the start closes tabs)', async () => {
+  const t = setup(); await t.loaded();
+  await t.ctl.startFresh(); await settle();
+  fire(t.plusEl(), 'click'); await settle();
+  const afterPlus = same(t.lastTabs(), { open: [100, 101], active: 101 });
+  t.clickRow(2); await settle();
+  return afterPlus && same(t.lastTabs(), { open: [100, 101, 2], active: 2 }) && same(t.tabTitles(), ['New chat', 'New chat', 'Second chat']);
 });
 await check('current() is the active chat object itself (the page adds messages to it)', async () => {
   const t = setup({ state: threeChats() }); await t.ctl.load(); await settle();
