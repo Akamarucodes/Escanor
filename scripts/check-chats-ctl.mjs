@@ -15,13 +15,14 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
-function node(tag) {
+function node(tag, focusLog) {
   const n = {
     tag, className: '', type: '', tabIndex: -1, parent: null, children: [], attrs: {}, listeners: {}, _text: '',
     get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
     set textContent(v) { n.children.forEach((c) => { c.parent = null; }); n.children = []; n._text = String(v); },
     appendChild(c) { if (c.parent) c.remove(); c.parent = n; n.children.push(c); return c; },
     remove() { if (n.parent) { n.parent.children.splice(n.parent.children.indexOf(n), 1); n.parent = null; } },
+    focus() { if (focusLog) focusLog.push(n); },
     setAttribute(k, v) { n.attrs[k] = String(v); },
     getAttribute(k) { return k in n.attrs ? n.attrs[k] : null; },
     addEventListener(type, fn) { (n.listeners[type] = n.listeners[type] || []).push(fn); },
@@ -50,7 +51,7 @@ const chat = (id, title, msgs = [{ r: 'u', t: 'hi' }]) => ({ id, title: title ||
 const threeChats = () => ({ chats: [chat(3, 'Third chat'), chat(2, 'Second chat'), chat(1, 'First chat')], open: [1, 2, 3], active: 2 });
 
 function setup(opts = {}) {
-  const calls = [], effects = [], status = [], logs = [];
+  const calls = [], effects = [], status = [], logs = [], focusLog = [];
   const ui = { busy: !!opts.busy, view: opts.view || 'chat' };
   let nextId = opts.nextId || 100;
   const fail = Object.assign({}, opts.fail);     // command -> reason: the next call of that command is rejected
@@ -70,7 +71,7 @@ function setup(opts = {}) {
   };
   let ctl = null;
   ctl = createChats({
-    invoke, doc: { createElement: node }, history, tabbar,
+    invoke, doc: { createElement: (tag) => node(tag, focusLog) }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
     view: () => ui.view, setView: (v) => { ui.view = v; effects.push('setView:' + v); ctl.renderRail(); ctl.renderTabs(); },
@@ -95,10 +96,11 @@ function setup(opts = {}) {
   const clickX = (i) => fire(tabEl(i).children[1], 'click');
   const clickTab = (i) => fire(tabEl(i), 'click');
   const keyOnTab = (i, key) => fire(tabEl(i), 'keydown', { key });
+  const focused = () => focusLog[focusLog.length - 1] || null;   // the last element that was given the cursor by focus()
   const callsOf = (c) => calls.filter((x) => x[0] === c);
   const lastTabs = () => { const t = callsOf('set_tabs'); return t.length ? t[t.length - 1][1] : null; };
   const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
-  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, loaded, opts, nextIdNow: () => nextId };
+  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, loaded, opts, nextIdNow: () => nextId };
 }
 
 // ---------------------------------------------------------------- start
@@ -425,6 +427,27 @@ await check('closing a tab does nothing while a reply is being made', async () =
   const t = setup(); await t.loaded(); t.ui.busy = true;
   t.clickX(0); await settle();
   return t.calls.length === 0 && same(t.tabTitles(), ['First chat', 'Second chat', 'Third chat']) && same(t.ctl.state().open, [1, 2, 3]);
+});
+// P65: the × button that was used is removed with its tab, so the keyboard cursor would fall to the page; it must land on a tab instead
+await check('closing the active tab with its × puts the cursor on the tab of the chat that is now showing (the one on its left)', async () => {
+  const t = setup(); await t.loaded();
+  t.clickX(1); await settle();
+  return t.ctl.current().id === 1 && t.focused() === t.tabEl(0) && t.focused().parent === t.tabbar && t.focused().children[0].textContent === 'First chat';
+});
+await check('closing the active first tab puts the cursor on the new first tab, which is now the active one', async () => {
+  const t = setup(); await t.loaded({ chats: threeChats().chats, open: [1, 2, 3], active: 1 });
+  t.clickX(0); await settle();
+  return t.ctl.current().id === 2 && t.focused() === t.tabEl(0) && t.focused().children[0].textContent === 'Second chat';
+});
+await check('closing a tab that is not active puts the cursor on the tab that took its place, and the active chat does not change', async () => {
+  const t = setup(); await t.loaded({ chats: threeChats().chats, open: [1, 2, 3], active: 1 });
+  t.clickX(1); await settle();
+  return t.ctl.current().id === 1 && t.focused() === t.tabEl(1) && t.focused().children[0].textContent === 'Third chat';
+});
+await check('closing the last tab in the bar when it is not active puts the cursor on the new last tab', async () => {
+  const t = setup(); await t.loaded({ chats: threeChats().chats, open: [1, 2, 3], active: 1 });
+  t.clickX(2); await settle();
+  return t.ctl.current().id === 1 && t.focused() === t.tabEl(1) && t.focused().children[0].textContent === 'Second chat';
 });
 await check('opening a chat (tab, row or key) does nothing while a reply is being made', async () => {
   const t = setup(); await t.loaded(); t.ui.busy = true;
