@@ -1,7 +1,7 @@
 name: CI
 
 # The same gate as on the Mac: `npm run gate`. The JS half runs on every push and pull request (Linux, cheap).
-# The Rust half needs macOS (keyring uses the apple-native store; macOS minutes count 10x on a private repo), so it runs only when started by hand from the Actions tab.
+# The Rust half runs on macOS, the platform the app is built for (macOS minutes count 10x on a private repo), so it runs only when started by hand from the Actions tab.
 on:
   push:
     branches: [main]

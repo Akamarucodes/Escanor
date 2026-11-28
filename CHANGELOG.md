@@ -10,6 +10,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - API keys are now kept in a private file (one per provider, readable only by your macOS user) in the app's data folder instead of the macOS Keychain, so macOS no longer asks for your login password. The files are not encrypted. After updating, paste each key again once in Settings: the Keychain item of the older version is not read.
 - The measuring scripts in `scripts/probes/` that call Gemini (`probe-image.py`, `probe-greeting.mjs`) now read the key from the private key file instead of the old Keychain item, and have a `--check-key` mode that reports how long the saved key is without printing it or using the network.
 
+### Removed
+
+- The unused keyring crate (the old macOS Keychain code, unused since API keys moved to private files) and the 63 packages only it needed: the Linux and Windows credential stores, `zbus` and its async runtime, and a second generation of RustCrypto crates. `Cargo.lock` is 64 packages smaller, so a fresh build compiles less and the app has less code that nothing uses.
+
 ### Fixed
 
 - A message is no longer sent while a file you just chose is still being read. Before, the file was left out of that message and then showed up in the tray and went along with your next, unrelated message. Now the tray says "Reading your files..." and Send waits until the file is ready.

@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 
 // CI runs the same gate as the Mac: `npm run gate -- --js-only` on a Linux runner for every push and pull request (cheap), and the Rust half on a macOS runner only when started by hand from the Actions tab
-// (macOS minutes count 10x on a private repo, and keyring is built with the apple-native store). Node, Rust and every action are pinned.
+// (macOS minutes count 10x on a private repo, and the app is built for macOS). Node, Rust and every action are pinned.
 const root = resolve(new URL('..', import.meta.url).pathname);
 const rel = (...p) => join(root, ...p);
 const read = (...p) => (existsSync(rel(...p)) ? readFileSync(rel(...p), 'utf8') : '');
