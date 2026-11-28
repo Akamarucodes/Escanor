@@ -12,7 +12,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Removed
 
-- The unused keyring crate (the old macOS Keychain code, unused since API keys moved to private files) and the 63 packages only it needed: the Linux and Windows credential stores, `zbus` and its async runtime, and a second generation of RustCrypto crates. `Cargo.lock` is 64 packages smaller, so a fresh build compiles less and the app has less code that nothing uses.
+- The unused keyring crate (the old macOS Keychain code, unused since API keys moved to private files) and the 64 packages only it needed: the Linux and Windows credential stores, `zbus` and its async runtime, and a second generation of RustCrypto crates. `Cargo.lock` is 65 packages smaller, so a fresh build compiles less and the app has less code that nothing uses.
 
 ### Fixed
 

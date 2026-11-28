@@ -1,8 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-// P69: the macOS Keychain is not used any more (p62 moved the API keys to private files), so the `keyring` crate and the 63 packages only it pulled in
-// (the Keychain store, the Linux Secret Service store with zbus and its async runtime, the Windows store, and a second generation of RustCrypto crates)
+// P69: the macOS Keychain is not used any more (p62 moved the API keys to private files), so the `keyring` crate and the 64 packages only it pulled in
+// (the Keychain store, the Linux Secret Service store with zbus and its async runtime, the Windows store, a second generation of RustCrypto crates, and tracing-attributes,
+// which nothing else switches on: cargo dropped it when it wrote the lock on the Mac)
 // must be gone from src-tauri/Cargo.toml and src-tauri/Cargo.lock, and the words that explained the manual macOS job by keyring must be gone from the docs.
 // Cargo.lock is written by cargo, and the sandbox that prepares this batch has no Rust toolchain, so the lock is checked here the way cargo writes it:
 // every package is reachable from `escanor`, every dependency resolves to exactly one package, a dependency carries a version only when its name has several
@@ -69,7 +70,7 @@ function tomlDeps(toml) {
 }
 
 const KEYRING_CRATES = ['keyring', 'keyring-core', 'apple-native-keyring-store', 'windows-native-keyring-store', 'zbus-secret-service-keyring-store'];
-const GONE_WITH_IT = ['zbus', 'zvariant', 'secret-service', 'async-io', 'async-executor', 'rustix', 'hkdf', 'cbc', 'aes'];
+const GONE_WITH_IT = ['zbus', 'zvariant', 'secret-service', 'async-io', 'async-executor', 'rustix', 'hkdf', 'cbc', 'aes', 'tracing-attributes'];
 
 const toml = read('src-tauri', 'Cargo.toml');
 const lockText = read('src-tauri', 'Cargo.lock');
@@ -85,7 +86,7 @@ const checks = [
   ['Cargo.toml no longer lists the keyring crate or the apple-native-keyring-store feature', !/^\s*keyring\s*=/m.test(toml) && !/apple-native-keyring-store/.test(toml)],
   ['Cargo.toml still lists the other direct dependencies the code needs (tauri, serde, serde_json, reqwest, futures-util, rusqlite) and the build dependency tauri-build', JSON.stringify(tomlDeps(toml)) === JSON.stringify(['futures-util', 'reqwest', 'rusqlite', 'serde', 'serde_json', 'tauri', 'tauri-build'])],
   ['Cargo.lock has none of the five keyring crates (keyring, keyring-core and the three store crates)', KEYRING_CRATES.every((n) => !lockNames.has(n))],
-  ['Cargo.lock has none of the packages that only keyring pulled in (zbus, zvariant, secret-service, async-io, async-executor, rustix, hkdf, cbc, aes)', GONE_WITH_IT.every((n) => !lockNames.has(n))],
+  ['Cargo.lock has none of the packages that only keyring pulled in (zbus, zvariant, secret-service, async-io, async-executor, rustix, hkdf, cbc, aes, tracing-attributes)', GONE_WITH_IT.every((n) => !lockNames.has(n))],
   ['the escanor entry in Cargo.lock depends on exactly the crates Cargo.toml lists', JSON.stringify(escanorEntry.deps.map(lockWord).sort()) === JSON.stringify(tomlDeps(toml))],
   ['the lock parser finds the packages (more than 400, including escanor, tauri, reqwest and rusqlite)', packages.length > 400 && ['escanor', 'tauri', 'reqwest', 'rusqlite'].every((n) => lockNames.has(n))],
   ['Cargo.lock is consistent: every package is reachable from escanor, every dependency resolves to one package and is written the way cargo writes it', (() => { const p = lockProblems(packages, 'escanor'); p.slice(0, 6).forEach((x) => console.log('     ' + x)); return p.length === 0; })()],
