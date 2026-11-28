@@ -93,7 +93,7 @@ const checks = [
   ['the lock checker accepts two versions of one name written with their versions, and wants the version dropped once only one is left', (() => { const two = [{ name: 'escanor', version: '1', source: '', deps: ['d 1.0.0', 'd 2.0.0'] }, { name: 'd', version: '1.0.0', source: 's', deps: [] }, { name: 'd', version: '2.0.0', source: 's', deps: [] }]; const one = [{ name: 'escanor', version: '1', source: '', deps: ['d 1.0.0'] }, { name: 'd', version: '1.0.0', source: 's', deps: [] }]; return lockProblems(two, 'escanor').length === 0 && lockProblems(one, 'escanor').some((x) => /bare name/.test(x)); })()],
   ['no Rust source mentions keyring', !/keyring/i.test(rustSource)],
   ['ci.yml and check-ci.mjs no longer explain the manual macOS job by the keyring crate', !/keyring/i.test(read('.github', 'workflows', 'ci.yml')) && !/keyring/i.test(read('scripts', 'check-ci.mjs'))],
-  ['README describes keystore.rs as the API key files, not the Keychain', !/the Keychain and the database/.test(read('README.md')) && /keystore\.rs/.test(read('README.md'))],
+  ['README describes keystore.rs as the API key files, not the Keychain', !/the Keychain and the database/.test(read('README.md')) && /the API key files and the database \(`keystore\.rs`, `store\.rs`\)/.test(read('README.md'))],
   ['CHANGELOG Unreleased has a Removed section that says the keyring crate and what only it needed were removed', /### Removed\n[\s\S]*keyring crate/.test(changelogUnreleased)],
   ['package.json lists this check as check:no-keyring', pkg.scripts['check:no-keyring'] === 'node scripts/check-no-keyring.mjs'],
 ];
