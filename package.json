@@ -11,6 +11,7 @@
     "check:offline-ui": "node scripts/check-offline-ui.mjs",
     "check:get-fonts": "node scripts/check-get-fonts.mjs",
     "fonts": "node scripts/get-fonts.mjs",
+    "check:no-keyring": "node scripts/check-no-keyring.mjs",
     "check:no-opener": "node scripts/check-no-opener.mjs",
     "check:no-chat-stream": "node scripts/check-no-chat-stream.mjs",
     "check:ui-cleanup": "node scripts/check-ui-cleanup.mjs",
