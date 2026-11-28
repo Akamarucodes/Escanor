@@ -18,7 +18,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
 function node(tag) {
   const n = {
-    tag, className: '', type: '', alt: '', src: '', hidden: undefined, parent: null, children: [], attrs: {}, listeners: {}, _text: '',
+    tag, className: '', type: '', alt: null, src: '', hidden: undefined, parent: null, children: [], attrs: {}, listeners: {}, _text: '',
     get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
     set textContent(v) { n.children.forEach((c) => { c.parent = null; }); n.children = []; n._text = String(v); },
     appendChild(c) { if (c.parent) c.remove(); c.parent = n; n.children.push(c); return c; },
@@ -66,7 +66,7 @@ function setup(opts = {}) {
   const doc = { createElement: (tag) => node(tag) };
   const loadImage = opts.loadImage || ((f) => { loaded.push(f.name); return Promise.resolve({ dataUrl: JPEG, width: 4, height: 3 }); });
   const ctl = createAttach({ doc, tray, fileInput, button, busy: () => ui.busy, focusInput: () => { focus.push('input'); }, loadImage, log: (m, e) => { logs.push([m, String(e)]); } });
-  const pick = (files) => { fileInput.files = files; fileInput.value = 'C:\\fakepath\\' + (files[0] ? files[0].name : ''); fire(fileInput, 'change'); };
+  const pick = (files) => { fileInput.files = files; fileInput.value = files.length ? 'C:\\fakepath\\picked' : ''; fire(fileInput, 'change'); };
   const chips = () => tray.querySelectorAll('att-chip').map((c) => c.textContent);
   const note = () => { const n = tray.querySelectorAll('attach-note')[0]; return n ? n.textContent : null; };
   const names = () => ctl.list().map((a) => a.name);
@@ -177,9 +177,15 @@ await check('removing a chip while another file is still being read keeps the "R
 await check('two picks at once: still reading until BOTH have finished, and then both files and every note show', async () => {
   const s = setup(); const x = slowFile('x.txt', 'xx'), y = slowFile('y.txt', 'yy');
   s.pick([x]); await settle(); s.pick([y, textFile('x.txt', 'dup')]); await settle();
-  y.release(); await settle(); const mid = [s.ctl.loading(), s.ctl.ready()];
+  y.release(); await settle(); const midNote = s.note(); const mid = [s.ctl.loading(), s.ctl.ready()];
   x.release(); await settle();
-  return same(mid, [true, false]) && s.ctl.loading() === false && same(s.names().sort(), ['x.txt', 'y.txt']) && /already attached/.test(s.note() || '') && !/reading/i.test(s.note() || '');
+  return same(mid, [true, false]) && /reading/i.test(midNote || '') && s.ctl.loading() === false && same(s.names().sort(), ['x.txt', 'y.txt']) && /already attached/.test(s.note() || '') && !/reading/i.test(s.note() || '');
+});
+await check('a note made by a pick that is still running is not lost when a second pick starts', async () => {
+  const s = setup(); const x = slowFile('x.txt', 'xx');
+  s.pick([{ name: 'x.pdf', size: 10, type: 'application/pdf', text: () => Promise.resolve('') }, x]); await settle();
+  s.pick([A()]); await settle(); const mid = s.note(); x.release(); await settle();
+  return /reading/i.test(mid || '') && !/x\.pdf/.test(mid || '') && same(s.names().sort(), ['a.txt', 'x.txt']) && /x\.pdf is not a file/.test(s.note() || '');
 });
 await check('the notes of an earlier pick are not mixed into the notes of the next one when nothing was running in between', async () => {
   const s = setup(); s.pick([A()]); await settle(); s.pick([A()]); await settle(); const first = s.note();

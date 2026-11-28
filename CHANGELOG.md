@@ -12,6 +12,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- A message is no longer sent while a file you just chose is still being read. Before, the file was left out of that message and then showed up in the tray and went along with your next, unrelated message. Now the tray says "Reading your files..." and Send waits until the file is ready.
 - A voice take that finishes or fails while Escanor is answering no longer clears the status line (it kept losing "THINKING...") or changes the orb. The transcript still lands in the message box. (1552135)
 - Sending a message while the microphone is recording now ends that take and throws it away: the mic button is released and the recording is not transcribed into the message box afterwards. (b3afcb5)
 - The Close (x) button inside a chat tab now works from the keyboard: Enter or Space on it closes the tab. Before, the tab took the key and opened the chat instead.

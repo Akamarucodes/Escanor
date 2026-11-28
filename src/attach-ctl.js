@@ -1,0 +1,74 @@
+/* Attach controller (P68): the Attach button, the file picker and the tray of chosen files, kept out of main.js so it can be tested.
+   The Attach button opens the picker (not while an answer is being made). Each chosen file is read one after the other (text through
+   readAttachment, a picture through loadImage), checked against the limits of attach.js and shown in the tray as a chip with a
+   remove button (and a thumbnail for a picture); a file that cannot be used gets a note under the chips. send() on the page asks
+   ready(), takes the files with take() and the tray empties.
+   A message is not sent while a chosen file is still being read: ready() says false and the tray says so (before, the file was left out of
+   that message and then rode along with the NEXT one). The reading lock is always released, also when a file fails in an unexpected way.
+   Everything it needs comes in as an argument:
+     doc          the page's createElement owner
+     tray, fileInput, button   the #attachTray block, the hidden file input and the Attach button
+     busy()       true while an answer is being made (the Attach button then does nothing)
+     focusInput() puts the cursor in the message box (after a chip is removed)
+     loadImage(file)  shrinks a picture (see image.js); log(message, error) reports an unexpected failure
+   It returns list() (a copy of the chosen files), take() (hands them over and empties the tray), ready() and loading(). */
+
+import { readAttachment, addPending, chipText, ACCEPT } from "./attach.js";
+
+var READING = "Reading your files...";
+var STILL_READING = "Still reading your files. Send again in a moment.";
+
+export function createAttach(o) {
+  var pending = [], reading = 0, notes = [];
+
+  /* the note is the one asked for; while a file is being read and none is asked for, the "Reading" note */
+  function render(note) {
+    var tray = o.tray; tray.textContent = "";
+    pending.forEach(function (a) {
+      var chip = o.doc.createElement("span"); chip.className = "att-chip";
+      if (a.kind === "image") { var th = o.doc.createElement("img"); th.className = "att-thumb"; th.alt = ""; th.src = a.dataUrl; chip.appendChild(th); }
+      var lab = o.doc.createElement("span"); lab.textContent = chipText(a); chip.appendChild(lab);
+      var x = o.doc.createElement("button"); x.type = "button"; x.className = "att-x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + a.name);
+      x.addEventListener("click", function () { pending = pending.filter(function (p) { return p !== a; }); render(); o.focusInput(); });
+      chip.appendChild(x); tray.appendChild(chip);
+    });
+    var shown = note || (reading ? READING : "");
+    if (shown) { var n = o.doc.createElement("div"); n.className = "attach-note"; n.textContent = shown; tray.appendChild(n); }
+    tray.hidden = !pending.length && !shown;
+  }
+
+  function readOne(file) {
+    return readAttachment(file, function (f) { return f.text(); }, o.loadImage).then(function (r) {
+      if (!r.ok) { notes.push(r.error); return; }
+      var added = addPending(pending, r.att);
+      if (added.error) notes.push(added.error); else pending = added.list;
+    });
+  }
+
+  function onPick() {
+    var files = Array.prototype.slice.call(o.fileInput.files || []);
+    o.fileInput.value = "";
+    if (!files.length) return;
+    if (!reading) notes = [];
+    reading++; render();
+    function finish() { reading--; render(reading ? "" : notes.join(" ")); }
+    files.reduce(function (chain, file) {
+      return chain.then(function () { return readOne(file); });
+    }, Promise.resolve()).then(finish, function (e) {
+      o.log("reading the attached files failed", e);
+      notes.push("Could not read the files.");
+      finish();
+    });
+  }
+
+  o.fileInput.setAttribute("accept", ACCEPT);
+  o.button.addEventListener("click", function () { if (!o.busy()) o.fileInput.click(); });
+  o.fileInput.addEventListener("change", onPick);
+
+  return {
+    list: function () { return pending.slice(); },
+    take: function () { var out = pending; pending = []; render(); return out; },
+    ready: function () { if (!reading) return true; render(STILL_READING); return false; },
+    loading: function () { return reading > 0; }
+  };
+}

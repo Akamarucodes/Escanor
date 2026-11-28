@@ -10,7 +10,8 @@ import { createKeyController } from "./key-ctl.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
-import { readAttachment, addPending, formatMessage, splitMessage, buildHistory, chipText, titleSource, ACCEPT } from "./attach.js";
+import { formatMessage, splitMessage, buildHistory, chipText, titleSource } from "./attach.js";
+import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
 import { noChatMessage } from "./failure.js";
 import { createRun } from "./run-ctl.js";
@@ -365,13 +366,15 @@ import { createMicController } from "./mic-ctl.js";
   }
 
   function send(text) {
-    text = (text || "").trim(); var atts = pending;
-    if ((!text && !atts.length) || busy) return;
+    text = (text || "").trim();
+    if (busy || !attachCtl.ready()) return;
+    var atts = attachCtl.list();
+    if (!text && !atts.length) return;
     if (view !== "chat") setView("chat");
     var c = chatsCtl.current();
     if (!c) { setStatus(noChatMessage()); return; }
     busy = true; clearOrbActivity(); stopSpeech(); micCtl.cancel();
-    var title = titleSource(text, atts); text = formatMessage(text, atts); pending = []; renderTray();
+    var title = titleSource(text, atts); text = formatMessage(text, atts); attachCtl.take();
     chatsCtl.autoTitle(c, title);
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
     T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
@@ -593,36 +596,13 @@ import { createMicController } from "./mic-ctl.js";
   mapCanvas.addEventListener("pointerup", endDrag); mapCanvas.addEventListener("pointercancel", endDrag);
 
   /* ================= wiring ================= */
-  /* ---- file upload (batch 2): text files are read here, shown as chips, and sent inside the message ---- */
-  var pending = [];
-  function renderTray(note) {
-    var tray = $("attachTray"); tray.textContent = "";
-    pending.forEach(function (a) {
-      var chip = document.createElement("span"); chip.className = "att-chip";
-      if (a.kind === "image") { var th = document.createElement("img"); th.className = "att-thumb"; th.alt = ""; th.src = a.dataUrl; chip.appendChild(th); }
-      var lab = document.createElement("span"); lab.textContent = chipText(a); chip.appendChild(lab);
-      var x = document.createElement("button"); x.type = "button"; x.className = "att-x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + a.name);
-      x.addEventListener("click", function () { pending = pending.filter(function (p) { return p !== a; }); renderTray(); $("input").focus(); });
-      chip.appendChild(x); tray.appendChild(chip);
-    });
-    if (note) { var n = document.createElement("div"); n.className = "attach-note"; n.textContent = note; tray.appendChild(n); }
-    tray.hidden = !pending.length && !note;
-  }
-  $("fileInput").setAttribute("accept", ACCEPT);
-  $("attach").addEventListener("click", function () { if (!busy) $("fileInput").click(); });
-  $("fileInput").addEventListener("change", function () {
-    var files = Array.prototype.slice.call($("fileInput").files || []);
-    $("fileInput").value = "";
-    var notes = [];
-    files.reduce(function (chain, file) {
-      return chain.then(function () {
-        return readAttachment(file, function (f) { return f.text(); }, loadImage).then(function (r) {
-          if (!r.ok) { notes.push(r.error); return; }
-          var added = addPending(pending, r.att);
-          if (added.error) notes.push(added.error); else pending = added.list;
-        });
-      });
-    }, Promise.resolve()).then(function () { renderTray(notes.join(" ")); });
+  /* ---- file upload: text files and pictures are read in the page, shown as chips, and sent inside the message. The logic is in attach-ctl.js. ---- */
+  var attachCtl = createAttach({
+    doc: document, tray: $("attachTray"), fileInput: $("fileInput"), button: $("attach"),
+    busy: function () { return busy; },
+    focusInput: function () { $("input").focus(); },
+    loadImage: loadImage,
+    log: function (m, e) { console.error(m, e); }
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });

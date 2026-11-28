@@ -12,7 +12,7 @@ const imports = (src, from, name) => new RegExp('\\b' + name + '\\b').test(impor
 const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sort();
 const start = main.indexOf('/* ---- file upload');
 const block = start >= 0 ? main.slice(start, start + 900) : '';
-const gone = ['var pending', 'function renderTray', 'renderTray(', '$("fileInput")', '$("attach")', '$("attachTray")', 'att-x', 'attach-note', 'att-thumb', 'readAttachment', 'addPending', 'ACCEPT'];
+const gone = ['var pending', 'function renderTray', 'renderTray(', 'att-x', 'attach-note', 'att-thumb', 'readAttachment', 'addPending', 'ACCEPT'];
 
 const checks = [
   ['main.js imports createAttach from ./attach-ctl.js', imports(main, 'attach-ctl.js', 'createAttach')],
