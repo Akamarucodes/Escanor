@@ -63,6 +63,8 @@
     "check:stt-helper": "python3 -I scripts/check-stt-helper.py",
     "check:rail": "node scripts/check-rail.mjs",
     "check:attach": "node scripts/check-attach.mjs",
+    "check:attach-ctl": "node scripts/check-attach-ctl.mjs",
+    "check:attach-wiring": "node scripts/check-attach-wiring.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",

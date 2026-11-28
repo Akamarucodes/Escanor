@@ -29,7 +29,7 @@ const checks = [
   ['main.js: none of the old chat list code is left (' + gone.join(', ') + ')', gone.every((s) => !main.includes(s))],
   ['main.js: the chats and tabs are no longer kept in main.js (no chats, open or active variables)', !/\bvar chats\b|\bvar open\b|\bactive = /.test(main) && /var busy = false, view = "chat";/.test(main)],
   ['main.js: the message list and send ask the controller for the active chat', /function renderMsgs\(\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\)/.test(main) && /var c = chatsCtl\.current\(\);\s*if \(!c\) \{ setStatus\(noChatMessage\(\)\); return; \}/.test(main)],
-  ['main.js: the first message names a new chat through chatsCtl.autoTitle(c, title)', /titleSource\(text, atts\);[^\n]*renderTray\(\);\s*chatsCtl\.autoTitle\(c, title\);/.test(main)],
+  ['main.js: the first message names a new chat through chatsCtl.autoTitle(c, title)', /titleSource\(text, atts\);[^\n]*attachCtl\.take\(\);\s*chatsCtl\.autoTitle\(c, title\);/.test(main)],
   ['main.js: Escape puts a "Delete this chat?" row back through the controller, after the Settings check', /ev\.key === "Escape" && settingsModal\.isOpen\(\)[\s\S]{0,120}else if \(ev\.key === "Escape" && chatsCtl\.isConfirming\(\)\) \{ chatsCtl\.cancelConfirm\(\); \}/.test(main)],
   ['main.js: the New chat button makes a chat through the controller and then closes the sidebar', /\$\("newChat"\)\.addEventListener\("click", function \(\) \{ chatsCtl\.newChat\(\); \$\("app"\)\.classList\.remove\("open"\); \}\);/.test(main)],
   ['main.js: the saved chats are loaded once, by chatsCtl.load()', (main.match(/chatsCtl\.load\(\)/g) || []).length === 1],
