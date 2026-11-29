@@ -11,6 +11,7 @@ try {
 
 const A = 'analyze_javascript_application';
 const main = readFileSync('src/main.js', 'utf8');
+const mapCtl = readFileSync('src/map-ctl.js', 'utf8'); // the map code moved here in P70
 const t = (f) => { try { return f(); } catch (e) { return false; } };
 const sum = (o) => o;
 const checks = [
@@ -86,9 +87,9 @@ const checks = [
   ['analysisDetail: no record does not crash', t(() => { const d = m.analysisDetail(null); return d.title === 'analysis' && d.lines.length === 0; })],
   ['main.js: the hardcoded sample TREE is gone', !main.includes('var TREE')],
   ['main.js: no "Sample." node descriptions are left', !main.includes('Sample.')],
-  ['main.js: the map loads saved analyses', main.includes('load_analyses')],
-  ['main.js: map nodes come from mapTree', main.includes('mapTree(')],
-  ['main.js: node details come from analysisDetail', main.includes('analysisDetail(')],
+  ['map-ctl.js: the map loads saved analyses', mapCtl.includes('load_analyses')],
+  ['map-ctl.js: map nodes come from mapTree', mapCtl.includes('mapTree(')],
+  ['map-ctl.js: node details come from analysisDetail', mapCtl.includes('analysisDetail(')],
   ['analysisDetail: the title uses the node label when one is given', t(() => m.analysisDetail({ id: 2, name: 'x', folder: '/f' }, 'x #2').title === 'x #2')],
   ['analysisDetail: a saved time shows as Saved: YYYY-MM-DD HH:MM', t(() => {
     const d = m.analysisDetail({ id: 1, name: 'x', folder: '/f', created_ms: 1793347671466 });
@@ -99,7 +100,7 @@ const checks = [
     const n = d.lines.length;
     return n >= 2 && d.lines[n - 1] === 'Folder: /f' && /^Saved: /.test(d.lines[n - 2]);
   })],
-  ['main.js: the detail panel passes the node label', main.includes('analysisDetail(nd.a, nd.label)')],
+  ['map-ctl.js: the detail panel passes the node label', mapCtl.includes('analysisDetail(nd.a, nd.label)')],
   ['remember: the label is just the tool name', m.toolLabel('remember', '') === 'remember'],
   ['remember: status', m.statusFor('remember') === 'SAVING TO MEMORY...'],
   ['remember: the approval card shows the exact text and says nothing is saved before Allow', t(() => {

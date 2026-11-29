@@ -104,6 +104,10 @@ await check('showDetail(n) for an analysis shows kind and title from analysisDet
   const want = ['kind:' + v.kind, ':' + v.title].concat(v.lines.map((l) => ':' + l));
   return same(s.shown(), want) && v.lines.includes('Rows: 120') && v.lines.includes('REA confidence: high') && s.detail.children[2].tag === 'p' && v.kind === 'Saved analysis' && v.title === 'sales.csv #3';
 });
+await check('a node that carries no analysis is described like the core (kind Core, its own label)', async () => {
+  const s = await loaded(); s.ctl.graph().nodes[1].a = undefined; s.ctl.showDetail(1);
+  return s.shown()[0] === 'kind:Core' && s.shown()[1] === ':sales.csv #3';
+});
 await check('each showDetail replaces what was in the panel (a second call does not stack up paragraphs)', async () => {
   const s = await loaded(); s.ctl.showDetail(1); s.ctl.showDetail(3); s.ctl.showDetail(3);
   return same(s.shown(), ['kind:Saved analysis', ':notes.txt']);
@@ -174,6 +178,12 @@ await check('when the load fails: it is logged as ("load_analyses failed", error
   return same(bad.ui.logs, [['load_analyses failed', 'db down']]) && bad.ctl.graph().nodes.length === 1 && bad.ui.graphs === 0
     && same(s.ui.logs, [['load_analyses failed', 'db down']]) && s.ctl.graph() === g && s.ctl.selected() === 1 && same(s.shown(), shown) && s.ui.graphs === 1;
 });
+await check('an error while the graph is being built is logged the same way ("load_analyses failed"), the old graph stays and open() still finishes', async () => {
+  const s = await loaded(); const g = s.ctl.graph(); const boom = setup({ random: null });
+  const t = createMap({ canvas: boom.canvas, detail: boom.detail, doc: { createElement: node }, invoke: () => Promise.resolve(A), now: () => 1, random: () => { throw new Error('no dice'); }, onGraph() {}, log: (m, e) => { boom.ui.logs.push([m, e.message]); } });
+  await t.open(); const before = t.graph().nodes.length;
+  return same(boom.ui.logs, [['load_analyses failed', 'no dice']]) && before === 1 && g === s.ctl.graph();
+});
 await check('a failed load still moves the reveal time to the moment open() was called, and does not touch it again', async () => {
   const s = setup({ answers: [() => Promise.reject(new Error('x'))] }); s.ui.t = 4000; const p = s.ctl.open(); s.ui.t = 4900; await p; return s.ctl.revealAt() === 4000;
 });
@@ -238,6 +248,9 @@ await check('when two nodes overlap the nearer one is picked', async () => {
   const s = await loaded(); s.place([[100, 0], [110, 0], [-100, 0]]);
   s.down(108, 0); const second = s.ctl.selected() === 2; fire(s.canvas, 'pointerup', {}); s.down(102, 0);
   return second && s.ctl.selected() === 1;
+});
+await check('when two nodes are exactly as near, the first one in the list is picked', async () => {
+  const s = await loaded(); s.place([[100, 0], [100, 0], [-100, 0]]); s.down(100, 0); return s.ctl.selected() === 1 && s.ctl.grabbed() === 1;
 });
 await check('pointer positions are measured from the centre of the canvas (its left, top, width and height), not from the page corner', async () => {
   const s = await loaded(); s.place([[100, -60], [0, 100], [-100, 0]]); s.down(100, -60);

@@ -16,6 +16,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- The Skills map no longer lets an older, slower answer replace a newer one: if you open the map twice quickly, only the answer to the latest request is drawn, so the graph does not jump back to an old list and your selection is not reset.
 - A message is no longer sent while a file you just chose is still being read. Before, the file was left out of that message and then showed up in the tray and went along with your next, unrelated message. Now the tray says "Reading your files..." and Send waits until the file is ready.
 - A voice take that finishes or fails while Escanor is answering no longer clears the status line (it kept losing "THINKING...") or changes the orb. The transcript still lands in the message box. (1552135)
 - Sending a message while the microphone is recording now ends that take and throws it away: the mic button is released and the recording is not transcribed into the message box afterwards. (b3afcb5)

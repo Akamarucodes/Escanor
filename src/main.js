@@ -1,4 +1,4 @@
-import { approvalView, messageParts, mapTree, analysisDetail } from "./tools-ui.js";
+import { approvalView, messageParts } from "./tools-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderOverlay } from "./overlay.js";
 import { renderVoicePanel } from "./voice-ui.js";
@@ -17,7 +17,7 @@ import { noChatMessage } from "./failure.js";
 import { createRun } from "./run-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
-import { nextNode } from "./map-keys.js";
+import { createMap } from "./map-ctl.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
@@ -361,7 +361,7 @@ import { createMicController } from "./mic-ctl.js";
     view = v;
     $("viewChat").classList.toggle("on", v === "chat"); $("viewMap").classList.toggle("on", v === "map");
     $("navChat").setAttribute("aria-current", v === "chat" ? "page" : "false"); $("navMap").setAttribute("aria-current", v === "map" ? "page" : "false");
-    if (v === "map") { mapReveal = performance.now(); loadMap(); }
+    if (v === "map") { mapCtl.open(); }
     chatsCtl.renderRail(); chatsCtl.renderTabs();
   }
 
@@ -449,31 +449,22 @@ import { createMicController } from "./mic-ctl.js";
 
   /* ================= Skills map ================= */
   var COLORS = { pkg: [207, 233, 255], skill: [180, 186, 196], proj: [242, 184, 75], file: [201, 149, 79], int: [255, 255, 255], tool: [122, 162, 247], leaf: [160, 200, 235] };
-  var KIND_R = { pkg: 11, proj: 11, int: 11, skill: 7, file: 5, tool: 5.5, leaf: 5.5 };
   var KIND_LABEL = { pkg: "Saved analysis", skill: "Skill", proj: "Project", file: "Project file", int: "Connection", tool: "Tool", leaf: "Finding" };
   var mapCanvas = $("mapCanvas"), mctx = mapCanvas.getContext("2d");
-  var G = null, mapState = coreState(), mapReveal = 0, grabbed = -1, selected = 0, mdpr = 1, mw = 0, mh = 0, dragInfo = null;
+  var mapState = coreState(), mdpr = 1, mw = 0, mh = 0;
 
-  function buildMap(analyses) {
-    var nodes = [{ id: "core", label: "Escanor", k: "core", x: 0, y: 0, hx: 0, hy: 0, vx: 0, vy: 0, r: 22 }], links = [];
-    var R1 = 1, R2 = 0.4, tree = mapTree(analyses), n = tree.length;
-    tree.forEach(function (p, i) {
-      var ang = (i / n) * TAU - Math.PI / 2, hx = Math.cos(ang) * R1, hy = Math.sin(ang) * R1;
-      nodes.push({ id: "p" + i, label: p.n, k: p.k, x: hx, y: hy, hx: hx, hy: hy, vx: 0, vy: 0, r: KIND_R[p.k], a: p.a });
-      var pi = nodes.length - 1; links.push({ a: 0, b: pi, bend: (0.14 + Math.random() * 0.2) * (i % 2 ? 1 : -1), ph: Math.random() * TAU });
-      (p.c || []).forEach(function (ch, j) {
-        var sub = ang + (j - ((p.c.length - 1) / 2)) * 0.55, cx = hx + Math.cos(sub) * R2, cy = hy + Math.sin(sub) * R2;
-        nodes.push({ id: "c" + i + "_" + j, label: ch[0], k: ch[1], x: cx, y: cy, hx: cx, hy: cy, vx: 0, vy: 0, r: KIND_R[ch[1]] });
-        links.push({ a: pi, b: nodes.length - 1, bend: (0.14 + Math.random() * 0.2) * (j % 2 ? 1 : -1), ph: Math.random() * TAU });
-      });
-    });
-    nodes.forEach(function (nd, i) { nd.rev = (i / nodes.length) * 0.5; nd.scale = 0; });
-    return { nodes: nodes, links: links };
-  }
-  G = buildMap([]);
+  /* The graph, the selection, the detail panel, the mouse and the keyboard live in map-ctl.js; the physics and the drawing below read the graph from it. */
+  var mapCtl = createMap({
+    canvas: mapCanvas, detail: $("detail"), doc: document,
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    now: function () { return performance.now(); },
+    random: function () { return Math.random(); },
+    onGraph: function () { UNIT = 1; },
+    log: function (m, e) { console.error(m, e); }
+  });
   var UNIT = 1; /* px per layout unit, set from canvas size */
   function layoutUnits() {
-    var u = Math.min(mw, mh) * 0.30; if (!u) return;
+    var G = mapCtl.graph(), u = Math.min(mw, mh) * 0.30; if (!u) return;
     if (u !== UNIT) {
       var k = u / UNIT;
       G.nodes.forEach(function (nd) { nd.x *= k; nd.y *= k; nd.hx *= k; nd.hy *= k; nd.vx *= k; nd.vy *= k; });
@@ -483,23 +474,23 @@ import { createMicController } from "./mic-ctl.js";
     G.links.forEach(function (l) { if (!l.rest) { var a = G.nodes[l.a], b = G.nodes[l.b]; l.rest = Math.hypot(b.hx - a.hx, b.hy - a.hy); } });
   }
   function stepPhysics(dt) {
-    var N = G.nodes, n = N.length, i, j, REP = 5500 * (UNIT * UNIT) / 22500;
+    var G = mapCtl.graph(), held = mapCtl.grabbed(), N = G.nodes, n = N.length, i, j, REP = 5500 * (UNIT * UNIT) / 22500;
     dt = Math.min(dt, 0.033);
     for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
       var a = N[i], b = N[j], dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
       if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = dx * dx + dy * dy + 0.01; }
       var d = Math.sqrt(d2), minD = a.r + b.r + 14, f = REP / d2 + (d < minD ? (minD - d) * 60 : 0), fx = dx / d * f, fy = dy / d * f;
-      if (i !== 0 && i !== grabbed) { a.vx -= fx * dt; a.vy -= fy * dt; }
-      if (j !== grabbed) { b.vx += fx * dt; b.vy += fy * dt; }
+      if (i !== 0 && i !== held) { a.vx -= fx * dt; a.vy -= fy * dt; }
+      if (j !== held) { b.vx += fx * dt; b.vy += fy * dt; }
     }
     G.links.forEach(function (l) {
       var a = N[l.a], b = N[l.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.0001, s = (d - l.rest) * 9, fx = dx / d * s, fy = dy / d * s;
-      if (l.a !== 0 && l.a !== grabbed) { a.vx += fx * dt; a.vy += fy * dt; }
-      if (l.b !== grabbed) { b.vx -= fx * dt; b.vy -= fy * dt; }
+      if (l.a !== 0 && l.a !== held) { a.vx += fx * dt; a.vy += fy * dt; }
+      if (l.b !== held) { b.vx -= fx * dt; b.vy -= fy * dt; }
     });
     var damp = Math.exp(-5 * dt);
     for (i = 1; i < n; i++) {
-      var nd = N[i]; if (i === grabbed) continue;
+      var nd = N[i]; if (i === held) continue;
       nd.vx += (nd.hx - nd.x) * 4 * dt; nd.vy += (nd.hy - nd.y) * 4 * dt;
       nd.vx *= damp; nd.vy *= damp;
       var sp = Math.hypot(nd.vx, nd.vy), mx = 1500; if (sp > mx) { nd.vx = nd.vx / sp * mx; nd.vy = nd.vy / sp * mx; }
@@ -508,12 +499,12 @@ import { createMicController } from "./mic-ctl.js";
   }
   function smooth(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
   function mapFrame(dt, now) {
-    var cw = mapCanvas.clientWidth, ch = mapCanvas.clientHeight; if (!cw || !ch) return;
+    var G = mapCtl.graph(), picked = mapCtl.selected(), cw = mapCanvas.clientWidth, ch = mapCanvas.clientHeight; if (!cw || !ch) return;
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
     if (cw !== mw || ch !== mh || dpr !== mdpr) { mw = cw; mh = ch; mdpr = dpr; mapCanvas.width = Math.round(cw * dpr); mapCanvas.height = Math.round(ch * dpr); }
     layoutUnits();
     stepPhysics(dt);
-    var c = mctx, cx = cw / 2, cy = ch / 2, t = (now - mapReveal) / 1000;
+    var c = mctx, cx = cw / 2, cy = ch / 2, t = (now - mapCtl.revealAt()) / 1000;
     c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cw, ch);
     c.globalCompositeOperation = "source-over";
     var N = G.nodes, i;
@@ -527,7 +518,7 @@ import { createMicController } from "./mic-ctl.js";
     c.save(); c.translate(cx, cy); drawCore(c, mapState, Math.min(cw, ch) * 0.085 * smooth(t / 0.3), 0.22, 1, dt, 1); c.restore();
     for (i = 1; i < N.length; i++) {
       var nd = N[i]; if (nd.scale <= 0.01) continue;
-      var col = COLORS[nd.k] || [255, 255, 255], rad = nd.r * nd.scale, x = cx + nd.x, y = cy + nd.y, sel = i === selected;
+      var col = COLORS[nd.k] || [255, 255, 255], rad = nd.r * nd.scale, x = cx + nd.x, y = cy + nd.y, sel = i === picked;
       c.globalCompositeOperation = "lighter";
       var halo = c.createRadialGradient(x, y, 0, x, y, rad * 2.6);
       halo.addColorStop(0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + ((sel ? 0.4 : 0.2) * nd.scale).toFixed(3) + ")"); halo.addColorStop(1, "rgba(255,255,255,0)");
@@ -546,54 +537,6 @@ import { createMicController } from "./mic-ctl.js";
     c.fillStyle = "rgba(235,245,255," + (0.8 * smooth(t / 0.3)).toFixed(3) + ")"; c.font = "600 12px 'IBM Plex Sans', system-ui, sans-serif"; c.textAlign = "center";
     c.fillText("Escanor", cx, cy + Math.min(cw, ch) * 0.085 * 1.5 + 14);
   }
-  function showDetail(i) {
-    var nd = G.nodes[i], d = $("detail"); d.textContent = "";
-    var k = document.createElement("div"); k.className = "kind";
-    var h = document.createElement("h3"); d.appendChild(k); d.appendChild(h);
-    if (i === 0 || !nd.a) {
-      k.textContent = "Core"; h.textContent = nd.label;
-      var core = document.createElement("p");
-      core.textContent = "The orb. It speeds up while Escanor works and shows which tool is running." + (G.nodes.length === 1 ? " No analyses are saved yet. Finish one in a chat and it appears here." : "");
-      d.appendChild(core); return;
-    }
-    var v = analysisDetail(nd.a, nd.label);
-    k.textContent = v.kind; h.textContent = v.title;
-    v.lines.forEach(function (t) { var p = document.createElement("p"); p.textContent = t; d.appendChild(p); });
-  }
-  function loadMap() {
-    T.invoke("load_analyses").then(function (list) {
-      G = buildMap(list); UNIT = 1; grabbed = -1; dragInfo = null; mapCanvas.classList.remove("dragging");
-      selected = 0; mapReveal = performance.now(); showDetail(0);
-    }).catch(function (e) { console.error("load_analyses failed", e); });
-  }
-  function pt(e) { var r = mapCanvas.getBoundingClientRect(); return { x: e.clientX - r.left - r.width / 2, y: e.clientY - r.top - r.height / 2 }; }
-  function pick(p) {
-    var best = -1, bd = 1e9;
-    for (var i = 0; i < G.nodes.length; i++) {
-      var nd = G.nodes[i], d = Math.hypot(nd.x - p.x, nd.y - p.y), rr = i === 0 ? 34 : Math.max(nd.r + 10, 16);
-      if (d < rr && d < bd) { bd = d; best = i; }
-    }
-    return best;
-  }
-  mapCanvas.addEventListener("pointerdown", function (e) {
-    var p = pt(e), i = pick(p); if (i < 0) return;
-    selected = i; showDetail(i);
-    if (i === 0) return;
-    grabbed = i; dragInfo = { x: e.clientX, y: e.clientY, moved: false }; mapCanvas.setPointerCapture(e.pointerId); mapCanvas.classList.add("dragging");
-  });
-  mapCanvas.addEventListener("pointermove", function (e) {
-    if (grabbed < 0) return;
-    if (Math.abs(e.clientX - dragInfo.x) > 3 || Math.abs(e.clientY - dragInfo.y) > 3) dragInfo.moved = true;
-    var p = pt(e), nd = G.nodes[grabbed]; nd.x = p.x; nd.y = p.y; nd.vx = 0; nd.vy = 0;
-  });
-  /* Keyboard: Tab reaches the map; the arrow keys, Home and End move the selection and the detail panel (a live region) follows. */
-  mapCanvas.addEventListener("keydown", function (e) {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    var j = nextNode(G.nodes.length, selected, e.key); if (j === null) return;
-    e.preventDefault(); selected = j; showDetail(j);
-  });
-  function endDrag() { grabbed = -1; dragInfo = null; mapCanvas.classList.remove("dragging"); }
-  mapCanvas.addEventListener("pointerup", endDrag); mapCanvas.addEventListener("pointercancel", endDrag);
 
   /* ================= wiring ================= */
   /* ---- file upload: text files and pictures are read in the page, shown as chips, and sent inside the message. The logic is in attach-ctl.js. ---- */
@@ -663,7 +606,7 @@ import { createMicController } from "./mic-ctl.js";
   try { armReveal(document.body, revealEnv()); } catch (e) { console.error("reveal failed", e); document.body.classList.remove("waiting"); }
 
   setStatus("");
-  showDetail(0);
+  mapCtl.showDetail(0);
   requestAnimationFrame(loop);
   loadVoices();
   chatsCtl.load().then(function () { return chatsCtl.startFresh(); });
