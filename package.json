@@ -70,6 +70,8 @@
     "check:map-wiring": "node scripts/check-map-wiring.mjs",
     "check:approval-ctl": "node scripts/check-approval-ctl.mjs",
     "check:approval-wiring": "node scripts/check-approval-wiring.mjs",
+    "check:cards-ui": "node scripts/check-cards-ui.mjs",
+    "check:cards-wiring": "node scripts/check-cards-wiring.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
