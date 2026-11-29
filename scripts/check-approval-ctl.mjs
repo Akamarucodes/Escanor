@@ -18,6 +18,8 @@ function check(name, fn) {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+// a failure that is created when the app is asked (a promise that is rejected before anyone listens would be reported by node as unhandled)
+const rej = (reason) => () => Promise.reject(reason);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
@@ -117,27 +119,27 @@ await check('after a finished answer another press does nothing: no second call,
 
 // ---------- NEW in P71: a failed send can be tried again ----------
 await check('if sending the answer fails, the card says so with the reason and both buttons come back', async () => {
-  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('backend gone')] }); click(s.allow); await settle();
+  const s = setup(ANALYZE_REQ, { answers: [rej('backend gone')] }); click(s.allow); await settle();
   return s.state.textContent === 'Could not send your answer (backend gone). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
 });
 await check('after a failed send, pressing Allow again asks the app again and a success ends as Allowed. with both buttons disabled', async () => {
-  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('backend gone'), Promise.resolve(true)] });
+  const s = setup(ANALYZE_REQ, { answers: [rej('backend gone'), Promise.resolve(true)] });
   click(s.allow); await settle(); click(s.allow); await settle();
   return same(s.calls, [['approve_tool', { id: 'a1', allow: true }], ['approve_tool', { id: 'a1', allow: true }]]) && s.state.textContent === 'Allowed.' && s.allow.disabled && s.deny.disabled;
 });
 await check('after a failed Allow, Deny can be chosen instead: the second call carries allow false and the card ends as Denied.', async () => {
-  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), Promise.resolve(true)] });
+  const s = setup(ANALYZE_REQ, { answers: [rej('x'), Promise.resolve(true)] });
   click(s.allow); await settle(); click(s.deny); await settle();
   return s.calls[1][1].allow === false && s.state.textContent === 'Denied.' && s.allow.disabled && s.deny.disabled;
 });
 await check('a failure after a failure is still retryable, and the message always shows the latest reason', async () => {
-  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('first'), Promise.reject('second'), Promise.resolve(true)] });
+  const s = setup(ANALYZE_REQ, { answers: [rej('first'), rej('second'), Promise.resolve(true)] });
   click(s.deny); await settle(); click(s.deny); await settle();
   const second = s.state.textContent === 'Could not send your answer (second). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
   click(s.deny); await settle(); return second && s.calls.length === 3 && s.state.textContent === 'Denied.';
 });
 await check('a failed send followed by "nothing is waiting" ends disabled with that message', async () => {
-  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), Promise.resolve(false)] });
+  const s = setup(ANALYZE_REQ, { answers: [rej('x'), Promise.resolve(false)] });
   click(s.allow); await settle(); click(s.allow); await settle();
   return s.state.textContent === 'Nothing is waiting for this answer any more (it may have timed out).' && s.allow.disabled && s.deny.disabled;
 });
@@ -146,7 +148,7 @@ await check('an Error object as the reason is shown as its text, and a failure t
   return s.state.textContent === 'Could not send your answer (Error: boom). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
 });
 await check('while a retry is on its way the buttons are disabled again and the card shows the new choice', async () => {
-  const d = deferred(); const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), d.promise] });
+  const d = deferred(); const s = setup(ANALYZE_REQ, { answers: [rej('x'), d.promise] });
   click(s.allow); await settle(); click(s.deny);
   const during = s.allow.disabled && s.deny.disabled && s.state.textContent === 'Denied.'; d.resolve(true); await settle(); return during;
 });

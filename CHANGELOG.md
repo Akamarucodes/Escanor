@@ -16,6 +16,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- The Allow / Deny card now lets you press Allow or Deny again when sending your answer to the app failed. Before, both buttons stayed greyed out for good with the message "Could not send your answer", so there was no way to answer and the tool call just waited until it timed out. Now the buttons come back with the reason, and a second press while the first answer is still on its way is ignored.
 - The Skills map no longer lets an older, slower answer replace a newer one: if you open the map twice quickly, only the answer to the latest request is drawn, so the graph does not jump back to an old list and your selection is not reset.
 - A message is no longer sent while a file you just chose is still being read. Before, the file was left out of that message and then showed up in the tray and went along with your next, unrelated message. Now the tray says "Reading your files..." and Send waits until the file is ready.
 - A voice take that finishes or fails while Escanor is answering no longer clears the status line (it kept losing "THINKING...") or changes the orb. The transcript still lands in the message box. (1552135)

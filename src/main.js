@@ -1,4 +1,5 @@
-import { approvalView, messageParts } from "./tools-ui.js";
+import { messageParts } from "./tools-ui.js";
+import { createApprovalCard } from "./approval-ctl.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderOverlay } from "./overlay.js";
 import { renderVoicePanel } from "./voice-ui.js";
@@ -272,29 +273,7 @@ import { createMicController } from "./mic-ctl.js";
     return d;
   }
   function approvalEl(req) {
-    var d = document.createElement("div"); d.className = "approval";
-    var view = approvalView(req);
-    var t = document.createElement("div"); t.className = "approval-title"; t.textContent = view.title;
-    var pa = document.createElement("code"); pa.className = "approval-path"; pa.textContent = view.path;
-    var n = document.createElement("div"); n.className = "approval-note"; n.textContent = view.note;
-    var body = null;
-    if (view.content !== null) { body = document.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
-    var row = document.createElement("div"); row.className = "approval-actions";
-    var allow = document.createElement("button"); allow.type = "button"; allow.className = "approval-allow"; allow.textContent = "Allow";
-    var deny = document.createElement("button"); deny.type = "button"; deny.className = "approval-deny"; deny.textContent = "Deny";
-    var state = document.createElement("span"); state.className = "approval-state";
-    function answer(ok) {
-      allow.disabled = true; deny.disabled = true;
-      state.textContent = ok ? "Allowed." : "Denied.";
-      T.invoke("approve_tool", { id: req.id, allow: ok }).then(function (found) {
-        if (!found) state.textContent = "Nothing is waiting for this answer any more (it may have timed out).";
-      }).catch(function (e) { state.textContent = "Could not send your answer: " + e; });
-    }
-    allow.addEventListener("click", function () { answer(true); });
-    deny.addEventListener("click", function () { answer(false); });
-    row.appendChild(allow); row.appendChild(deny); row.appendChild(state);
-    d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (body) d.appendChild(body); d.appendChild(row);
-    return d;
+    return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); } });
   }
   function evidenceEl(ev) {
     var box = document.createElement("div"); box.className = "evidence";

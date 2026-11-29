@@ -21,7 +21,7 @@ const used = (main.match(/mapCtl\.(\w+)/g) || []).map((s) => s.slice('mapCtl.'.l
 
 const checks = [
   ['main.js imports createMap from ./map-ctl.js', imports(main, 'map-ctl.js', 'createMap')],
-  ['main.js takes only approvalView and messageParts from ./tools-ui.js (mapTree and analysisDetail moved to map-ctl.js) and no longer imports nextNode', JSON.stringify(names(importLine(main, 'tools-ui.js'))) === JSON.stringify(['approvalView', 'messageParts']) && !/import[^;]*\bnextNode\b/.test(main)],
+  ['main.js takes only messageParts from ./tools-ui.js (mapTree and analysisDetail moved to map-ctl.js, approvalView to approval-ctl.js) and no longer imports nextNode', JSON.stringify(names(importLine(main, 'tools-ui.js'))) === JSON.stringify(['messageParts']) && !/import[^;]*\bnextNode\b/.test(main)],
   ['map-ctl.js imports mapTree and analysisDetail from ./tools-ui.js and nextNode from ./map-keys.js', imports(ctl, 'tools-ui.js', 'mapTree') && imports(ctl, 'tools-ui.js', 'analysisDetail') && imports(ctl, 'map-keys.js', 'nextNode')],
   ['map-ctl.js does not touch the page or the app itself: no document, window, performance, $(, T.invoke, console, localStorage, Math.random, requestAnimationFrame and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\bperformance\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|Math\.random|requestAnimationFrame|innerHTML|outerHTML|insertAdjacentHTML/.test(noComments(ctl))],
   ['main.js: the controller is built in the Skills map section', block.length > 200 && /var mapCtl = createMap\(\{/.test(block)],
