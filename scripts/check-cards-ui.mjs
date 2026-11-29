@@ -25,8 +25,8 @@ function node(tag) {
   return n;
 }
 const doc = { createElement: (tag) => node(tag) };
-// tag.class "own text" style=... [children]
-const tree = (n) => n.tag + (n.className ? '.' + n.className.split(' ').join('.') : '') + (n._text ? ' ' + JSON.stringify(n._text) : '') + (n.style.cssText ? ' style=' + JSON.stringify(n.style.cssText) : '') + (n.children.length ? ' [' + n.children.map(tree).join(', ') + ']' : '');
+// tag.class style=... "own text" [children]
+const tree = (n) => n.tag + (n.className ? '.' + n.className.split(' ').join('.') : '') + (n.style.cssText ? ' style=' + JSON.stringify(n.style.cssText) : '') + (n._text ? ' ' + JSON.stringify(n._text) : '') + (n.children.length ? ' [' + n.children.map(tree).join(', ') + ']' : '');
 const all = (n) => [n].concat(...n.children.map(all));
 
 // ---------- tool chip ----------
@@ -86,6 +86,9 @@ await check('a row that is not a list (a string, a number, an object) is skipped
 await check('a row with only a key gets an empty value; an empty row gets an empty key and value; numbers are shown as text', async () => {
   const t = tree(evidenceCard(doc, { rows: [['Mean'], [], [1, 2.5], [null, undefined]] }));
   return t.includes('div.ev-row [span.k "Mean", span.v]') && (t.match(/div\.ev-row \[span\.k, span\.v\]/g) || []).length === 2 && t.includes('span.k "1", span.v "2.5"');
+});
+await check('a null value in a row is shown empty, not as the word null', async () => {
+  const t = tree(evidenceCard(doc, { rows: [['a', null], [null, 'b']] })); return t.includes('span.k "a", span.v]') && t.includes('span.k, span.v "b"') && !t.includes('null');
 });
 await check('rows that are not a list at all (a string, an object, a number) draw no rows and do not throw', async () => {
   return ['abc', { a: 1 }, 5].every((r) => { const t = tree(evidenceCard(doc, { rows: r })); return t === 'div.evidence [header [span "Evidence", span "REA"]]'; });

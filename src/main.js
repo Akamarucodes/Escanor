@@ -1,5 +1,6 @@
 import { messageParts } from "./tools-ui.js";
 import { createApprovalCard } from "./approval-ctl.js";
+import { chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderOverlay } from "./overlay.js";
 import { renderVoicePanel } from "./voice-ui.js";
@@ -260,53 +261,12 @@ import { createMicController } from "./mic-ctl.js";
     setStatus: setStatus,
     log: function (m, e) { console.error(m, e); }
   });
-  function chipEl(label, done) {
-    var d = document.createElement("div"); d.className = "tool" + (done ? " done" : "");
-    var dot = document.createElement("span"); dot.className = "dot"; var b = document.createElement("b"); b.textContent = label;
-    d.appendChild(dot); d.appendChild(b); return d;
-  }
-  function testResultEl(v) {
-    var d = document.createElement("div"); d.className = "test-result " + (v.ok ? "pass" : "fail");
-    var h = document.createElement("div"); h.className = "test-head"; h.textContent = v.headline; d.appendChild(h);
-    if (v.output) { var pre = document.createElement("pre"); pre.className = "test-output"; pre.textContent = v.output; d.appendChild(pre); }
-    if (v.note) { var n = document.createElement("div"); n.className = "test-note"; n.textContent = v.note; d.appendChild(n); }
-    return d;
-  }
+  function chipEl(label, done) { return chipCard(document, label, done); }
+  function testResultEl(v) { return testResultCard(document, v); }
   function approvalEl(req) {
     return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); } });
   }
-  function evidenceEl(ev) {
-    var box = document.createElement("div"); box.className = "evidence";
-    var h = document.createElement("header");
-    var a = document.createElement("span"); a.textContent = "Evidence" + (ev.subject && ev.subject.name ? " · " + ev.subject.name : "");
-    var b = document.createElement("span"); b.textContent = "REA" + (ev.confidence ? " · " + ev.confidence : "");
-    h.appendChild(a); h.appendChild(b); box.appendChild(h);
-    (ev.rows || []).forEach(function (r) {
-      var row = document.createElement("div"); row.className = "ev-row";
-      var k = document.createElement("span"); k.className = "k"; k.textContent = r[0];
-      var v = document.createElement("span"); v.className = "v"; v.textContent = r[1];
-      row.appendChild(k); row.appendChild(v); box.appendChild(row);
-    });
-    var parts = [];
-    if (ev.coverage) parts.push("Coverage: " + ev.coverage);
-    if (ev.authority) parts.push("Authority: " + ev.authority);
-    if (parts.length) { var meta = document.createElement("div"); meta.className = "ev-meta"; meta.textContent = parts.join(" · "); box.appendChild(meta); }
-    [["Limitations", ev.limitations], ["Unknowns", ev.unknowns]].forEach(function (g) {
-      var list = g[1]; if (!list || !list.length) return;
-      var d = document.createElement("details"); d.className = "ev-details";
-      var sm = document.createElement("summary"); sm.textContent = g[0] + " (" + list.length + ")"; d.appendChild(sm);
-      var ul = document.createElement("ul");
-      list.forEach(function (t) { var li = document.createElement("li"); li.textContent = String(t); ul.appendChild(li); });
-      d.appendChild(ul); box.appendChild(d);
-    });
-    if (ev.bundle && ev.bundle.path) {
-      var f = document.createElement("footer"); var note = document.createElement("span");
-      note.style.cssText = "flex-basis:100%;font-size:12px;color:var(--ink-dim);word-break:break-all";
-      note.textContent = "Full evidence file: " + ev.bundle.path + (ev.bundle.bytes ? " (" + (ev.bundle.bytes / 1048576).toFixed(1) + " MB)" : "");
-      f.appendChild(note); box.appendChild(f);
-    }
-    return box;
-  }
+  function evidenceEl(ev) { return evidenceCard(document, ev); }
   function renderMsgs() {
     var c = chatsCtl.current(), box = $("msgs"); box.textContent = "";
     c.msgs.forEach(function (m) {
