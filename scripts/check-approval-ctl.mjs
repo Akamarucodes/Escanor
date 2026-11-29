@@ -1,0 +1,165 @@
+// Behaviour tests for the Allow / Deny card (src/approval-ctl.js, P71): the card that asks you before Escanor analyses a folder, writes a file, runs tests,
+// remembers or forgets something. It runs the real code against a small stand-in for the page (elements with real click handlers) and a scripted app, so
+// what is checked is what ends up on the card, not what the source says. New in P71: if sending your answer to the app fails, the buttons come back so you
+// can press Allow or Deny again. Before, both stayed greyed out for good and the tool call waited until it timed out.
+let createApprovalCard;
+try {
+  ({ createApprovalCard } = await import('../src/approval-ctl.js'));
+} catch (e) {
+  console.log('FAIL could not load src/approval-ctl.js: ' + e.message);
+  process.exit(1);
+}
+
+const checks = [];
+function check(name, fn) {
+  const done = (ok) => checks.push([name, ok === true]);
+  return Promise.resolve().then(fn).then(done, (e) => { console.log('     threw: ' + (e && e.stack || e)); done(false); });
+}
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
+function node(tag) {
+  const n = {
+    tag, className: '', type: '', disabled: false, parent: null, children: [], listeners: {}, _text: '',
+    get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
+    set textContent(v) { n.children.forEach((c) => { c.parent = null; }); n.children = []; n._text = String(v); },
+    appendChild(c) { c.parent = n; n.children.push(c); return c; },
+    addEventListener(type, fn) { (n.listeners[type] = n.listeners[type] || []).push(fn); },
+  };
+  return n;
+}
+// A click like the page's: nothing happens on a disabled button.
+function click(target) { if (target.disabled) return; (target.listeners.click || []).slice().forEach((fn) => fn.call(target, { type: 'click', target })); }
+const find = (root, cls) => { if (root.className === cls) return root; for (const c of root.children) { const f = find(c, cls); if (f) return f; } return null; };
+const classes = (card) => card.children.map((c) => c.className);
+
+const ANALYZE_REQ = { id: 'a1', name: 'analyze_javascript_application', path: '/work/app' };
+const WRITE_REQ = { id: 'w1', name: 'write_file', path: 'notes/x.md', content: '# hi\n<b>not markup</b>' };
+
+function setup(req = ANALYZE_REQ, opts = {}) {
+  const calls = [];
+  const answers = opts.answers || [];
+  const doc = { createElement: (tag) => node(tag) };
+  const invoke = (cmd, args) => { calls.push([cmd, args]); if (!answers.length) return Promise.resolve(true); const a = answers.shift(); return typeof a === 'function' ? a() : a; };
+  const card = createApprovalCard({ req, doc, invoke });
+  return { card, calls, allow: find(card, 'approval-allow'), deny: find(card, 'approval-deny'), state: find(card, 'approval-state') };
+}
+
+// ---------- what the card shows ----------
+await check('createApprovalCard is exported and returns one div with the class approval', async () => {
+  const s = setup(); return typeof createApprovalCard === 'function' && s.card.tag === 'div' && s.card.className === 'approval';
+});
+await check('an analyse request shows the title, the folder path in a code element, the note, and the buttons row, in that order, and no content box', async () => {
+  const s = setup(); const t = s.card.children;
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-actions'])
+    && t[0].textContent === 'Escanor wants to analyse this folder with REA' && t[1].tag === 'code' && t[1].textContent === '/work/app'
+    && t[2].textContent.startsWith('Only allow this for software you own');
+});
+await check('a write request shows the full file content in a pre element and the path', async () => {
+  const s = setup(WRITE_REQ); const pre = find(s.card, 'approval-content');
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-content', 'approval-actions']) && pre.tag === 'pre' && pre.textContent === WRITE_REQ.content && find(s.card, 'approval-path').textContent === 'notes/x.md';
+});
+await check('a request with no path (remember) shows no path element but does show its content', async () => {
+  const s = setup({ id: 'r1', name: 'remember', content: 'likes tea' });
+  return same(classes(s.card), ['approval-title', 'approval-note', 'approval-content', 'approval-actions']) && find(s.card, 'approval-content').textContent === 'likes tea';
+});
+await check('a run_tests request without content shows no content box', async () => {
+  const s = setup({ id: 't1', name: 'run_tests' }); return !find(s.card, 'approval-content') && !find(s.card, 'approval-path');
+});
+await check('an unknown tool still gets a card that names it', async () => {
+  const s = setup({ id: 'u1', name: 'frobnicate', path: '/z' }); return find(s.card, 'approval-title').textContent === 'Escanor wants to run frobnicate';
+});
+await check('the buttons are type=button, labelled Allow and Deny, enabled, and the state text starts empty', async () => {
+  const s = setup();
+  return s.allow.tag === 'button' && s.deny.tag === 'button' && s.allow.type === 'button' && s.deny.type === 'button' && s.allow.textContent === 'Allow' && s.deny.textContent === 'Deny'
+    && !s.allow.disabled && !s.deny.disabled && s.state.textContent === '' && same(s.card.children[s.card.children.length - 1].children.map((c) => c.className), ['approval-allow', 'approval-deny', 'approval-state']);
+});
+await check('a path and content with markup characters are shown as plain text and nothing is built with innerHTML', async () => {
+  const s = setup({ id: 'm1', name: 'write_file', path: '<i>p</i>', content: '<script>x</script>' });
+  const all = []; (function walk(n) { all.push(n); n.children.forEach(walk); })(s.card);
+  return find(s.card, 'approval-path').textContent === '<i>p</i>' && find(s.card, 'approval-content').textContent === '<script>x</script>' && all.every((n) => !('innerHTML' in n));
+});
+await check('asking for the card does not talk to the app', async () => { const s = setup(); return s.calls.length === 0; });
+
+// ---------- answering ----------
+await check('Allow asks the app once: approve_tool with the request id and allow true; both buttons are disabled and the card says Allowed.', async () => {
+  const s = setup(); click(s.allow); await settle();
+  return same(s.calls, [['approve_tool', { id: 'a1', allow: true }]]) && s.allow.disabled && s.deny.disabled && s.state.textContent === 'Allowed.';
+});
+await check('Deny asks the app once: approve_tool with allow false; both buttons are disabled and the card says Denied.', async () => {
+  const s = setup(); click(s.deny); await settle();
+  return same(s.calls, [['approve_tool', { id: 'a1', allow: false }]]) && s.allow.disabled && s.deny.disabled && s.state.textContent === 'Denied.';
+});
+await check('the buttons are disabled and the answer is shown at once, before the app has replied', async () => {
+  const d = deferred(); const s = setup(ANALYZE_REQ, { answers: [d.promise] }); click(s.allow);
+  const during = s.allow.disabled && s.deny.disabled && s.state.textContent === 'Allowed.'; d.resolve(true); await settle(); return during;
+});
+await check('when the app says it was found, the card stays answered: Allowed. and both buttons disabled', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.resolve(true)] }); click(s.allow); await settle();
+  return s.state.textContent === 'Allowed.' && s.allow.disabled && s.deny.disabled;
+});
+await check('when the app says nothing was waiting (false), the card says so and stays disabled: asking again would change nothing', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.resolve(false)] }); click(s.deny); await settle();
+  return s.state.textContent === 'Nothing is waiting for this answer any more (it may have timed out).' && s.allow.disabled && s.deny.disabled && s.calls.length === 1;
+});
+await check('a second press while the first answer is still on its way does nothing (one call to the app)', async () => {
+  const d = deferred(); const s = setup(ANALYZE_REQ, { answers: [d.promise] });
+  click(s.allow); s.allow.listeners.click.forEach((fn) => fn()); s.deny.listeners.click.forEach((fn) => fn()); await settle();
+  const one = s.calls.length === 1; d.resolve(true); await settle(); return one && s.calls.length === 1 && s.state.textContent === 'Allowed.';
+});
+await check('after a finished answer another press does nothing: no second call, the text stays', async () => {
+  const s = setup(); click(s.allow); await settle(); s.deny.listeners.click.forEach((fn) => fn()); s.allow.listeners.click.forEach((fn) => fn()); await settle();
+  return s.calls.length === 1 && s.state.textContent === 'Allowed.';
+});
+
+// ---------- NEW in P71: a failed send can be tried again ----------
+await check('if sending the answer fails, the card says so with the reason and both buttons come back', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('backend gone')] }); click(s.allow); await settle();
+  return s.state.textContent === 'Could not send your answer (backend gone). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
+});
+await check('after a failed send, pressing Allow again asks the app again and a success ends as Allowed. with both buttons disabled', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('backend gone'), Promise.resolve(true)] });
+  click(s.allow); await settle(); click(s.allow); await settle();
+  return same(s.calls, [['approve_tool', { id: 'a1', allow: true }], ['approve_tool', { id: 'a1', allow: true }]]) && s.state.textContent === 'Allowed.' && s.allow.disabled && s.deny.disabled;
+});
+await check('after a failed Allow, Deny can be chosen instead: the second call carries allow false and the card ends as Denied.', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), Promise.resolve(true)] });
+  click(s.allow); await settle(); click(s.deny); await settle();
+  return s.calls[1][1].allow === false && s.state.textContent === 'Denied.' && s.allow.disabled && s.deny.disabled;
+});
+await check('a failure after a failure is still retryable, and the message always shows the latest reason', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('first'), Promise.reject('second'), Promise.resolve(true)] });
+  click(s.deny); await settle(); click(s.deny); await settle();
+  const second = s.state.textContent === 'Could not send your answer (second). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
+  click(s.deny); await settle(); return second && s.calls.length === 3 && s.state.textContent === 'Denied.';
+});
+await check('a failed send followed by "nothing is waiting" ends disabled with that message', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), Promise.resolve(false)] });
+  click(s.allow); await settle(); click(s.allow); await settle();
+  return s.state.textContent === 'Nothing is waiting for this answer any more (it may have timed out).' && s.allow.disabled && s.deny.disabled;
+});
+await check('an Error object as the reason is shown as its text, and a failure that is thrown at once (not returned) is handled the same way', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [() => { throw new Error('boom'); }] }); click(s.allow); await settle();
+  return s.state.textContent === 'Could not send your answer (Error: boom). Press Allow or Deny to try again.' && !s.allow.disabled && !s.deny.disabled;
+});
+await check('while a retry is on its way the buttons are disabled again and the card shows the new choice', async () => {
+  const d = deferred(); const s = setup(ANALYZE_REQ, { answers: [Promise.reject('x'), d.promise] });
+  click(s.allow); await settle(); click(s.deny);
+  const during = s.allow.disabled && s.deny.disabled && s.state.textContent === 'Denied.'; d.resolve(true); await settle(); return during;
+});
+
+// ---------- cards do not share anything ----------
+await check('two cards are independent: answering one leaves the other untouched and each sends its own request id', async () => {
+  const calls = []; const doc = { createElement: (tag) => node(tag) }; const invoke = (c, a) => { calls.push([c, a]); return Promise.resolve(true); };
+  const c1 = createApprovalCard({ req: { id: 'one', name: 'run_tests' }, doc, invoke }); const c2 = createApprovalCard({ req: { id: 'two', name: 'run_tests' }, doc, invoke });
+  click(find(c1, 'approval-allow')); await settle();
+  return find(c2, 'approval-allow').disabled === false && find(c2, 'approval-state').textContent === '' && same(calls, [['approve_tool', { id: 'one', allow: true }]]);
+});
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);
