@@ -98,11 +98,19 @@ await check('THE BUG: off, on, off with the first save failing: the box stays of
 });
 await check('when the first save fails and the newest wish equals the stored value, nothing is sent again and the box shows the stored value', async () => {
   const d = deferred(); const s = setup({ answers: [() => d.promise] }); s.click(); s.click(); d.reject('x'); await settle();
-  return s.calls.length === 1 && s.ui.checked === true && s.ctl.master() === true && s.logs.length === 1;
+  return s.calls.length === 1 && s.ui.checked === true && s.ctl.master() === true && s.logs.length === 1 && s.ui.sets.length === 0;
 });
 await check('if the retry fails too, the failure is logged again and the box goes back to the stored value', async () => {
   const d = deferred(); const s = setup({ answers: [() => d.promise, rej('still bad')] }); s.click(); s.click(); s.click(); d.reject('first'); await settle();
   return s.calls.length === 2 && s.logs.length === 2 && s.logs[1][1] === 'still bad' && s.ui.checked === true && s.ctl.master() === true;
+});
+await check('a value that is not true (undefined, 1, "yes") is sent as off: only true means on', async () => {
+  const s = setup({ answers: [ok, ok, ok] }); s.ctl.change(undefined); await settle(); s.ctl.change(1); await settle(); s.ctl.change('yes'); await settle();
+  return s.calls.length === 3 && s.calls.every((c) => c[1].on === false);
+});
+await check('load() copes with an app call that throws at once: it is logged and nothing is thrown', async () => {
+  const s = setup({ answers: [() => { throw new Error('gone'); }] }); await s.ctl.load();
+  return s.logs.length === 1 && s.logs[0][0] === 'get_call_master failed' && s.ctl.master() === true;
 });
 await check('after everything has settled a new click starts a fresh save', async () => {
   const s = setup({ answers: [ok, ok] }); s.click(); await settle(); s.click(); await settle();

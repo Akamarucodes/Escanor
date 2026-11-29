@@ -1,5 +1,6 @@
 import { messageParts } from "./tools-ui.js";
 import { createApprovalCard } from "./approval-ctl.js";
+import { createPersona } from "./persona-ctl.js";
 import { chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderOverlay } from "./overlay.js";
@@ -196,7 +197,7 @@ import { createMicController } from "./mic-ctl.js";
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     render: function (state) { renderVoicePanel($("voiceBox"), state, document); },
     store: { read: readSpeakOn, write: saveSpeakOn },
-    master: function () { return callMaster; },
+    master: function () { return personaCtl.master(); },
     showCredit: function (host, text) { var note = document.createElement("div"); note.className = "voice-note"; note.textContent = text; host.appendChild(note); },
     onSpeakError: function (m) {
       setStatus("VOICE ERROR: " + m);
@@ -492,18 +493,16 @@ import { createMicController } from "./mic-ctl.js";
   function loadActions() {
     return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
   }
-  var callMaster = true;
-  function loadPersona() {
-    return T.invoke("get_call_master").then(function (on) { callMaster = on !== false; $("personaMaster").checked = callMaster; }).catch(function (e) { console.error("get_call_master failed", e); });
-  }
-  $("personaMaster").addEventListener("change", function (ev) {
-    var want = ev.target.checked === true;
-    T.invoke("set_call_master", { on: want }).then(function () { callMaster = want; }).catch(function (e) { console.error("set_call_master failed", e); $("personaMaster").checked = callMaster; });
+  var personaCtl = createPersona({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    box: { get: function () { return $("personaMaster").checked; }, set: function (on) { $("personaMaster").checked = on; } },
+    log: function (m, e) { console.error(m, e); }
   });
+  $("personaMaster").addEventListener("change", function (ev) { personaCtl.change(ev.target.checked === true); });
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget });
-  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); loadPersona(); }
+  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
