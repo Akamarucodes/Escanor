@@ -7,7 +7,7 @@ const main = readFileSync('src/main.js', 'utf8');
 const ctl = (() => { try { return readFileSync('src/map-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const log = readFileSync('CHANGELOG.md', 'utf8');
-const unreleased = log.split(/\n## \d/)[0]; // the Unreleased section only
+const unreleased = log.split(/\n## 0\.3\.0 - /)[0]; // everything since 0.3.0: Unreleased plus the 0.3.1 section (entries move there at a release)
 
 const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
 const imports = (src, from, name) => new RegExp('\\b' + name + '\\b').test(importLine(src, from));
@@ -36,7 +36,7 @@ const checks = [
   ['main.js: the controller is used only through graph, selected, grabbed, revealAt, open and showDetail, and every one of them is used', used.every((n) => ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].includes(n)) && ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].every((n) => used.includes(n))],
   ['main.js: the page does not assign selection or grab state any more (no "selected =" or "grabbed =")', !/\bselected = |\bgrabbed = /.test(noComments(main))],
   ['package.json lists check:map-ctl and check:map-wiring', pkg.scripts['check:map-ctl'] === 'node scripts/check-map-ctl.mjs' && pkg.scripts['check:map-wiring'] === 'node scripts/check-map-wiring.mjs'],
-  ['CHANGELOG.md Unreleased: says in Fixed that the Skills map no longer lets an older, slower answer replace a newer one', /### Fixed[\s\S]*Skills map[^\n]*(older|slower|late)/i.test(unreleased)],
+  ['CHANGELOG.md (changes since 0.3.0): says in Fixed that the Skills map no longer lets an older, slower answer replace a newer one', /### Fixed[\s\S]*Skills map[^\n]*(older|slower|late)/i.test(unreleased)],
 ];
 
 let failed = 0;

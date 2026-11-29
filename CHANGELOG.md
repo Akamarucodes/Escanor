@@ -4,6 +4,12 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.1 - 2026-11-29
+
+A patch release: no new features, but a number of fixes found by running the real window, API keys kept in private files instead of the macOS Keychain, and Escanor opening in a new empty chat. Published as a GitHub Release with `escanor_0.3.1_universal.dmg`. The Intel half of the universal app has still not been run on an Intel Mac.
+
 ### Changed
 
 - Escanor now opens in a new, empty chat every time it starts, like a normal AI app. Like ChatGPT and Claude, only that chat's tab is open then: your earlier chats stay in the history list (open one to get its tab back), so tabs no longer pile up from one launch to the next. If the newest chat is still empty it is reused, so empty chats do not pile up.

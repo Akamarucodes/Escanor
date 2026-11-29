@@ -79,7 +79,7 @@ const lockNames = new Set(packages.map((p) => p.name));
 const escanorEntry = packages.find((p) => p.name === 'escanor' && !p.source) || { deps: [] };
 const rustSource = rsFiles(join(root, 'src-tauri', 'src')).map((f) => readFileSync(f, 'utf8')).join('\n');
 const pkg = JSON.parse(read('package.json'));
-const changelogUnreleased = read('CHANGELOG.md').split(/^## /m).find((s) => s.startsWith('Unreleased')) || '';
+const changelogUnreleased = read('CHANGELOG.md').split(/\n## 0\.3\.0 - /)[0]; // everything since 0.3.0: Unreleased plus the 0.3.1 section
 const lockWord = (n) => (n.match(/^(\S+)/) || [])[1];
 
 const checks = [
@@ -95,7 +95,7 @@ const checks = [
   ['no Rust source mentions keyring', !/keyring/i.test(rustSource)],
   ['ci.yml and check-ci.mjs no longer explain the manual macOS job by the keyring crate', !/keyring/i.test(read('.github', 'workflows', 'ci.yml')) && !/keyring/i.test(read('scripts', 'check-ci.mjs'))],
   ['README describes keystore.rs as the API key files, not the Keychain', !/the Keychain and the database/.test(read('README.md')) && /the API key files and the database \(`keystore\.rs`, `store\.rs`\)/.test(read('README.md'))],
-  ['CHANGELOG Unreleased has a Removed section that says the keyring crate and what only it needed were removed', /### Removed\n[\s\S]*keyring crate/.test(changelogUnreleased)],
+  ['CHANGELOG (changes since 0.3.0) has a Removed section that says the keyring crate and what only it needed were removed', /### Removed\n[\s\S]*keyring crate/.test(changelogUnreleased)],
   ['package.json lists this check as check:no-keyring', pkg.scripts['check:no-keyring'] === 'node scripts/check-no-keyring.mjs'],
 ];
 

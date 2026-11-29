@@ -5,7 +5,7 @@ const html = readFileSync('src/index.html', 'utf8');
 const css = readFileSync('src/styles.css', 'utf8');
 const ctl = (() => { try { return readFileSync('src/persona-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const log = readFileSync('CHANGELOG.md', 'utf8');
-const unreleased = log.split(/\n## \d/)[0];
+const unreleased = log.split(/\n## 0\.3\.0 - /)[0]; // everything since 0.3.0: Unreleased plus the 0.3.1 section (entries move there at a release)
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 
 const checks = [
@@ -22,7 +22,7 @@ const checks = [
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['styles.css: the personality row rule', css.includes('.persona-row {')],
   ['package.json: check:persona-wiring and check:persona-ctl scripts', pkg.scripts['check:persona-wiring'] === 'node scripts/check-persona-wiring.mjs' && pkg.scripts['check:persona-ctl'] === 'node scripts/check-persona-ctl.mjs'],
-  ['CHANGELOG.md Unreleased: says in Fixed that quick clicks on the "Address me as master" box no longer leave it out of step with what is stored', /### Fixed[\s\S]*master[^\n]*(quick|fast|several|overlap)/i.test(unreleased)],
+  ['CHANGELOG.md (changes since 0.3.0): says in Fixed that quick clicks on the "Address me as master" box no longer leave it out of step with what is stored', /### Fixed[\s\S]*master[^\n]*(quick|fast|several|overlap)/i.test(unreleased)],
 ];
 
 let failed = 0;

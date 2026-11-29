@@ -6,7 +6,7 @@ const main = readFileSync('src/main.js', 'utf8');
 const ui = (() => { try { return readFileSync('src/cards-ui.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const log = readFileSync('CHANGELOG.md', 'utf8');
-const unreleased = log.split(/\n## \d/)[0]; // the Unreleased section only
+const unreleased = log.split(/\n## 0\.3\.0 - /)[0]; // everything since 0.3.0: Unreleased plus the 0.3.1 section (entries move there at a release)
 const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
 const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sort();
 const noComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
@@ -21,7 +21,7 @@ const checks = [
   ['cards-ui.js does not touch the page: no document, window, $(, console, localStorage and no innerHTML (the document comes in as an argument)', ui.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(noComments(ui))],
   ['cards-ui.js exports chipCard, testResultCard and evidenceCard and keeps no state of its own', ['chipCard', 'testResultCard', 'evidenceCard'].every((n) => new RegExp('export function ' + n + '\\(').test(ui)) && !/^(var|let|const) /m.test(noComments(ui))],
   ['package.json lists check:cards-ui and check:cards-wiring', pkg.scripts['check:cards-ui'] === 'node scripts/check-cards-ui.mjs' && pkg.scripts['check:cards-wiring'] === 'node scripts/check-cards-wiring.mjs'],
-  ['CHANGELOG.md Unreleased: says in Fixed that a damaged evidence card no longer stops saved chats from being drawn at startup', /### Fixed[\s\S]*evidence[^\n]*(damaged|malformed|broken)[^\n]*(start|open|draw)/i.test(unreleased)],
+  ['CHANGELOG.md (changes since 0.3.0): says in Fixed that a damaged evidence card no longer stops saved chats from being drawn at startup', /### Fixed[\s\S]*evidence[^\n]*(damaged|malformed|broken)[^\n]*(start|open|draw)/i.test(unreleased)],
 ];
 
 let failed = 0;
