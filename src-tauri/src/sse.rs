@@ -207,10 +207,20 @@ pub fn openai_tool_calls(line: &str) -> Vec<serde_json::Value> {
 }
 
 /// Turns raw bytes of an OpenAI-format SSE body into the answer text pieces they contain.
+/// Tool calls are collected on the side (see `add_tool_call`).
 #[derive(Default)]
 pub struct StreamDecoder {
     lines: LineBuffer,
     tool_calls: Vec<serde_json::Value>,
+    /// The `index` each entry of `tool_calls` was streamed with, in the same order (None when it came without one).
+    indexes: Vec<Option<i64>>,
+}
+
+/// True for an entry of a streamed `tool_calls` array that only continues a call: it has neither an id nor a function name.
+/// OpenAI sends the id and the name in the first fragment of a call and only `arguments` pieces after that.
+fn is_fragment(entry: &serde_json::Value) -> bool {
+    let blank = |v: Option<&serde_json::Value>| v.and_then(|x| x.as_str()).is_none_or(|s| s.is_empty());
+    blank(entry.get("id")) && blank(entry.pointer("/function/name"))
 }
 
 impl StreamDecoder {
@@ -221,7 +231,9 @@ impl StreamDecoder {
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
         let mut texts = Vec::new();
         for line in self.lines.push(chunk) {
-            self.tool_calls.extend(openai_tool_calls(&line));
+            for entry in openai_tool_calls(&line) {
+                self.add_tool_call(entry);
+            }
             if let Some(text) = openai_text_delta(&line) {
                 texts.push(text);
             }
@@ -265,8 +277,34 @@ mod stream_decoder_tests {
 }
 
 impl StreamDecoder {
-    /// Returns the tool calls seen so far, exactly as received, and clears the list.
+    /// Adds one entry of a streamed `tool_calls` array (p76). An entry with an `index` and no id and no function name is a later
+    /// fragment of the call that was started with that index (OpenAI streams a call that way): its `arguments` piece is joined to
+    /// that call. Every other entry starts a call and is kept as received (Gemini sends each call whole, with its
+    /// thought_signature), except that `index` is dropped: the assistant message the API takes back has { id, function, type } only.
+    fn add_tool_call(&mut self, mut entry: serde_json::Value) {
+        let index = entry.get("index").and_then(|i| i.as_i64());
+        if let Some(i) = index {
+            if is_fragment(&entry) {
+                if let Some(pos) = self.indexes.iter().rposition(|x| *x == Some(i)) {
+                    let piece = entry.pointer("/function/arguments").and_then(|a| a.as_str()).unwrap_or("").to_string();
+                    if let Some(current) = self.tool_calls[pos].pointer_mut("/function/arguments") {
+                        let joined = format!("{}{}", current.as_str().unwrap_or(""), piece);
+                        *current = serde_json::Value::String(joined);
+                        return;
+                    }
+                }
+            }
+        }
+        if let Some(object) = entry.as_object_mut() {
+            object.remove("index");
+        }
+        self.tool_calls.push(entry);
+        self.indexes.push(index);
+    }
+
+    /// Returns the tool calls seen so far, with fragmented calls put together, and clears the list.
     pub fn take_tool_calls(&mut self) -> Vec<serde_json::Value> {
+        self.indexes.clear();
         std::mem::take(&mut self.tool_calls)
     }
 }

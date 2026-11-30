@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- A tool call that OpenAI (and any other provider that streams the OpenAI way) sends in fragments is now put together into one call. Before, every fragment was treated as a call of its own, so one `remember` call arrived as four entries, three of them with no id and no name, and tools could not work with the OpenAI provider. Gemini, which sends each call whole, is unchanged. This was tested with the chunk shapes in OpenAI's API reference and forum captures, not tried with a live paid key (Escanor has none), so the OpenAI and Claude providers stay untested end to end.
 - A message or an answer that could not be saved in the chat database now shows a note in the chat ("Could not save your message: ..." or "Could not save this reply: ...", with the reason, and that it is shown but not saved in this chat). Before, the failure was only a line in the developer console, so the chat looked normal and the message or answer was silently missing the next time the chat was loaded.
 
 ## 0.3.1 - 2026-11-29
