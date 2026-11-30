@@ -16,7 +16,7 @@ import { loadImage } from "./image.js";
 import { formatMessage, splitMessage, buildHistory, chipText, titleSource } from "./attach.js";
 import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
-import { noChatMessage } from "./failure.js";
+import { noChatMessage, showSaveFailure } from "./failure.js";
 import { createRun } from "./run-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -317,7 +317,7 @@ import { createMicController } from "./mic-ctl.js";
     var title = titleSource(text, atts); text = formatMessage(text, atts); attachCtl.take();
     chatsCtl.autoTitle(c, title);
     c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
-    T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); });
+    T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); showSaveFailure(document, el, "your message", e); });
     $("input").value = ""; $("input").style.height = "auto";
     var history = buildHistory(c.msgs);
     var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
@@ -338,7 +338,7 @@ import { createMicController } from "./mic-ctl.js";
       speech: { isOn: function () { return voiceCtl.isOn(); }, speak: speakReply },
       save: function (msg) {
         c.msgs.push(msg);
-        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: msg.t, steps: msg.steps, ev: msg.ev } }).catch(function (e) { console.error("add_message failed", e); });
+        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: msg.t, steps: msg.steps, ev: msg.ev } }).catch(function (e) { console.error("add_message failed", e); showSaveFailure(document, el, "this reply", e); });
       },
       release: function () { busy = false; }
     });

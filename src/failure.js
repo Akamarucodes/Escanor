@@ -43,6 +43,26 @@ export function showRunFailure(doc, box, body, reply, err) {
   return f;
 }
 
+/* Save failure (P75): what the chat shows when the chat database refuses to keep a message or a reply. The message or reply is
+   still on screen, but it is not saved, so it would be missing the next time the chat is loaded. `what` says which one:
+   "your message" or "this reply". */
+export function saveFailure(what, err) {
+  return {
+    text: "Could not save " + what + ": " + failureReason(err),
+    hint: "It is shown here, but it is not saved in this chat."
+  };
+}
+
+/* Shows it in the chat: one note added after everything the reply box already holds (the reply text is not touched). */
+export function showSaveFailure(doc, box, what, err) {
+  var f = saveFailure(what, err);
+  var note = doc.createElement("div"); note.className = "run-error";
+  var text = doc.createElement("div"); text.className = "run-error-text"; text.textContent = f.text;
+  var hint = doc.createElement("div"); hint.className = "run-error-hint"; hint.textContent = f.hint;
+  note.appendChild(text); note.appendChild(hint); box.appendChild(note);
+  return f;
+}
+
 /* Status-line texts for when there is no usable chat. */
 export function noChatMessage() { return "NO CHAT IS OPEN. CLICK + TO START ONE"; }
 export function startupFailure(err) { return "COULD NOT READ YOUR SAVED CHATS: " + failureReason(err).slice(0, STATUS_REASON_MAX); }

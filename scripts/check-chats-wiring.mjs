@@ -18,7 +18,7 @@ const gone = ['byId', 'persistTabs', 'confirmingDelete', 'deleteChat', 'function
 
 const checks = [
   ['main.js imports createChats from ./chats-ctl.js', imports(main, 'chats-ctl.js', 'createChats')],
-  ['main.js no longer imports afterDelete (chats-ctl.js does) and takes only noChatMessage from ./failure.js', !/chat-state\.js/.test(main) && importLine(main, 'failure.js').trim() === 'noChatMessage'],
+  ['main.js no longer imports afterDelete (chats-ctl.js does) and takes only noChatMessage and showSaveFailure (P75) from ./failure.js', !/chat-state\.js/.test(main) && importLine(main, 'failure.js').trim() === 'noChatMessage, showSaveFailure'],
   ['chats-ctl.js imports afterDelete from ./chat-state.js and startupFailure and newChatFailure from ./failure.js', imports(ctl, 'chat-state.js', 'afterDelete') && imports(ctl, 'failure.js', 'startupFailure') && imports(ctl, 'failure.js', 'newChatFailure')],
   ['chats-ctl.js does not touch the page or the app itself: no document, window, $(, T.invoke, console, localStorage and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code)],
   ['main.js: the controller is built in its own banner section', block.length > 200 && /var chatsCtl = createChats\(\{/.test(block)],

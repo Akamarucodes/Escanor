@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- A message or an answer that could not be saved in the chat database now shows a note in the chat ("Could not save your message: ..." or "Could not save this reply: ...", with the reason, and that it is shown but not saved in this chat). Before, the failure was only a line in the developer console, so the chat looked normal and the message or answer was silently missing the next time the chat was loaded.
 
 ## 0.3.1 - 2026-11-29
 
