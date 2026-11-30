@@ -339,3 +339,204 @@ mod tool_call_tests {
         assert_eq!(d.take_tool_calls().len(), 0);
     }
 }
+
+#[cfg(test)]
+mod tool_fragment_tests {
+    use super::*;
+    use serde_json::{json, Value};
+
+    // Chunk shapes of an OpenAI chat-completions stream (p76). OpenAI streams one tool call in fragments: every entry of
+    // `tool_calls` carries an `index`; `id`, `type` and `function.name` come in the first fragment only, and `function.arguments`
+    // arrives in pieces in the later ones (OpenAI API reference, "Chat Completions streaming events"; real gpt-4o and
+    // gpt-4o-mini chunks quoted in OpenAI forum posts). They are NOT captured from a live paid key: Escanor has none.
+    // The finished call must look like the assistant message's tool call in the same reference: { id, function, type }, no index.
+    fn start(index: u32, id: &str, name: &str) -> String {
+        format!(
+            r#"data: {{"id":"chatcmpl-1","object":"chat.completion.chunk","model":"gpt-4.1-mini","choices":[{{"index":0,"delta":{{"role":"assistant","content":null,"tool_calls":[{{"index":{index},"id":"{id}","type":"function","function":{{"name":"{name}","arguments":""}}}}]}},"finish_reason":null}}]}}"#
+        )
+    }
+    fn piece(index: u32, arguments: &str) -> String {
+        let escaped = serde_json::to_string(arguments).unwrap();
+        format!(
+            r#"data: {{"id":"chatcmpl-1","object":"chat.completion.chunk","model":"gpt-4.1-mini","choices":[{{"index":0,"delta":{{"tool_calls":[{{"index":{index},"function":{{"arguments":{escaped}}}}}]}},"finish_reason":null}}]}}"#
+        )
+    }
+    const FINISH: &str = r#"data: {"id":"chatcmpl-1","object":"chat.completion.chunk","model":"gpt-4.1-mini","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}"#;
+
+    fn stream(parts: &[String]) -> String {
+        let mut s = String::new();
+        for p in parts {
+            s.push_str(p);
+            s.push_str("\n\n");
+        }
+        s.push_str(FINISH);
+        s.push_str("\n\ndata: [DONE]\n\n");
+        s
+    }
+    fn decode(s: &str) -> Vec<Value> {
+        let mut d = StreamDecoder::new();
+        d.push(s.as_bytes());
+        d.take_tool_calls()
+    }
+    fn remember_in_pieces() -> Vec<String> {
+        vec![start(0, "call_abc", "remember"), piece(0, "{\""), piece(0, "text"), piece(0, "\":\"likes tea\"}")]
+    }
+
+    #[test]
+    fn one_openai_tool_call_sent_in_fragments_is_one_call_with_its_arguments_joined() {
+        let calls = decode(&stream(&remember_in_pieces()));
+        assert_eq!(calls.len(), 1, "got: {calls:?}");
+        assert_eq!(calls[0]["id"], "call_abc");
+        assert_eq!(calls[0]["type"], "function");
+        assert_eq!(calls[0]["function"]["name"], "remember");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"likes tea"}"#);
+    }
+
+    #[test]
+    fn the_finished_call_has_no_index_because_the_api_does_not_take_one_back() {
+        let calls = decode(&stream(&remember_in_pieces()));
+        assert_eq!(calls.len(), 1, "got: {calls:?}");
+        assert!(calls[0].get("index").is_none(), "got: {:?}", calls[0]);
+    }
+
+    #[test]
+    fn the_same_call_comes_out_when_the_stream_arrives_in_tiny_pieces() {
+        let all = stream(&remember_in_pieces());
+        let mut d = StreamDecoder::new();
+        for bytes in all.as_bytes().chunks(7) {
+            d.push(bytes);
+        }
+        let calls = d.take_tool_calls();
+        assert_eq!(calls.len(), 1, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"likes tea"}"#);
+    }
+
+    #[test]
+    fn a_call_with_no_arguments_keeps_empty_arguments_and_no_index() {
+        let calls = decode(&stream(&[start(0, "call_t", "run_tests")]));
+        assert_eq!(calls.len(), 1, "got: {calls:?}");
+        assert_eq!(calls[0]["id"], "call_t");
+        assert_eq!(calls[0]["function"]["arguments"], "");
+        assert!(calls[0].get("index").is_none(), "got: {:?}", calls[0]);
+    }
+
+    #[test]
+    fn two_openai_calls_in_one_turn_stay_two_calls_in_order_with_their_own_arguments() {
+        let parts = vec![
+            start(0, "call_a", "remember"),
+            piece(0, "{\"text\":"),
+            piece(0, "\"a\"}"),
+            start(1, "call_b", "forget"),
+            piece(1, "{\"text\":"),
+            piece(1, "\"b\"}"),
+        ];
+        let calls = decode(&stream(&parts));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!((calls[0]["id"].as_str(), calls[0]["function"]["name"].as_str()), (Some("call_a"), Some("remember")));
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"a"}"#);
+        assert_eq!((calls[1]["id"].as_str(), calls[1]["function"]["name"].as_str()), (Some("call_b"), Some("forget")));
+        assert_eq!(calls[1]["function"]["arguments"], r#"{"text":"b"}"#);
+    }
+
+    #[test]
+    fn interleaved_fragments_find_their_own_call_by_index() {
+        let parts = vec![
+            start(0, "call_a", "remember"),
+            start(1, "call_b", "forget"),
+            piece(0, "{\"text\":\"a\"}"),
+            piece(1, "{\"text\":\"b\"}"),
+        ];
+        let calls = decode(&stream(&parts));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"a"}"#);
+        assert_eq!(calls[1]["function"]["arguments"], r#"{"text":"b"}"#);
+    }
+
+    #[test]
+    fn answer_text_before_a_fragmented_call_is_still_returned_as_text() {
+        let text = r#"data: {"id":"chatcmpl-1","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"role":"assistant","content":"Saving that."},"finish_reason":null}]}"#.to_string();
+        let mut parts = vec![text];
+        parts.extend(remember_in_pieces());
+        let mut d = StreamDecoder::new();
+        let texts = d.push(stream(&parts).as_bytes());
+        assert_eq!(texts, vec!["Saving that.".to_string()]);
+        assert_eq!(d.take_tool_calls().len(), 1);
+    }
+
+    #[test]
+    fn a_fragment_after_the_calls_were_taken_does_not_join_a_call_that_was_already_taken() {
+        let mut d = StreamDecoder::new();
+        d.push(stream(&remember_in_pieces()).as_bytes());
+        let first = d.take_tool_calls();
+        assert_eq!(first.len(), 1, "got: {first:?}");
+        d.push(format!("{}\n\n", piece(0, "xyz")).as_bytes());
+        let second = d.take_tool_calls();
+        assert_eq!(second.len(), 1, "got: {second:?}");
+        assert_eq!(second[0]["function"]["arguments"], "xyz");
+        assert_eq!(first[0]["function"]["arguments"], r#"{"text":"likes tea"}"#);
+    }
+
+    // Gemini sends every call whole, with an id and a name; these must stay separate calls, exactly as before.
+    #[test]
+    fn gemini_style_whole_calls_in_separate_chunks_stay_separate_calls() {
+        let one = r#"data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"arguments":"{\"text\":\"a\"}","name":"remember"},"id":"call_1","type":"function"}]},"index":0}]}"#;
+        let two = r#"data: {"choices":[{"delta":{"role":"assistant","tool_calls":[{"function":{"arguments":"{\"text\":\"b\"}","name":"forget"},"id":"call_2","type":"function"}]},"index":0}]}"#;
+        let calls = decode(&format!("{one}\n\n{two}\n\n{FINISH}\n\ndata: [DONE]\n\n"));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["id"], "call_1");
+        assert_eq!(calls[1]["id"], "call_2");
+        assert_eq!(calls[1]["function"]["arguments"], r#"{"text":"b"}"#);
+    }
+
+    #[test]
+    fn whole_calls_that_carry_the_same_index_but_each_an_id_and_name_are_not_merged() {
+        let make = |id: &str, name: &str, args: &str| {
+            let call = json!({"index": 0, "id": id, "type": "function", "function": {"name": name, "arguments": args}});
+            format!("data: {}", json!({"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]}))
+        };
+        let s = format!("{}\n\n{}\n\n", make("call_x", "remember", "{\"text\":\"a\"}"), make("call_y", "forget", "{\"text\":\"b\"}"));
+        let calls = decode(&s);
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"a"}"#);
+        assert_eq!(calls[1]["function"]["arguments"], r#"{"text":"b"}"#);
+    }
+
+    #[test]
+    fn a_fragment_whose_function_is_not_an_object_does_not_panic_or_change_the_call() {
+        let odd = r#"data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":"oops"}]}}]}"#.to_string();
+        let calls = decode(&stream(&[start(0, "call_a", "remember"), odd]));
+        assert!(!calls.is_empty());
+        assert_eq!(calls[0]["id"], "call_a");
+        assert_eq!(calls[0]["function"]["arguments"], "");
+    }
+
+    #[test]
+    fn whole_calls_with_an_empty_id_and_a_name_are_not_merged_even_when_they_share_an_index() {
+        let make = |name: &str, args: &str| {
+            let call = json!({"index": 0, "id": "", "type": "function", "function": {"name": name, "arguments": args}});
+            format!("data: {}", json!({"choices": [{"index": 0, "delta": {"tool_calls": [call]}}]}))
+        };
+        let calls = decode(&format!("{}\n\n{}\n\n", make("remember", "{\"text\":\"a\"}"), make("forget", "{\"text\":\"b\"}")));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], r#"{"text":"a"}"#);
+        assert_eq!(calls[1]["function"]["arguments"], r#"{"text":"b"}"#);
+    }
+
+    #[test]
+    fn an_entry_with_an_id_but_no_name_starts_a_call_of_its_own() {
+        let nameless = r#"data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_z","function":{"arguments":"{}"}}]}}]}"#.to_string();
+        let calls = decode(&stream(&[start(0, "call_a", "remember"), nameless]));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], "");
+        assert_eq!(calls[1]["id"], "call_z");
+        assert_eq!(calls[1]["function"]["arguments"], "{}");
+    }
+
+    #[test]
+    fn a_fragment_joins_the_newest_call_that_has_its_index() {
+        let calls = decode(&stream(&[start(0, "call_a", "remember"), start(0, "call_b", "forget"), piece(0, "{}")]));
+        assert_eq!(calls.len(), 2, "got: {calls:?}");
+        assert_eq!(calls[0]["function"]["arguments"], "");
+        assert_eq!(calls[1]["function"]["arguments"], "{}");
+    }
+}
