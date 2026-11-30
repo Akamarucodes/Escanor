@@ -8,7 +8,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 | | |
 |---|---|
-| Version | 0.3.1 |
+| Version | 0.3.2 |
 | Platform | macOS on Apple Silicon (arm64); the download also holds an Intel build that has never been run |
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
@@ -56,7 +56,7 @@ The model decides which tool to call. The app then shows an Allow card, and the 
 
 ## Install
 
-1. Open `escanor_0.3.1_universal.dmg` and drag `escanor.app` into Applications.
+1. Open `escanor_0.3.2_universal.dmg` and drag `escanor.app` into Applications.
 2. The download is universal: one app that holds an Apple Silicon (arm64) binary and an Intel (x86_64) binary. Only the Apple Silicon half has been run, on the author's Mac. The Intel half has not been run on an Intel Mac, so it is untested.
 3. The app is not signed with an Apple Developer ID and is not notarized, so macOS may refuse to open it the first time. If that happens, allow it under System Settings > Privacy & Security. This has not been tested on another Mac yet; it was only run on the Mac it was built on.
 
@@ -107,7 +107,7 @@ npm run tauri dev
 npm run tauri build -- --bundles dmg
 ```
 
-The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.3.1_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
+The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.3.2_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
 To build one app that holds both an Apple Silicon (arm64) and an Intel (x86_64) binary:
 
@@ -119,7 +119,7 @@ lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor
 
 The app ends up in `src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app`, and `lipo` prints `x86_64 arm64`. That is what was built and checked on the author's Apple Silicon Mac. The Intel half has not been run on an Intel Mac.
 
-To make the universal disk image that the release uses, run `CI=true npm run build:universal -- --bundles dmg`. It ends up in `src-tauri/target/universal-apple-darwin/release/bundle/dmg/escanor_0.3.1_universal.dmg`.
+To make the universal disk image that the release uses, run `CI=true npm run build:universal -- --bundles dmg`. It ends up in `src-tauri/target/universal-apple-darwin/release/bundle/dmg/escanor_0.3.2_universal.dmg`.
 
 ### 3. Run the checks
 

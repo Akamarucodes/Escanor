@@ -4,6 +4,12 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.2 - 2026-11-30
+
+A patch release with two fixes. Version 0.3.1 was installed but never published as a GitHub Release (the tag v0.3.1 exists, but no download was uploaded), so everything in its section below is part of this download too. Published as a GitHub Release with `escanor_0.3.2_universal.dmg`. The Intel half of the universal app has still not been run on an Intel Mac, and the OpenAI and Claude providers have still not been tried with a live key.
+
 ### Fixed
 
 - A tool call that OpenAI (and any other provider that streams the OpenAI way) sends in fragments is now put together into one call. Before, every fragment was treated as a call of its own, so one `remember` call arrived as four entries, three of them with no id and no name, and tools could not work with the OpenAI provider. Gemini, which sends each call whole, is unchanged. This was tested with the chunk shapes in OpenAI's API reference and forum captures, not tried with a live paid key (Escanor has none), so the OpenAI and Claude providers stay untested end to end.
@@ -11,7 +17,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## 0.3.1 - 2026-11-29
 
-A patch release: no new features, but a number of fixes found by running the real window, API keys kept in private files instead of the macOS Keychain, and Escanor opening in a new empty chat. Published as a GitHub Release with `escanor_0.3.1_universal.dmg`. The Intel half of the universal app has still not been run on an Intel Mac.
+A patch release: no new features, but a number of fixes found by running the real window, API keys kept in private files instead of the macOS Keychain, and Escanor opening in a new empty chat. This version was installed but never published as a GitHub Release (the tag v0.3.1 exists); its changes are part of 0.3.2, which is published. The Intel half of the universal app has still not been run on an Intel Mac.
 
 ### Changed
 
