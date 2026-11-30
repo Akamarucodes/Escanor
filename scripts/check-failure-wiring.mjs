@@ -20,6 +20,14 @@ const checks = [
   ['styles.css: the note under a half answer (.run-error, .run-error-text, .run-error-hint)', /\.run-error \{/.test(css) && /\.run-error-text \{/.test(css) && /\.run-error-hint \{/.test(css)],
   ['CHANGELOG.md (newer than 0.2.0): a Fixed section that says a half answer stays on screen and is not saved', /### Fixed/.test(unreleased) && /half answer|reply that stops/i.test(unreleased) && /not saved/i.test(unreleased)],
   ['CHANGELOG.md (newer than 0.2.0) says Send with no open chat now explains itself', /no (open )?chat/i.test(unreleased) && /status line/i.test(unreleased)],
+  ['main.js (P75): imports showSaveFailure from ./failure.js', /import\s*\{[^}]*\bshowSaveFailure\b[^}]*\}\s*from\s*"\.\/failure\.js"/.test(main)],
+  ['main.js (P75): both add_message calls show a failed save on the page: the one for your message with "your message", the one for the reply with "this reply"; the console line stays', (() => {
+    const calls = main.match(/T\.invoke\("add_message"[^\n]*/g) || [];
+    return calls.length === 2
+      && /\.catch\(function \(e\) \{[^}]*console\.error\("add_message failed", e\);[^}]*showSaveFailure\(document, el, "your message", e\);/.test(calls[0])
+      && /\.catch\(function \(e\) \{[^}]*console\.error\("add_message failed", e\);[^}]*showSaveFailure\(document, el, "this reply", e\);/.test(calls[1]);
+  })()],
+  ['CHANGELOG.md (P75, newer than 0.3.0): a Fixed entry says a message or reply that could not be saved now shows a note in the chat instead of only a line in the console', (() => { const u = log.split('\n## 0.3.0 - ')[0].split('\n## 0.3.1 - ')[0]; return /### Fixed/.test(u) && /could not be saved|cannot be saved|failed save/i.test(u) && /console/i.test(u); })()],
   ['package.json lists check:failure and check:failure-wiring', (() => { const p = readFileSync('package.json', 'utf8'); return /"check:failure":\s*"node scripts\/check-failure\.mjs"/.test(p) && /"check:failure-wiring":\s*"node scripts\/check-failure-wiring\.mjs"/.test(p); })()],
 ];
 

@@ -39,7 +39,7 @@ const walk = (n, f) => { f(n); n.children.forEach((c) => walk(c, f)); };
 const all = (n) => { const out = []; walk(n, (x) => out.push(x)); return out; };
 
 const STALL = 'gemini-flash-lite-latest: stopped answering while its reply was arriving';
-const names = ['failureReason', 'runFailure', 'showRunFailure', 'noChatMessage', 'startupFailure', 'newChatFailure'];
+const names = ['failureReason', 'runFailure', 'showRunFailure', 'noChatMessage', 'startupFailure', 'newChatFailure', 'saveFailure', 'showSaveFailure'];
 const circular = (() => { const o = { a: 1 }; o.self = o; return o; })();
 
 const checks = [
@@ -84,6 +84,33 @@ const checks = [
   ['startupFailure names the saved chats and keeps at most 80 characters of the reason', t(() => { const s = m.startupFailure('x'.repeat(200)); return s === 'COULD NOT READ YOUR SAVED CHATS: ' + 'x'.repeat(80); })],
   ['newChatFailure names the new chat and keeps at most 80 characters of the reason', t(() => { const s = m.newChatFailure(new Error('y'.repeat(200))); return s === 'COULD NOT START A NEW CHAT: ' + 'y'.repeat(80); })],
   ['startupFailure and newChatFailure survive null, undefined and circular input', t(() => [null, undefined, circular].every((e) => /no details were given|\{/.test(m.startupFailure(e)) && /no details were given|\{/.test(m.newChatFailure(e))))],
+  ['saveFailure (P75): the text is "Could not save " plus what was not saved plus the reason, and the hint says it is on screen but not saved in this chat', t(() => {
+    const f = m.saveFailure('your message', 'database is locked');
+    const g = m.saveFailure('this reply', new Error('disk full'));
+    return f.text === 'Could not save your message: database is locked' && /not saved/i.test(f.hint) && /on screen|shown/i.test(f.hint)
+      && g.text === 'Could not save this reply: disk full';
+  })],
+  ['saveFailure: an empty or missing reason gives "no details were given", and an object that cannot be written as JSON does not throw', t(() => [null, undefined, '', '  ', new Error('')].every((e) => m.saveFailure('your message', e).text === 'Could not save your message: no details were given') && m.saveFailure('this reply', circular).text.startsWith('Could not save this reply: ')) ],
+  ['showSaveFailure: one note is added after what the reply box already holds, the reply text is not touched, and the note has the error text and the hint', t(() => {
+    const s = scene('Hello from the model.');
+    const f = m.showSaveFailure(s.doc, s.box, 'your message', 'database is locked');
+    const note = s.box.children[1];
+    return s.box.children.length === 2 && s.body.textContent === 'Hello from the model.' && f.text === 'Could not save your message: database is locked'
+      && note.className === 'run-error' && note.children.length === 2
+      && note.children[0].className === 'run-error-text' && note.children[0].textContent === 'Could not save your message: database is locked'
+      && note.children[1].className === 'run-error-hint' && /not saved/i.test(note.children[1].textContent);
+  })],
+  ['showSaveFailure: a failed save of the message and a failed save of the reply give two separate notes', t(() => {
+    const s = scene('Hello from the model.');
+    m.showSaveFailure(s.doc, s.box, 'your message', 'a'); m.showSaveFailure(s.doc, s.box, 'this reply', 'b');
+    const notes = s.box.children.filter((c) => c.className === 'run-error');
+    return notes.length === 2 && notes[0].children[0].textContent === 'Could not save your message: a' && notes[1].children[0].textContent === 'Could not save this reply: b';
+  })],
+  ['showSaveFailure: error text is never turned into markup', t(() => {
+    const bad = '<img src=x onerror=alert(1)><script>boom()</script>';
+    const s = scene('half'); m.showSaveFailure(s.doc, s.box, 'your message', bad);
+    return !all(s.box).some((n) => n.tag === 'img' || n.tag === 'script') && s.box.textContent.includes(bad);
+  })],
   ['the module never parses markup (no innerHTML, outerHTML, insertAdjacentHTML or eval)', !/innerHTML|outerHTML|insertAdjacentHTML|eval\(/.test(src)],
 ];
 
