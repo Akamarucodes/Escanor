@@ -8,7 +8,7 @@ Nothing yet.
 
 ## 0.3.3 - 2026-12-01
 
-A patch release with the final newest-answer fixes and documentation aligned to the current app. The universal disk image will be `escanor_0.3.3_universal.dmg`; it is not yet published as a GitHub Release. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key.
+A patch release with the final newest-answer fixes and documentation aligned to the current app. Published as a GitHub Release with `escanor_0.3.3_universal.dmg`. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key.
 
 ### Fixed
 
