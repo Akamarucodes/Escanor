@@ -41,6 +41,7 @@ const checks = [
   ['limit: the policy still allows inline styles (style-src unsafe-inline)', has(/inline styles?/i)],
   ['the interface fonts ship inside the app and nothing is loaded from Google Fonts at launch', has(/fonts (ship|are shipped|come) (inside|with|in) the app/i) && !/comes from Google Fonts|contacts Google/i.test(text)],
   ['limit: the app is not signed or notarized', has(/not signed/i) && has(/notarized/i)],
+  ['limit: the universal download has an Intel half that has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key', has(/universal/i) && has(/not been run on an Intel Mac/i) && has(/Claude/) && has(/OpenAI/) && has(/not been tried[^.]*live paid key/i)],
   ['it does not claim the whole app works offline', !/(works|runs) offline|no network access at all/i.test(text)],
   ['it does not claim a security audit or a guarantee', !/\b(audited|guarantee[sd]?|unbreakable|fully secure)\b/i.test(text)],
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
