@@ -6,16 +6,19 @@
    a reply, onSpeakError(message) reports a speak failure and log(message, error) records a failure. */
 
 import { panelState } from "./voice-ui.js";
+import { createLatest } from "./latest.js";
 
 export function createVoiceController(opts) {
   var invoke = opts.invoke;
   var voiceList = [];
+  var latest = createLatest();
   var speakOn = false;
   try { speakOn = opts.store.read() === true; } catch (e) { speakOn = false; }
 
   function draw() { opts.render(panelState(voiceList, { speakOn: speakOn, speaking: false })); }
   function load() {
-    return invoke("list_voices").then(function (list) { voiceList = list; draw(); }).catch(function (e) { opts.log("list_voices failed", e); });
+    var fresh = latest.start();
+    return invoke("list_voices").then(function (list) { if (!fresh()) return; voiceList = list; draw(); }).catch(function (e) { opts.log("list_voices failed", e); });
   }
   function stop() { return invoke("stop_speaking").catch(function (e) { opts.log("stop_speaking failed", e); }); }
   function speak(text, host) {
