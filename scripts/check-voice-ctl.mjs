@@ -9,6 +9,7 @@ function check(name, fn) {
 }
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
+const deferred = () => { let resolve; let reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
 const ALBA = { id: 'alba', name: 'Alba', installed: true, selected: true, credit: 'Alba by X' };
 const JENNY = { id: 'jenny', name: 'Jenny', installed: true, selected: false, credit: 'Jenny by Y' };
@@ -54,6 +55,14 @@ await check('a failed list_voices is logged, nothing is drawn and nothing throws
 await check('a voice list that is not a list draws no voices', async () => {
   const t = setup({ ...base, list_voices: 'x' }); await t.ctl.load(); await settle();
   return t.last().voices.length === 0 && t.last().canPreview === false;
+});
+await check('an older voice-list answer that arrives after a newer one is ignored, so the current selected voice stays visible', async () => {
+  const slow = deferred(), fast = deferred(); let asks = 0;
+  const t = setup({ ...base, list_voices: () => (++asks === 1 ? slow.promise : fast.promise) });
+  const first = t.ctl.load(); const second = t.ctl.load();
+  fast.resolve([{ ...ALBA, selected: false }, { ...JENNY, selected: true }]); await second;
+  slow.resolve([ALBA, JENNY]); await first;
+  return t.renders.length === 1 && t.last().selectedId === 'jenny';
 });
 await check('the speaking flag in the state is always false (playback is not tracked)', async () => {
   const t = setup(base); await t.ctl.load(); await settle();
