@@ -14,6 +14,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
 | Voice | Piper (speech out) and Whisper `small.en` (speech in), installed on first run |
 | Safety | Every tool call waits for your Allow |
+| Offline UI | The window interface is bundled in the app. Chat, folder analysis and Voice setup use the network when you start them. |
 | Status | Not signed or notarized, and tested on one Mac so far |
 
 ## Screenshots
