@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- Opening Settings twice quickly can no longer leave an older, slower answer on screen. Each time Settings opens, the activity log, the API key status and the voice setup status are asked for again, and an answer that arrived late used to replace a newer one: the activity log could miss the newest entries, the API key panel could say "No key saved yet." although a key was saved, and the voice setup panel could say "Missing" after the voice was installed. Now only the newest answer is drawn, and an older answer is still used if the newer question failed.
 
 ## 0.3.2 - 2026-11-30
 

@@ -6,15 +6,21 @@
    reload (main.js reloads the voice list there). */
 
 import { setupState } from "./setup-ui.js";
+import { createLatest } from "./latest.js";
 
 export function createSetupController(opts) {
   var invoke = opts.invoke;
   var view = null;
   var run = { running: false, line: "", error: "" };
+  var latest = createLatest(); /* P78: Settings reloads the status every time it opens; only the newest answer may be used */
 
   function draw() { opts.render(setupState(view, run)); }
   function load() {
-    return invoke("voice_setup_status").then(function (v) { view = v; draw(); }).catch(function (e) { opts.log("voice_setup_status failed", e); });
+    var fresh = latest.start();
+    return invoke("voice_setup_status").then(function (v) {
+      if (!fresh()) return;
+      view = v; draw();
+    }).catch(function (e) { opts.log("voice_setup_status failed", e); });
   }
   function start() {
     if (run.running) return;

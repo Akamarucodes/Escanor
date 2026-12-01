@@ -22,6 +22,7 @@ import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
 import { createMap } from "./map-ctl.js";
 import { actionRows, renderActions } from "./actions-ui.js";
+import { createActionLog } from "./actions-ctl.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
 
@@ -490,9 +491,13 @@ import { createMicController } from "./mic-ctl.js";
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
-  function loadActions() {
-    return T.invoke("load_actions").then(function (list) { renderActions($("actionLog"), actionRows(list), document); }).catch(function (e) { console.error("load_actions failed", e); });
-  }
+  /* The activity log in Settings: the logic (only the newest answer is drawn) is in actions-ctl.js. */
+  var actionsCtl = createActionLog({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    render: function (list) { renderActions($("actionLog"), actionRows(list), document); },
+    log: function (m, e) { console.error(m, e); }
+  });
+  function loadActions() { return actionsCtl.load(); }
   var personaCtl = createPersona({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     box: { get: function () { return $("personaMaster").checked; }, set: function (on) { $("personaMaster").checked = on; } },
