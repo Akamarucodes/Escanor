@@ -99,6 +99,39 @@ await check('a progress line that arrives after the run ended does not bring the
   return t.last().running === false;
 });
 
+// P78: the answers to the status question can come back in any order; only the newest may be used.
+function late() { let open, fail; const p = new Promise((res, rej) => { open = res; fail = rej; }); return { p, open, fail }; }
+await check('an older status answer that arrives after a newer one is not drawn', async () => {
+  const slow = late(), fast = late(); const t = setup({}, [slow.p, fast.p]);
+  t.ctl.load(); t.ctl.load();
+  fast.open(DONE); await settle(); slow.open(MISSING); await settle();
+  return t.renders.length === 1 && t.last().complete === true;
+});
+await check('status answers that arrive in order are both drawn and the newest is left on screen', async () => {
+  const a = late(), b = late(); const t = setup({}, [a.p, b.p]);
+  t.ctl.load(); t.ctl.load();
+  a.open(MISSING); await settle(); b.open(DONE); await settle();
+  return t.renders.length === 2 && t.renders[0].complete === false && t.last().complete === true;
+});
+await check('when the newest status call fails, the older answer is still drawn', async () => {
+  const slow = late(), bad = late(); const t = setup({}, [slow.p, bad.p]);
+  t.ctl.load(); t.ctl.load();
+  bad.fail('boom'); await settle(); slow.open(MISSING); await settle();
+  return t.renders.length === 1 && t.last().complete === false && t.logs.length === 1 && t.logs[0][0] === 'voice_setup_status failed';
+});
+await check('an older load that fails after a newer one was drawn is logged and leaves the panel alone', async () => {
+  const slow = late(), fast = late(); const t = setup({}, [slow.p, fast.p]);
+  t.ctl.load(); t.ctl.load();
+  fast.open(DONE); await settle(); slow.fail('late'); await settle();
+  return t.renders.length === 1 && t.last().complete === true && t.logs.length === 1;
+});
+await check('an install that finishes shows the new status even when an older status question is still on its way', async () => {
+  const slow = late(); const t = setup({ run_voice_setup: null }, [slow.p, DONE]);
+  t.ctl.load(); t.ctl.run(); await settle();
+  const before = t.last().complete; slow.open(MISSING); await settle();
+  return before === true && t.last().complete === true && t.last().running === false && t.installed.length === 1;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

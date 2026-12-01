@@ -58,6 +58,8 @@
     "check:chats-ctl": "node scripts/check-chats-ctl.mjs",
     "check:chats-wiring": "node scripts/check-chats-wiring.mjs",
     "check:actions": "node scripts/check-actions.mjs",
+    "check:actions-ctl": "node scripts/check-actions-ctl.mjs",
+    "check:latest": "node scripts/check-latest.mjs",
     "check:mic": "node scripts/check-mic.mjs",
     "check:mic-wiring": "node scripts/check-mic-wiring.mjs",
     "check:mic-ctl": "node scripts/check-mic-ctl.mjs",

@@ -101,6 +101,48 @@ await check('a failed workspace read is logged and the panel keeps working', asy
   return t.logs.some((l) => l[0] === 'get_workspace_id failed') && t.last().saved === true;
 });
 
+// P78: the answers to the questions asked when Settings opens can come back in any order; only the newest may be used.
+function gate() { let open, fail; const p = new Promise((res, rej) => { open = res; fail = rej; }); return { p, open, fail }; }
+function queued(list, fallback) { const q = list.slice(); return () => (q.length ? q.shift() : fallback); }
+await check('an older status answer that arrives after a newer one does not change the panel or start another reload', async () => {
+  const slow = gate(), fast = gate(); const t = setup({ ...base, api_key_status: queued([slow.p, fast.p], true) });
+  t.ctl.load(); t.ctl.load();
+  fast.open(true); await settle(); slow.open(false); await settle();
+  return t.last().saved === true && t.renders.every((s) => s.saved === true) && t.names().filter((n) => n === 'list_providers').length === 1;
+});
+await check('status answers that arrive in order are both drawn and the newest is left on screen', async () => {
+  const a = gate(), b = gate(); const t = setup({ ...base, api_key_status: queued([a.p, b.p], true) });
+  t.ctl.load(); t.ctl.load();
+  a.open(false); await settle(); b.open(true); await settle();
+  return t.last().saved === true && t.renders.some((s) => s.saved === false);
+});
+await check('an older provider list that arrives after the newer one does not replace it', async () => {
+  const slow = gate(), fast = gate(); const two = [provs[0], { id: 'claude', label: 'Claude', key_hint: 'k', selected: false, key_saved: false }];
+  const t = setup({ ...base, list_providers: queued([slow.p, fast.p], two) });
+  t.ctl.load(); await settle(); t.ctl.load(); await settle();
+  fast.open(two); await settle(); slow.open(provs); await settle();
+  return t.last().providers.length === 2 && t.renders.slice(-1)[0].providers.length === 2;
+});
+await check('an older workspace answer that arrives after the newer one does not replace it', async () => {
+  const slow = gate(), fast = gate();
+  const t = setup({ ...base, get_workspace_id: queued([slow.p, fast.p], base.get_workspace_id) });
+  t.ctl.load(); await settle(); t.ctl.load(); await settle();
+  fast.open({ offered: true, value: 'ws_new' }); await settle(); slow.open({ offered: true, value: 'ws_old' }); await settle();
+  return t.last().workspace.value === 'ws_new';
+});
+await check('a reload after a save is not overwritten by an older reload that is still on its way', async () => {
+  const slow = gate(); const t = setup({ ...base, api_key_status: queued([slow.p], true) }, { '.kp-input': 'k' });
+  t.ctl.load(); await settle(); t.ctl.save(); await settle();
+  slow.open(false); await settle();
+  return t.last().saved === true && t.last().notice === 'Key saved.';
+});
+await check('when the newest status call fails, the older answer is still drawn', async () => {
+  const slow = gate(), bad = gate(); const t = setup({ ...base, api_key_status: queued([slow.p, bad.p], true) });
+  t.ctl.load(); t.ctl.load();
+  bad.fail('boom'); await settle(); slow.open(true); await settle();
+  return t.last().saved === true && t.logs.some((l) => l[0] === 'api_key_status failed');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
