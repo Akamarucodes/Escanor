@@ -4,10 +4,20 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.3 - 2026-12-01
+
+A patch release with the final newest-answer fixes and documentation aligned to the current app. The universal disk image will be `escanor_0.3.3_universal.dmg`; it is not yet published as a GitHub Release. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key.
+
 ### Fixed
 
-- Opening Settings twice quickly can no longer leave an older, slower answer on screen. Each time Settings opens, the activity log, the API key status and the voice setup status are asked for again, and an answer that arrived late used to replace a newer one: the activity log could miss the newest entries, the API key panel could say "No key saved yet." although a key was saved, and the voice setup panel could say "Missing" after the voice was installed. Now only the newest answer is drawn, and an older answer is still used if the newer question failed.
+- Opening Settings twice quickly can no longer leave an older, slower answer on screen. Each time Settings opens, the activity log, the API key status and the voice setup status are asked for again, and an answer that arrived late used to replace a newer one: the activity log could miss the newest entries, the API key panel could say "No key saved yet." although a key was saved, and the voice setup panel could say "Missing" after the voice was installed. Now only the newest answer is drawn, and an older answer is still used if the newer question failed. (1812b8c)
 - The Voice panel now also keeps its newest answer. Two overlapping `list_voices` requests could arrive in reverse order and redraw an older selected voice after the current one. (40ddd34)
+
+### Changed
+
+- The README now distinguishes the offline UI from the network actions, and SECURITY.md records the universal-build and live-provider-test limits.
 
 ## 0.3.2 - 2026-11-30
 
