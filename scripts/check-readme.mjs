@@ -68,6 +68,7 @@ const checks = [
   ['Where things are kept tells people who used an older version to paste their key again once', has('paste') && has('older version')],
   ['Build section gives the exact dmg command and the CI=true workaround', has('npm run tauri build -- --bundles dmg') && has('CI=true') && /Resource busy/.test(readme)],
   ['Build section gives the test commands', has('cargo test --lib') && has('npm run check:')],
+  ['every disk image file name in the README carries the current version from tauri.conf.json', (() => { const v = [...readme.matchAll(/escanor_(\d+\.\d+\.\d+)_/g)].map((m) => m[1]); return v.length >= 2 && v.every((x) => x === conf.version); })()],
   ['every check script the README names exists in package.json', [...readme.matchAll(/npm run (check:[a-z-]+)/g)].every((m) => pkg.scripts[m[1]])],
   ['Credits: Alba licence line and the required Jenny (Dioco) attribution', has('Alba') && has('CC BY 4.0') && has('Jenny (Dioco)')],
   ['Credits: Piper, Whisper (faster-whisper) and REA are named', has('Piper') && has('faster-whisper') && has('REA')],
