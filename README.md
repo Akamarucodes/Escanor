@@ -166,6 +166,10 @@ Every other `npm run check:*` script in `package.json` is a JavaScript check; th
 - Piper (text to speech), faster-whisper (speech to text) and REA (github.com/morluto/rea, the analysis tool) are separate projects with their own licences; see their pages.
 - The orb is ported from the MIT-licensed Elfie assistant (github.com/izumiishikawa/elfie-assistant); its notice is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
+## License
+
+Escanor is released under the [MIT License](LICENSE). Other projects keep their own licences: the voices, Piper, faster-whisper and REA are listed under Credits above, and the notice of the Elfie assistant (the orb animation is ported from it) is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## What leaves your Mac
 
 Escanor's own code (the Rust app, the voice helper and the page) names only the web addresses below. It has no analytics or telemetry code of its own; the dependencies it pulls in were not audited for that.

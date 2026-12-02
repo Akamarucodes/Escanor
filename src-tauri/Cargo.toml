@@ -3,6 +3,7 @@ name = "escanor"
 version = "0.3.3"
 description = "Escanor: a desktop assistant that analyzes JavaScript apps with REA and rebuilds features in a sandbox"
 authors = ["Akamarucodes"]
+license = "MIT"
 repository = "https://github.com/Akamarucodes/escanor"
 readme = "../README.md"
 publish = false

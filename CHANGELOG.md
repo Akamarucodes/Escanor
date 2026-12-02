@@ -4,6 +4,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Added
+
+- An MIT LICENSE file (copyright 2026 Akamarucodes), the same licence in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, and a License section in the README. Other projects keep their own licences (see Credits and THIRD_PARTY_NOTICES.md).
+
 ### Fixed
 
 - Sandbox test runs could reach outside the sandbox folder (critical). Reproduced with the flags the run uses, on Node 22.23.5: Node's `--permission` refused to read a file outside the folder, but the built-in `node:sqlite` module could still create, read and update database files anywhere the user can reach, and test code could end other processes of the user. The run now starts Node with `--no-experimental-sqlite` and is refused when the installed Node still loads `node:sqlite`, and the `sandbox-exec` profile now also denies signals to other processes, file writes outside the sandbox folder, and reads of `/Users` and `/Volumes` (where the API key files and `escanor.db` are) except the sandbox folder and the folder Node is installed in. New tests make real escape attempts: SQLite create and read, a signal to another process, and writes and reads in the home folder. SECURITY.md and the Allow card now describe the real limits, including that Node's permission model is not a security boundary and that `sandbox-exec` is deprecated by Apple.
