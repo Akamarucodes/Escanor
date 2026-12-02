@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 /// Characters that are not control characters but are invisible or change how text is shown: the soft hyphen,
 /// zero-width characters, line and paragraph separators, direction overrides and isolates, and the byte order mark.
-fn is_invisible_or_direction(c: char) -> bool {
+pub(crate) fn is_invisible_or_direction(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}'
@@ -219,29 +219,47 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
     })
 }
 
-/// macOS `sandbox-exec` and the profile that denies every network operation. The profile allows everything
-/// else, because node's own permission model already limits the files; this closes the one gap it leaves.
+/// macOS `sandbox-exec`. Its profile (see `sandbox_profile.rs`) is the real boundary around a test run, because node's
+/// own permission model is not one against malicious code: the profile denies the network, signals to other processes,
+/// file writes outside the sandbox folder, and reads of `/Users` and `/Volumes` except the sandbox folder and Node's install.
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
-const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
-/// The `sandbox-exec` profile for one test run (red commit: a stub that panics until the green commit).
-#[allow(dead_code)]
-pub fn os_profile(_folder: Option<&Path>) -> Result<String, String> {
-    todo!("os_profile")
+/// The `sandbox-exec` profile for a run in `folder` (None for a run that needs no folder, such as `node --version`).
+/// The folder, the home folder and the real place of `node` are resolved to their canonical paths first, because a profile
+/// matches resolved paths.
+pub fn os_profile(folder: Option<&Path>) -> Result<String, String> {
+    os_profile_for(folder, crate::toolpath::cached_app_path())
 }
 
-/// `node` started under `sandbox-exec` with the no-network profile and an environment that holds only PATH. The caller adds node's arguments.
-fn sandboxed_node(app_path: &str) -> std::process::Command {
+/// `os_profile` with the PATH to look for `node` in given by the caller.
+fn os_profile_for(folder: Option<&Path>, app_path: &str) -> Result<String, String> {
+    let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let home = std::env::var_os("HOME").map(PathBuf::from).filter(|h| h.is_absolute()).map(|h| canonical(&h));
+    let folder = match folder {
+        Some(f) => Some(std::fs::canonicalize(f).map_err(|e| format!("cannot resolve the sandbox folder {}: {e}", f.display()))?),
+        None => None,
+    };
+    let node_prefix = match crate::toolpath::find_program("node", app_path) {
+        Some(binary) => crate::sandbox_profile::node_read_prefix(&canonical(&binary), home.as_deref())?,
+        None => None,
+    };
+    crate::sandbox_profile::profile(folder.as_deref(), node_prefix.as_deref(), home.as_deref())
+}
+
+/// `node` started under `sandbox-exec` with `profile` and an environment that holds only PATH. The caller adds node's arguments.
+fn sandboxed_node(app_path: &str, profile: &str) -> std::process::Command {
     let mut command = std::process::Command::new(SANDBOX_EXEC);
-    command.arg("-p").arg(NO_NETWORK_PROFILE).arg("node").env_clear().env("PATH", app_path);
+    command.arg("-p").arg(profile).arg("node").env_clear().env("PATH", app_path);
     command
 }
 
-/// The command for one `node --test` run: node's permission model limited to `root`, the isolation `flag` the installed node
-/// understands, and exactly `files` as `./relative/path` arguments. The caller sets the working folder, the pipes and the process group.
-fn node_test_command(root: &str, flag: &str, files: &[String], app_path: &str) -> std::process::Command {
-    let mut command = sandboxed_node(app_path);
+/// The command for one `node --test` run under `profile`: node's built-in SQLite turned off (the permission model does not
+/// cover it), node's permission model limited to `root`, the isolation `flag` the installed node understands, and exactly
+/// `files` as `./relative/path` arguments. The caller sets the working folder, the pipes and the process group.
+fn node_test_command(root: &str, flag: &str, files: &[String], app_path: &str, profile: &str) -> std::process::Command {
+    let mut command = sandboxed_node(app_path, profile);
     command
+        .arg(crate::sandbox_profile::NO_SQLITE_FLAG)
         .arg("--permission")
         .arg(format!("--allow-fs-read={root}"))
         .arg(format!("--allow-fs-write={root}"))
@@ -283,8 +301,8 @@ pub fn isolation_flag(version: (u32, u32, u32)) -> Result<&'static str, String> 
 }
 
 /// Asks the installed node for its version, started the same way the tests are (under sandbox-exec, with only PATH).
-fn installed_node_version() -> Result<(u32, u32, u32), String> {
-    let output = sandboxed_node(crate::toolpath::cached_app_path())
+fn installed_node_version(app_path: &str, profile: &str) -> Result<(u32, u32, u32), String> {
+    let output = sandboxed_node(app_path, profile)
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .output()
@@ -296,19 +314,47 @@ fn installed_node_version() -> Result<(u32, u32, u32), String> {
     parse_node_version(&text).ok_or_else(|| format!("cannot read the Node version from {:?}", text.trim()))
 }
 
-/// Refuses early (before the user is asked) when the installed node cannot run the sandbox tests.
+/// Starts the installed node with node's SQLite turned off and checks that the module is really gone. A node that still
+/// loads `node:sqlite` could read and write any file the user can reach, so the tests are not run with it.
+fn require_sqlite_off(app_path: &str, profile: &str) -> Result<(), String> {
+    let output = sandboxed_node(app_path, profile)
+        .arg(crate::sandbox_profile::NO_SQLITE_FLAG)
+        .arg("-e")
+        .arg(crate::sandbox_profile::sqlite_probe_script())
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("cannot start node to check its SQLite module ({SANDBOX_EXEC}): {e}"))?;
+    crate::sandbox_profile::sqlite_probe_verdict(output.status.code())
+}
+
+/// Refuses early (before the user is asked) when the installed node cannot run the sandbox tests: a version without the
+/// isolation flag, or a node whose built-in SQLite cannot be turned off.
 pub fn check_node() -> Result<(), String> {
-    isolation_flag(installed_node_version()?).map(|_| ())
+    let app_path = crate::toolpath::cached_app_path();
+    let profile = os_profile_for(None, app_path)?;
+    isolation_flag(installed_node_version(app_path, &profile)?)?;
+    require_sqlite_off(app_path, &profile)
 }
 
 /// Runs `node --test` on exactly the files `list_test_files` returns (an error when there are none), inside the
 /// sandbox folder with node's permission model
-/// limited to that folder, no network (macOS `sandbox-exec`), a cleared environment (only PATH), a timeout
-/// that kills the whole process group, and a cap on how much output is kept.
+/// limited to that folder and its SQLite turned off, the `sandbox-exec` profile of `os_profile` around it (no network, no
+/// signals to other processes, writes only in the folder, no reads of the home folder), a cleared environment (only PATH),
+/// a timeout that kills the whole process group, and a cap on how much output is kept.
 pub fn run_node_tests(
     root: &Path,
     timeout: std::time::Duration,
     max_output_bytes: usize,
+) -> Result<TestRun, String> {
+    run_node_tests_with(root, timeout, max_output_bytes, crate::toolpath::cached_app_path())
+}
+
+/// `run_node_tests` with the PATH to find `node` in given by the caller (the tests use a stand-in node).
+fn run_node_tests_with(
+    root: &Path,
+    timeout: std::time::Duration,
+    max_output_bytes: usize,
+    app_path: &str,
 ) -> Result<TestRun, String> {
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
@@ -330,10 +376,12 @@ pub fn run_node_tests(
     if files.is_empty() {
         return Err(NO_TEST_FILES.to_string());
     }
-    let flag = isolation_flag(installed_node_version()?)?;
+    let profile = os_profile_for(Some(root), app_path)?;
+    let flag = isolation_flag(installed_node_version(app_path, &profile)?)?;
+    require_sqlite_off(app_path, &profile)?;
 
     let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
-    let mut command = node_test_command(root_str, flag, &paths, crate::toolpath::cached_app_path());
+    let mut command = node_test_command(root_str, flag, &paths, app_path, &profile);
     let mut child = command
         .current_dir(root)
         .process_group(0)
@@ -670,7 +718,7 @@ mod run_tests_tests {
     #[test]
     fn the_test_command_turns_node_sqlite_off_before_the_tests_start() {
         let files = vec!["a.test.js".to_string()];
-        let cmd = node_test_command("/box", "--test-isolation=none", &files, "/app/path");
+        let cmd = node_test_command("/box", "--test-isolation=none", &files, "/app/path", "(version 1)");
         let args = args_of(&cmd);
         let flag = args.iter().position(|a| a == "--no-experimental-sqlite").expect("the sqlite flag is passed");
         let tests = args.iter().position(|a| a == "--test").expect("--test is passed");
@@ -716,6 +764,28 @@ mod run_tests_tests {
         assert!(!run.passed, "the test code read a database outside the sandbox. output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    // A stand-in `node` (a shell script) that reports a good version but still loads node:sqlite (the probe exits 2):
+    // the run must be refused before any test starts. The script leaves a marker file if it is ever asked to run tests.
+    #[test]
+    fn a_node_that_still_loads_sqlite_is_refused_and_no_test_starts() {
+        use std::os::unix::fs::PermissionsExt;
+        let bin = fresh_dir("fake-node-bin");
+        let root = fresh_dir("fake-node-root");
+        let marker = bin.join("tests-started");
+        let script = format!(
+            "#!/bin/sh\ncase \"$*\" in\n  *--version*) echo v22.23.5 ;;\n  *\"-e\"*) exit 2 ;;\n  *) touch {:?}; exit 0 ;;\nesac\n",
+            marker.to_str().unwrap()
+        );
+        std::fs::write(bin.join("node"), script).unwrap();
+        std::fs::set_permissions(bin.join("node"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
+        let err = run_node_tests_with(&root, T, 50_000, bin.to_str().unwrap()).unwrap_err();
+        assert!(err.contains("node:sqlite"), "{err}");
+        assert!(!marker.exists(), "the tests were started with a node that still has node:sqlite");
+        let _ = std::fs::remove_dir_all(&bin);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     // The check that runs before every test run: a node that still has node:sqlite is refused. The script must tell
@@ -810,17 +880,17 @@ mod run_tests_tests {
     }
 
     #[test]
-    fn node_is_started_through_sandbox_exec_with_the_no_network_profile() {
-        let cmd = sandboxed_node("/app/path");
+    fn node_is_started_through_sandbox_exec_with_the_profile_it_is_given() {
+        let cmd = sandboxed_node("/app/path", "(version 1)(deny network*)");
         assert_eq!(cmd.get_program(), SANDBOX_EXEC);
-        assert_eq!(args_of(&cmd), vec!["-p".to_string(), NO_NETWORK_PROFILE.to_string(), "node".to_string()]);
+        assert_eq!(args_of(&cmd), vec!["-p".to_string(), "(version 1)(deny network*)".to_string(), "node".to_string()]);
     }
 
     #[test]
     fn the_node_commands_get_only_the_app_path() {
         let files = vec!["a.test.js".to_string()];
-        let plain = sandboxed_node("/app/path");
-        let tests = node_test_command("/box", "--test-isolation=none", &files, "/app/path");
+        let plain = sandboxed_node("/app/path", "(version 1)");
+        let tests = node_test_command("/box", "--test-isolation=none", &files, "/app/path", "(version 1)");
         for cmd in [&plain, &tests] {
             assert_eq!(envs_of(cmd), vec![("PATH".to_string(), Some("/app/path".to_string()))]);
         }
@@ -829,10 +899,10 @@ mod run_tests_tests {
     #[test]
     fn the_test_command_uses_the_flag_it_is_given_and_lists_exactly_the_given_files() {
         let files = vec!["a.test.js".to_string(), "deep/b.test.js".to_string()];
-        let cmd = node_test_command("/box", "--experimental-test-isolation=none", &files, "/app/path");
+        let cmd = node_test_command("/box", "--experimental-test-isolation=none", &files, "/app/path", "(version 1)(deny network*)");
         assert_eq!(cmd.get_program(), SANDBOX_EXEC);
         let args = args_of(&cmd);
-        assert_eq!(&args[..3], &["-p".to_string(), NO_NETWORK_PROFILE.to_string(), "node".to_string()]);
+        assert_eq!(&args[..3], &["-p".to_string(), "(version 1)(deny network*)".to_string(), "node".to_string()]);
         assert!(args.contains(&"--permission".to_string()), "{args:?}");
         assert!(args.contains(&"--allow-fs-read=/box".to_string()), "{args:?}");
         assert!(args.contains(&"--allow-fs-write=/box".to_string()), "{args:?}");
