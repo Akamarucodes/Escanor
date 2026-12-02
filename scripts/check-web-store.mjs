@@ -239,6 +239,44 @@ check('reading never writes: loading an empty or a filled store leaves the stora
 });
 check('createWebStore needs a storage with getItem, setItem and removeItem', () => msg(() => createWebStore({})) !== null && msg(() => createWebStore()) !== null && msg(() => createWebStore({ storage: { getItem() {} } })) !== null);
 
+// ---------- hardening found by the mutation run (added with the green commit) ----------
+const rawBlob = (o) => JSON.stringify(Object.assign({ version: 1, nextId: 3, chats: [], meta: {} }, o));
+const refusedAndKept = (raw) => { const storage = makeStorage({ [DATA_KEY]: raw }); const m = msg(() => createWebStore({ storage }).loadState()); return m !== null && /could not be read/i.test(m) && storage.m.get(DATA_KEY) === raw; };
+check('data with a missing, zero or text version is refused and kept', () => [{ version: undefined }, { version: 0 }, { version: '1' }, { version: 1.5 }].every((o) => refusedAndKept(rawBlob(o))));
+check('data with chats missing or a bad settings entry is refused and kept', () => refusedAndKept(JSON.stringify({ version: 1, nextId: 1, meta: {} })) && refusedAndKept(rawBlob({ meta: 5 })) && refusedAndKept(rawBlob({ meta: [] })) && refusedAndKept(rawBlob({ nextId: 0 })));
+check('a damaged chat is refused and kept, whichever field is wrong (id, title, msgs, or the chat itself)', () =>
+  [[5], [{ id: '1', title: 't', msgs: [] }], [{ id: 1, title: 5, msgs: [] }], [{ id: 1, title: 't', msgs: {} }], [{ id: 1.5, title: 't', msgs: [] }], [{ title: 't', msgs: [] }]].every((chats) => refusedAndKept(rawBlob({ chats }))));
+check('a damaged message is refused and kept, whichever field is wrong (r, t, steps, a step, or the message itself)', () => {
+  const chat = (m) => ({ id: 1, title: 't', msgs: [m] });
+  return [5, { r: 1, t: 'x', steps: [] }, { r: 'u', t: 1, steps: [] }, { r: 'u', t: 'x', steps: 'no' }, { r: 'u', t: 'x', steps: ['ok', 2] }, { r: 'u', steps: [] }].every((m) => refusedAndKept(rawBlob({ chats: [chat(m)] })));
+});
+check('a newer-version refusal names both versions', () => {
+  const storage = makeStorage({ [DATA_KEY]: JSON.stringify({ version: 2, nextId: 1, chats: [], meta: {} }) });
+  const m = msg(() => createWebStore({ storage }).loadState()); return m !== null && m.includes('data version 2') && m.includes('knows 1');
+});
+check('createWebStore refuses a storage that lacks any one of the three methods', () => {
+  const full = { getItem() { return null; }, setItem() {}, removeItem() {} };
+  return ['getItem', 'setItem', 'removeItem'].every((k) => { const s = { ...full, [k]: 5 }; return msg(() => createWebStore({ storage: s })) !== null; });
+});
+check('a browser error that is not an Error (a plain string) or has no message still shows up in the sentence', () => {
+  const { store, storage } = fresh(); storage.failSet = 'boom-string'; const a = msg(() => store.createChat('x'));
+  storage.failSet = new Error(''); const b = msg(() => store.createChat('x')); storage.failSet = null;
+  return a !== null && a.includes('boom-string') && b !== null && /could not save/i.test(b);
+});
+check('a browser that refuses to remove a key says so and the key stays reported as saved', () => {
+  const { store, storage } = fresh(); store.saveKey('gemini', 'abc'); storage.removeItem = () => { throw new Error('no-remove'); };
+  const m = msg(() => store.removeKey('gemini')); return m !== null && m.includes('no-remove') && store.keySaved('gemini') === true;
+});
+check('a message for a missing chat repeats at most 40 characters of a strange id', () => {
+  const { store } = fresh(); const m = msg(() => store.addMessage('y'.repeat(100), user('x'))); return m !== null && m.includes('y'.repeat(40)) && !m.includes('y'.repeat(41));
+});
+check('a saved workspace ID that is not valid any more is not sent: workspaceIdFor gives exactly null', () => {
+  const { store, storage } = fresh(); store.setWorkspaceId('wrk_ok');
+  const data = JSON.parse(storage.m.get(DATA_KEY)); data.meta.workspace_id = 'bad id!'; storage.m.set(DATA_KEY, JSON.stringify(data));
+  return store.workspaceIdFor('claude') === null;
+});
+check('a blank saved workspace ID gives exactly null for Claude', () => { const { store } = fresh(); store.setWorkspaceId('x'); store.setWorkspaceId(''); return store.workspaceIdFor('claude') === null; });
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- The first pieces of a browser version of Escanor, in a new `web/` folder that is not part of the desktop app: the provider table and the key rules (`web/providers.js`) and a store that keeps chats, open tabs and settings in the browser's localStorage with the same answers as the desktop database (`web/store.js`). It is not usable yet. The browser version offers Gemini and Claude only; OpenAI stays desktop-only until a browser call to it has been shown to work.
 
 ## 0.3.3 - 2026-12-01
 

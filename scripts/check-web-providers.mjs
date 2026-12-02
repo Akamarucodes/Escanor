@@ -99,6 +99,15 @@ check('providerViews lists every provider in order with exactly the fields Setti
 });
 check('providerViews never carries an address or a key', () => !JSON.stringify(providerViews('gemini', () => true)).match(/https:|host|models|smart/i));
 
+// ---------- hardening found by the mutation run (added with the green commit) ----------
+check('nothing at all (null, undefined) is a blank key and a blank workspace ID, never the text "null" or "undefined"', () =>
+  msg(() => cleanKey(null)) === 'Paste your API key first.' && msg(() => cleanKey(undefined)) === 'Paste your API key first.' && cleanWorkspaceId(null) === null && cleanWorkspaceId(undefined) === null);
+check('the missing-key message with no reason has empty brackets and a long reason is cut at exactly 200 characters', () => {
+  const none = missingKeyMessage('Google Gemini', undefined), nul = missingKeyMessage('Google Gemini', null), long = missingKeyMessage('Google Gemini', 'r'.repeat(300));
+  return none.endsWith('under API key. ()') && nul.endsWith('under API key. ()') && long.includes('(' + 'r'.repeat(200) + ')') && !long.includes('r'.repeat(201));
+});
+check('the "too long" refusal says the limit (300)', () => (msg(() => cleanKey('a'.repeat(301))) || '').includes('more than 300 characters'));
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
