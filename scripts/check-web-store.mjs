@@ -1,0 +1,245 @@
+// Behaviour tests for the web version's store (web/store.js, P83). In the desktop app the chats, the open tabs and the settings live in SQLite behind
+// src-tauri/src/store.rs; in the browser they live in localStorage. The window code (src/*.js) was written against the Rust answers, so this store must
+// give the same shapes: chats newest first with their messages oldest first, ids that are never reused, a deleted chat dropped from the open tabs, "master"
+// on unless switched off. It also has to be safe in a browser: two tabs share the data (so nothing is cached), a failed write changes nothing, and
+// damaged or newer data is refused instead of being overwritten.
+let mod;
+try {
+  mod = await import('../web/store.js');
+} catch (e) {
+  console.log('FAIL could not load web/store.js: ' + e.message);
+  process.exit(1);
+}
+const { createWebStore, DATA_KEY, keyStorageKey } = mod;
+
+const checks = [];
+function check(name, fn) {
+  let ok = false;
+  try { ok = fn() === true; } catch (e) { console.log('     threw: ' + (e && e.stack || e)); }
+  checks.push([name, ok]);
+}
+const msg = (fn) => { try { fn(); return null; } catch (e) { return String(e && e.message !== undefined ? e.message : e); } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// A stand-in for localStorage: the same three methods, with a switch that makes writes fail like a full or blocked browser store.
+function makeStorage(initial) {
+  const m = new Map(Object.entries(initial || {}));
+  const s = {
+    m, failSet: null, writes: 0,
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem(k, v) { if (s.failSet) throw s.failSet; s.writes++; m.set(k, String(v)); },
+    removeItem: (k) => { m.delete(k); }
+  };
+  return s;
+}
+const fresh = () => { const storage = makeStorage(); return { storage, store: createWebStore({ storage }) }; };
+const user = (t) => ({ r: 'u', t, steps: [], ev: null });
+const bot = (t, extra) => ({ r: 'b', t, steps: ['Analyzed x'], ev: { rows: [1] }, ...(extra || {}) });
+
+// ---------- chats ----------
+check('an empty store loads as no chats, no open tabs, no active chat', () => same(fresh().store.loadState(), { chats: [], open: [], active: null }));
+check('createChat gives 1, 2, 3 and the chats load newest first', () => {
+  const { store } = fresh();
+  const a = store.createChat('first'), b = store.createChat('second'), c = store.createChat('third');
+  return a === 1 && b === 2 && c === 3 && same(store.loadState().chats.map((x) => x.title), ['third', 'second', 'first']);
+});
+check('an id is never used again, even after the newest chat is deleted', () => {
+  const { store } = fresh();
+  store.createChat('a'); const b = store.createChat('b'); store.deleteChat(b);
+  return store.createChat('c') === 3;
+});
+check('messages load oldest first inside their chat, with the fields r, t, steps and ev', () => {
+  const { store } = fresh(); const id = store.createChat('chat');
+  store.addMessage(id, user('hello')); store.addMessage(id, bot('hi master'));
+  const m = store.loadState().chats[0].msgs;
+  return same(m, [user('hello'), bot('hi master')]);
+});
+check('a message saved without ev loads with ev null, and ev round-trips deep', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, { r: 'u', t: 'x', steps: [] });
+  store.addMessage(id, { r: 'b', t: 'y', steps: ['s'], ev: { a: { b: [1, 2, { c: null }] } } });
+  const m = store.loadState().chats[0].msgs;
+  return m[0].ev === null && same(m[1].ev, { a: { b: [1, 2, { c: null }] } });
+});
+check('messages of different chats stay apart', () => {
+  const { store } = fresh(); const a = store.createChat('a'), b = store.createChat('b');
+  store.addMessage(a, user('in a')); store.addMessage(b, user('in b1')); store.addMessage(b, user('in b2'));
+  const s = store.loadState();
+  return s.chats.find((c) => c.id === a).msgs.length === 1 && s.chats.find((c) => c.id === b).msgs.length === 2;
+});
+check('a message for a chat that does not exist is refused and nothing is saved', () => {
+  const { store, storage } = fresh(); store.createChat('a'); const before = storage.m.get(DATA_KEY);
+  const m = msg(() => store.addMessage(7, user('lost')));
+  return m !== null && /chat/i.test(m) && storage.m.get(DATA_KEY) === before;
+});
+check('a malformed message is refused (not an object, r or t not text, steps not a list of text)', () => {
+  const { store } = fresh(); const id = store.createChat('a');
+  const bad = [null, 'x', 5, { r: 1, t: 'x', steps: [] }, { r: 'u', t: 5, steps: [] }, { r: 'u', t: 'x', steps: 'no' }, { r: 'u', t: 'x', steps: [1] }];
+  return bad.every((b) => msg(() => store.addMessage(id, b)) !== null) && store.loadState().chats[0].msgs.length === 0;
+});
+check('renameChat changes the title; renaming a chat that does not exist is not an error', () => {
+  const { store } = fresh(); const id = store.createChat('old');
+  store.renameChat(id, 'new');
+  return store.loadState().chats[0].title === 'new' && msg(() => store.renameChat(99, 'x')) === null;
+});
+check('a title must be text', () => { const { store } = fresh(); return msg(() => store.createChat(5)) !== null && msg(() => store.renameChat(1, null)) !== null; });
+check('deleteChat returns true and removes the chat with its messages; an unknown id returns false', () => {
+  const { store } = fresh(); const a = store.createChat('a'); store.addMessage(a, user('x'));
+  return store.deleteChat(a) === true && same(store.loadState().chats, []) && store.deleteChat(a) === false && store.deleteChat(42) === false;
+});
+
+// ---------- tabs ----------
+check('setTabs is remembered: open list and active chat', () => {
+  const { store } = fresh(); const a = store.createChat('a'), b = store.createChat('b');
+  store.setTabs([a, b], b);
+  const s = store.loadState(); return same(s.open, [a, b]) && s.active === b;
+});
+check('setTabs accepts no active chat (null) and refuses ids that are not whole numbers', () => {
+  const { store } = fresh();
+  store.setTabs([1], null);
+  return store.loadState().active === null && msg(() => store.setTabs(['1'], null)) !== null && msg(() => store.setTabs([1.5], null)) !== null && msg(() => store.setTabs('x', null)) !== null && msg(() => store.setTabs([1], 'a')) !== null;
+});
+check('deleting a chat removes it from the open tabs and clears active when it was the active one', () => {
+  const { store } = fresh(); const a = store.createChat('a'), b = store.createChat('b');
+  store.setTabs([a, b], b); store.deleteChat(b);
+  const s = store.loadState(); return same(s.open, [a]) && s.active === null;
+});
+check('deleting a chat that is not active keeps the active chat', () => {
+  const { store } = fresh(); const a = store.createChat('a'), b = store.createChat('b');
+  store.setTabs([a, b], a); store.deleteChat(b);
+  const s = store.loadState(); return same(s.open, [a]) && s.active === a;
+});
+check('deleting a chat before any tabs were saved leaves tabs empty and does not invent any', () => {
+  const { store } = fresh(); const a = store.createChat('a'); store.deleteChat(a);
+  return same(store.loadState(), { chats: [], open: [], active: null });
+});
+
+// ---------- settings ----------
+check('"master" is on until it is switched off, and the choice is kept either way', () => {
+  const { store } = fresh();
+  const first = store.getCallMaster(); store.setCallMaster(false); const off = store.getCallMaster(); store.setCallMaster(true);
+  return first === true && off === false && store.getCallMaster() === true;
+});
+check('setCallMaster takes a boolean only', () => msg(() => fresh().store.setCallMaster('yes')) !== null);
+check('the provider is Gemini until another is chosen; the choice is kept', () => {
+  const { store } = fresh(); const first = store.selectedProviderId(); store.setProvider('claude');
+  return first === 'gemini' && store.selectedProviderId() === 'claude';
+});
+check('an unknown provider is refused and the old choice stays; a stale saved choice (openai) falls back to Gemini', () => {
+  const { store, storage } = fresh(); store.setProvider('claude');
+  const m = msg(() => store.setProvider('openai'));
+  const data = JSON.parse(storage.m.get(DATA_KEY)); data.meta.provider = 'openai'; storage.m.set(DATA_KEY, JSON.stringify(data));
+  return m === 'unknown provider: openai' && store.selectedProviderId() === 'gemini';
+});
+check('the workspace ID is kept for Claude only and cleaned like the desktop app; blank clears it', () => {
+  const { store } = fresh();
+  const none = store.getWorkspace();
+  store.setProvider('claude'); store.setWorkspaceId('  wrk_1 ');
+  const on = store.getWorkspace(); const bad = msg(() => store.setWorkspaceId('a b'));
+  store.setWorkspaceId('   ');
+  const cleared = store.getWorkspace();
+  store.setProvider('gemini'); store.setWorkspaceId('wrk_2');
+  return same(none, { offered: false, value: '' }) && same(on, { offered: true, value: 'wrk_1' }) && bad !== null && same(cleared, { offered: true, value: '' }) && same(store.getWorkspace(), { offered: false, value: '' });
+});
+check('workspaceIdFor gives the saved ID only for Claude and null otherwise', () => {
+  const { store } = fresh(); store.setWorkspaceId('wrk_9');
+  return store.workspaceIdFor('claude') === 'wrk_9' && store.workspaceIdFor('gemini') === null;
+});
+
+// ---------- keys ----------
+check('a key is saved per provider, trimmed, and reported as saved; the other provider has none', () => {
+  const { store } = fresh();
+  const before = store.keySaved('gemini'); store.saveKey('gemini', '  AIzaTestKey123\n');
+  return before === false && store.keySaved('gemini') === true && store.keySaved('claude') === false && store.loadKey('gemini') === 'AIzaTestKey123';
+});
+check('listProviders reports key_saved for each provider and marks the selected one', () => {
+  const { store } = fresh(); store.saveKey('claude', 'sk-ant-test'); store.setProvider('claude');
+  const v = store.listProviders();
+  return v.length === 2 && v[0].id === 'gemini' && v[0].key_saved === false && v[0].selected === false && v[1].id === 'claude' && v[1].key_saved === true && v[1].selected === true;
+});
+check('keyStatus, saveSelectedKey and removeSelectedKey work on the chosen provider', () => {
+  const { store } = fresh(); store.setProvider('claude');
+  const a = store.keyStatus(); store.saveSelectedKey('sk-ant-x'); const b = store.keyStatus(); const gemini = store.keySaved('gemini');
+  store.removeSelectedKey();
+  return a === false && b === true && gemini === false && store.keyStatus() === false;
+});
+check('a refused key saves nothing and the message never repeats it', () => {
+  const { store, storage } = fresh();
+  const m = msg(() => store.saveKey('gemini', 'LEAK ME PLEASE'));
+  return m !== null && !m.includes('LEAK') && store.keySaved('gemini') === false && storage.m.size === 0;
+});
+check('saveKey for an unknown provider is refused', () => msg(() => fresh().store.saveKey('openai', 'abc')) === 'unknown provider: openai');
+check('removing a key that is not there is not an error, and removing clears it', () => {
+  const { store } = fresh();
+  const ok1 = msg(() => store.removeKey('gemini')) === null; store.saveKey('gemini', 'abc'); store.removeKey('gemini');
+  return ok1 && store.keySaved('gemini') === false;
+});
+check('loadKey without a saved key says which provider needs one and where to add it', () => {
+  const m = msg(() => fresh().store.loadKey('claude'));
+  return m !== null && m.includes('No Anthropic Claude API key is available.') && m.includes('Settings') && !m.includes('Gemini');
+});
+check('keys live under their own storage entries and never inside the chat data', () => {
+  const { store, storage } = fresh(); const id = store.createChat('c'); store.addMessage(id, user('hello'));
+  store.saveKey('gemini', 'AIzaSECRETVALUE'); store.saveKey('claude', 'sk-ant-SECRETVALUE');
+  return !storage.m.get(DATA_KEY).includes('SECRETVALUE') && storage.m.get(keyStorageKey('gemini')) === 'AIzaSECRETVALUE' && storage.m.get(keyStorageKey('claude')) === 'sk-ant-SECRETVALUE' && keyStorageKey('gemini') !== keyStorageKey('claude');
+});
+check('the key is never part of loadState, listProviders or the workspace answer', () => {
+  const { store } = fresh(); store.saveKey('gemini', 'AIzaSECRETVALUE'); store.createChat('c');
+  return !JSON.stringify([store.loadState(), store.listProviders(), store.getWorkspace(), store.keyStatus()]).includes('SECRETVALUE');
+});
+
+// ---------- the desktop-only lists ----------
+check('there are no saved analyses and no activity log in the browser: both lists are empty', () => { const { store } = fresh(); return same(store.listAnalyses(), []) && same(store.listActions(), []); });
+
+// ---------- the browser store itself ----------
+check('a second store over the same storage sees the same data (two tabs share it, nothing is cached)', () => {
+  const storage = makeStorage(); const one = createWebStore({ storage }), two = createWebStore({ storage });
+  const id = one.createChat('from one'); two.addMessage(id, user('from two')); const id2 = two.createChat('two again');
+  return id === 1 && id2 === 2 && one.loadState().chats.length === 2 && one.loadState().chats.find((c) => c.id === 1).msgs.length === 1;
+});
+check('a write the browser refuses (storage full) throws a readable message and changes nothing', () => {
+  const { store, storage } = fresh(); store.createChat('kept'); const before = storage.m.get(DATA_KEY);
+  const e = new Error('The quota has been exceeded.'); e.name = 'QuotaExceededError'; storage.failSet = e;
+  const m = msg(() => store.createChat('lost'));
+  storage.failSet = null;
+  return m !== null && /could not save/i.test(m) && m.includes('quota') && storage.m.get(DATA_KEY) === before && same(store.loadState().chats.map((c) => c.title), ['kept']);
+});
+check('a refused write of a key throws and the key is not reported as saved', () => {
+  const { store, storage } = fresh(); storage.failSet = new Error('blocked');
+  const m = msg(() => store.saveKey('gemini', 'abc')); storage.failSet = null;
+  return m !== null && /could not save/i.test(m) && store.keySaved('gemini') === false;
+});
+check('storage that throws when read is reported, not hidden', () => {
+  const storage = { getItem() { throw new Error('denied'); }, setItem() {}, removeItem() {} };
+  const m = msg(() => createWebStore({ storage }).loadState());
+  return m !== null && m.includes('denied');
+});
+check('damaged saved data is refused with a readable message and is NOT overwritten', () => {
+  const storage = makeStorage({ [DATA_KEY]: '{"version":1,"chats":[' });
+  const store = createWebStore({ storage });
+  const read = msg(() => store.loadState()); const write = msg(() => store.createChat('x'));
+  return read !== null && /could not be read/i.test(read) && write !== null && storage.m.get(DATA_KEY) === '{"version":1,"chats":[';
+});
+check('data of the wrong shape is refused the same way (not an object, chats not a list)', () => {
+  return ['[]', '5', 'null', '{"version":1,"chats":{}}', '{"version":1,"chats":[],"nextId":"x"}'].every((raw) => {
+    const storage = makeStorage({ [DATA_KEY]: raw }); const m = msg(() => createWebStore({ storage }).loadState());
+    return m !== null && /could not be read/i.test(m) && storage.m.get(DATA_KEY) === raw;
+  });
+});
+check('data written by a newer version is refused (and kept) with the same sentence the desktop app uses', () => {
+  const raw = JSON.stringify({ version: 2, nextId: 1, chats: [], meta: {} }); const storage = makeStorage({ [DATA_KEY]: raw });
+  const m = msg(() => createWebStore({ storage }).loadState());
+  return m !== null && m.includes('newer version of Escanor') && m.includes('update') && storage.m.get(DATA_KEY) === raw;
+});
+check('the first write stamps the data with version 1', () => { const { store, storage } = fresh(); store.createChat('a'); return JSON.parse(storage.m.get(DATA_KEY)).version === 1; });
+check('reading never writes: loading an empty or a filled store leaves the storage as it was', () => {
+  const { store, storage } = fresh(); store.loadState(); store.getCallMaster(); store.selectedProviderId(); store.listProviders(); store.keyStatus();
+  const empty = storage.writes === 0; store.createChat('a'); const w = storage.writes; store.loadState(); store.listProviders();
+  return empty && storage.writes === w;
+});
+check('createWebStore needs a storage with getItem, setItem and removeItem', () => msg(() => createWebStore({})) !== null && msg(() => createWebStore()) !== null && msg(() => createWebStore({ storage: { getItem() {} } })) !== null);
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);

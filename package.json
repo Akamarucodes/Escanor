@@ -75,6 +75,8 @@
     "check:cards-ui": "node scripts/check-cards-ui.mjs",
     "check:cards-wiring": "node scripts/check-cards-wiring.mjs",
     "check:persona-ctl": "node scripts/check-persona-ctl.mjs",
+    "check:web-providers": "node scripts/check-web-providers.mjs",
+    "check:web-store": "node scripts/check-web-store.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
