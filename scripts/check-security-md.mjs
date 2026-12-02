@@ -48,6 +48,7 @@ const checks = [
   ['protected: sandbox-exec also denies signals to other processes, file writes outside the sandbox folder, and reads of /Users and /Volumes (except the sandbox folder and the Node install)', has(/signals? to other (processes|programs)/i) && has(/writes? outside/i) && has(/\/Users/) && has(/\/Volumes/)],
   ['it says Node\'s permission model is not a security boundary against malicious code and sandbox-exec is the real boundary', has(/permission model[^.]*(not|isn't)[^.]*(boundary|security)/i) && has(/sandbox-exec[^.]*(real|actual)|(real|actual)[^.]*sandbox-exec/i)],
   ['limit: test code can still read system files outside /Users and /Volumes, and sandbox-exec is marked deprecated by Apple', has(/system (files|folders)/i) && has(/deprecated/i)],
+  ['limit: on Google\'s unpaid Gemini tier Google may use what is sent to improve its products and human reviewers may read it, and a key with a billing-enabled project is a paid service', (() => { const k = (text.split(/^## Known limits\s*$/m)[1] || ''); return /unpaid/i.test(k) && /Gemini/.test(k) && /human reviewers/i.test(k) && /improve/i.test(k) && /billing/i.test(k); })()],
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
 ];
 
