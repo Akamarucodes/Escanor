@@ -79,6 +79,7 @@
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
     "check:security-md": "node scripts/check-security-md.mjs",
+    "check:license": "node scripts/check-license.mjs",
     "check:changelog": "node scripts/check-changelog.mjs",
     "check:rea-pin": "node scripts/check-rea-pin.mjs",
     "verify:rea-pin": "node scripts/check-rea-pin-online.mjs",
