@@ -20,6 +20,7 @@ If you find a security problem, please do not post the details in a public issue
 
 These are real gaps in the current version. They are listed so you can decide what to trust.
 
+- **On Google's unpaid Gemini tier, Google may use and read what you send.** Google's Gemini API Additional Terms (effective March 23, 2026) say that for the unpaid quota Google uses submitted content to improve its products and human reviewers may read it; a project with an active billing account is a paid service instead, and users in the European Economic Area, Switzerland or the United Kingdom get the paid-service terms. Escanor cannot tell which tier a key is on. Do not send sensitive, confidential or personal content through a free key.
 - **The API key files are not encrypted, and the app does not use the macOS Keychain.** An older version kept keys in the Keychain, and macOS asked for the login password again and again because the app is not signed. Now any program that runs as your macOS user can read a key file, and a backup or copy of the folder contains the keys. Remove a key in Settings when you stop using the app, and prefer a key with a spend limit where your provider offers one.
 - **The network denial and the other `sandbox-exec` limits cover only the test run.** Analyses (REA through `npx`) and your model requests use the network normally.
 - **Test code can still read system files.** The profile hides your home folder and external drives, not the rest of the disk: system files such as `/etc/hosts` stay readable because Node and macOS need them.

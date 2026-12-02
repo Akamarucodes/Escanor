@@ -180,6 +180,8 @@ Escanor's own code (the Rust app, the voice helper and the page) names only the 
 | The npm registry (`npx -y rea-agents@6.8.0`) | When an analysis starts and the pinned REA version is not cached | The request to download the package; the analysed folder stays on your Mac |
 | huggingface.co (Piper voices, Whisper model) and PyPI (`pip`) | Only when you click Install voice components in Settings | The download requests |
 
+**Gemini free tier.** Google's Gemini API Additional Terms (effective March 23, 2026, https://ai.google.dev/gemini-api/terms) say that when you use the unpaid quota (a key from Google AI Studio without an active billing account), Google uses the content you submit and the replies to improve its products, and human reviewers may read, annotate and process it. Do not send sensitive, confidential or personal content through such a key, including attached files and saved facts. The same terms say that a project with an active Cloud Billing account is a paid service, and that people in the European Economic Area, Switzerland or the United Kingdom get the paid-service data terms for all services. Escanor cannot see which tier a key is on, so read the current terms yourself.
+
 The interface fonts ship inside the app, so the window asks the web for nothing at launch. The window also carries a content-security policy that allows only the app's own files and Tauri's IPC.
 
 ## Known limits
