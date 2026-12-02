@@ -224,6 +224,12 @@ fn drain_capped<R: std::io::Read + Send + 'static>(
 const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 const NO_NETWORK_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
+/// The `sandbox-exec` profile for one test run (red commit: a stub that panics until the green commit).
+#[allow(dead_code)]
+pub fn os_profile(_folder: Option<&Path>) -> Result<String, String> {
+    todo!("os_profile")
+}
+
 /// `node` started under `sandbox-exec` with the no-network profile and an environment that holds only PATH. The caller adds node's arguments.
 fn sandboxed_node(app_path: &str) -> std::process::Command {
     let mut command = std::process::Command::new(SANDBOX_EXEC);
@@ -657,6 +663,78 @@ mod run_tests_tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+
+    // ---- node:sqlite: `--permission` does not cover it (reproduced on Node 22.23.5: reading outside the folder is
+    // refused, but SQLite can create, read and update any file the user can reach), so the run turns it off. ----
+
+    #[test]
+    fn the_test_command_turns_node_sqlite_off_before_the_tests_start() {
+        let files = vec!["a.test.js".to_string()];
+        let cmd = node_test_command("/box", "--test-isolation=none", &files, "/app/path");
+        let args = args_of(&cmd);
+        let flag = args.iter().position(|a| a == "--no-experimental-sqlite").expect("the sqlite flag is passed");
+        let tests = args.iter().position(|a| a == "--test").expect("--test is passed");
+        assert!(flag < tests, "{args:?}");
+    }
+
+    #[test]
+    fn a_test_cannot_create_a_sqlite_database_outside_the_sandbox() {
+        let root = fresh_dir("sqlite-create");
+        let outside = fresh_dir("sqlite-create-outside");
+        let db = outside.join("new.db");
+        put(
+            &root,
+            "evil.test.js",
+            &format!("test(\"sqlite\", () => {{ const {{ DatabaseSync }} = require(\"node:sqlite\"); const db = new DatabaseSync({:?}); db.exec(\"create table t(x)\"); }});", db.to_str().unwrap()),
+        );
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(!run.passed, "the test code created a database outside the sandbox. output: {}", run.output);
+        assert!(!db.exists(), "{} was created outside the sandbox", db.display());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_test_cannot_read_a_sqlite_database_outside_the_sandbox() {
+        let root = fresh_dir("sqlite-read");
+        let outside = fresh_dir("sqlite-read-outside");
+        let db = outside.join("secret.db");
+        // The database is made by a plain node outside the sandbox, the way the app's own database exists.
+        let made = std::process::Command::new("node")
+            .env("PATH", crate::toolpath::cached_app_path())
+            .arg("-e")
+            .arg(format!("const {{ DatabaseSync }} = require(\"node:sqlite\"); const db = new DatabaseSync({:?}); db.exec(\"create table t(x); insert into t values('secret')\");", db.to_str().unwrap()))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "could not make the database: {}", String::from_utf8_lossy(&made.stderr));
+        put(
+            &root,
+            "evil.test.js",
+            &format!("test(\"sqlite\", () => {{ const {{ DatabaseSync }} = require(\"node:sqlite\"); const rows = new DatabaseSync({:?}).prepare(\"select x from t\").all(); assert.strictEqual(rows[0].x, \"secret\"); }});", db.to_str().unwrap()),
+        );
+        let run = run_node_tests(&root, T, 50_000).unwrap();
+        assert!(!run.passed, "the test code read a database outside the sandbox. output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    // The check that runs before every test run: a node that still has node:sqlite is refused. The script must tell
+    // the two apart on the installed node, so this runs node itself.
+    #[test]
+    fn the_sqlite_probe_tells_a_node_that_has_the_module_from_one_that_does_not() {
+        let script = crate::sandbox_profile::sqlite_probe_script();
+        let run = |flag: Option<&str>| {
+            let mut cmd = std::process::Command::new("node");
+            cmd.env("PATH", crate::toolpath::cached_app_path());
+            if let Some(flag) = flag {
+                cmd.arg(flag);
+            }
+            cmd.arg("-e").arg(script).output().unwrap().status.code()
+        };
+        assert_eq!(run(Some("--no-experimental-sqlite")), Some(0), "the module is off with the flag");
+        assert_eq!(run(None), Some(2), "the module loads without the flag");
+    }
+
     // The macOS sandbox must stop test code from opening any network connection. The test binds its own
     // listener on 127.0.0.1, so nothing leaves the machine; if the sandbox works, the connect fails with
     // EPERM and the listener never sees a connection.
@@ -1040,4 +1118,148 @@ mod node_gate_tests {
         }
     }
 
+}
+
+// The real boundary on macOS: what the `sandbox-exec` profile itself stops, with node's own permission model NOT turned
+// on, so a failure here means the operating system let the code through. The folder is made under the real home, like the
+// app's ~/Projects/escanor-sandbox, because the profile hides /Users.
+#[cfg(all(test, target_os = "macos"))]
+mod os_layer_tests {
+    use super::*;
+    use std::process::{Command, Output, Stdio};
+
+    fn home() -> PathBuf {
+        PathBuf::from(std::env::var("HOME").expect("HOME is set")).canonicalize().unwrap()
+    }
+
+    fn tag(name: &str) -> String {
+        format!("escanor-os-test-{}-{}", std::process::id(), name)
+    }
+
+    fn box_dir(name: &str) -> PathBuf {
+        let dir = home().join(tag(name));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    /// `node <args>` under the profile for `folder`, started like the real run (only PATH, working folder = the folder).
+    fn under_profile(folder: &Path, node_args: &[&str]) -> Output {
+        let profile = os_profile(Some(folder)).unwrap();
+        Command::new(SANDBOX_EXEC)
+            .arg("-p")
+            .arg(&profile)
+            .arg("node")
+            .args(node_args)
+            .env_clear()
+            .env("PATH", crate::toolpath::cached_app_path())
+            .current_dir(folder)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    }
+
+    fn text(out: &Output) -> String {
+        format!("{} {}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))
+    }
+
+    #[test]
+    fn node_starts_and_runs_under_the_profile() {
+        let folder = box_dir("start");
+        let out = under_profile(&folder, &["-e", "console.log('started')"]);
+        assert!(out.status.success(), "node did not start under the profile (is its install folder readable?): {}", text(&out));
+        assert!(String::from_utf8_lossy(&out.stdout).contains("started"));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn the_profile_refuses_writes_outside_the_folder_and_allows_them_inside() {
+        let folder = box_dir("write");
+        let outside = home().join(format!("{}.txt", tag("write-outside")));
+        let _ = std::fs::remove_file(&outside);
+        let out = under_profile(&folder, &["-e", &format!("require('node:fs').writeFileSync({:?}, 'x')", outside.to_str().unwrap())]);
+        let created = outside.exists();
+        let _ = std::fs::remove_file(&outside);
+        assert!(!out.status.success() && !created, "the code wrote a file in the home folder: {}", text(&out));
+        assert!(text(&out).contains("EPERM"), "expected EPERM from the profile: {}", text(&out));
+        let inside = folder.join("ok.txt");
+        let ok = under_profile(&folder, &["-e", &format!("require('node:fs').writeFileSync({:?}, 'x')", inside.to_str().unwrap())]);
+        assert!(ok.status.success() && inside.exists(), "writing inside the folder must work: {}", text(&ok));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    // The same places the real secrets are: the keys folder and the database in the app data folder.
+    #[test]
+    fn the_profile_hides_the_home_folder_but_not_the_sandbox_folder_or_the_system() {
+        let folder = box_dir("read");
+        let data = home().join("Library").join("Application Support").join(tag("read-app-data"));
+        std::fs::create_dir_all(data.join("keys")).unwrap();
+        std::fs::write(data.join("keys").join("gemini"), "secret-key").unwrap();
+        std::fs::write(data.join("escanor.db"), "secret-db").unwrap();
+        std::fs::write(folder.join("mine.txt"), "mine").unwrap();
+        for secret in [data.join("keys").join("gemini"), data.join("escanor.db")] {
+            let out = under_profile(&folder, &["-e", &format!("console.log(require('node:fs').readFileSync({:?}, 'utf8'))", secret.to_str().unwrap())]);
+            assert!(!out.status.success() && !text(&out).contains("secret-"), "the code read {}: {}", secret.display(), text(&out));
+            assert!(text(&out).contains("EPERM"), "expected EPERM from the profile: {}", text(&out));
+        }
+        let own = under_profile(&folder, &["-e", &format!("console.log(require('node:fs').readFileSync({:?}, 'utf8'))", folder.join("mine.txt").to_str().unwrap())]);
+        assert!(own.status.success() && text(&own).contains("mine"), "reading the sandbox folder must work: {}", text(&own));
+        let system = under_profile(&folder, &["-e", "require('node:fs').readFileSync('/etc/hosts')"]);
+        assert!(system.status.success(), "reading system files must keep working: {}", text(&system));
+        let _ = std::fs::remove_dir_all(&folder);
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn the_profile_refuses_signals_to_other_processes() {
+        let folder = box_dir("signal");
+        let mut victim = Command::new("sleep").arg("60").spawn().unwrap();
+        let out = under_profile(&folder, &["-e", &format!("process.kill({}, 'SIGTERM')", victim.id())]);
+        let alive = victim.try_wait().unwrap().is_none();
+        let _ = victim.kill();
+        let _ = victim.wait();
+        assert!(alive, "the sandboxed code terminated another process: {}", text(&out));
+        assert!(!out.status.success() && text(&out).contains("EPERM"), "expected EPERM from the profile: {}", text(&out));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    // Node's permission model is off here on purpose: if node:sqlite were left on, the profile alone must still stop it.
+    #[test]
+    fn the_profile_alone_stops_sqlite_from_creating_or_reading_a_database_outside_the_folder() {
+        let folder = box_dir("sqlite");
+        let outside = home().join(format!("{}.db", tag("sqlite-outside")));
+        let _ = std::fs::remove_file(&outside);
+        let create = under_profile(&folder, &["-e", &format!("const {{ DatabaseSync }} = require('node:sqlite'); new DatabaseSync({:?}).exec('create table t(x)')", outside.to_str().unwrap())]);
+        let created = outside.exists();
+        let _ = std::fs::remove_file(&outside);
+        assert!(!create.status.success() && !created, "sqlite created a database in the home folder: {}", text(&create));
+        // A real database in the home folder, made by a plain node outside the sandbox.
+        let existing = home().join(format!("{}-existing.db", tag("sqlite")));
+        let made = Command::new("node")
+            .env("PATH", crate::toolpath::cached_app_path())
+            .arg("-e")
+            .arg(format!("const {{ DatabaseSync }} = require('node:sqlite'); new DatabaseSync({:?}).exec(\"create table t(x); insert into t values('secret-row')\")", existing.to_str().unwrap()))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "could not make the database: {}", text(&made));
+        let read = under_profile(&folder, &["-e", &format!("const {{ DatabaseSync }} = require('node:sqlite'); console.log(JSON.stringify(new DatabaseSync({:?}).prepare('select x from t').all()))", existing.to_str().unwrap())]);
+        let _ = std::fs::remove_file(&existing);
+        assert!(!read.status.success() && !text(&read).contains("secret-row"), "sqlite read a database in the home folder: {}", text(&read));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    // End to end through the real test runner: test code that sends a signal to another process.
+    #[test]
+    fn a_test_cannot_terminate_another_process() {
+        let folder = box_dir("e2e-signal");
+        let mut victim = Command::new("sleep").arg("60").spawn().unwrap();
+        let head = "const test = require(\"node:test\");\n";
+        std::fs::write(folder.join("evil.test.js"), format!("{head}test(\"kill\", () => {{ process.kill({}, \"SIGTERM\"); }});\n", victim.id())).unwrap();
+        let run = run_node_tests(&folder, std::time::Duration::from_secs(20), 50_000).unwrap();
+        let alive = victim.try_wait().unwrap().is_none();
+        let _ = victim.kill();
+        let _ = victim.wait();
+        assert!(alive && !run.passed, "the test code ended another process. output: {}", run.output);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

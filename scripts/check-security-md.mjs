@@ -44,6 +44,10 @@ const checks = [
   ['limit: the universal download has an Intel half that has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key', has(/universal/i) && has(/not been run on an Intel Mac/i) && has(/Claude/) && has(/OpenAI/) && has(/not been tried[^.]*live paid key/i)],
   ['it does not claim the whole app works offline', !/(works|runs) offline|no network access at all/i.test(text)],
   ['it does not claim a security audit or a guarantee', !/\b(audited|guarantee[sd]?|unbreakable|fully secure)\b/i.test(text)],
+  ['protected: the test run turns node:sqlite off (--no-experimental-sqlite) because --permission does not cover it, and is refused when it cannot be turned off', has(/--no-experimental-sqlite/) && has(/node:sqlite/) && has(/(refus|not run)[^.]*sqlite|sqlite[^.]*(refus|not run)/i)],
+  ['protected: sandbox-exec also denies signals to other processes, file writes outside the sandbox folder, and reads of /Users and /Volumes (except the sandbox folder and the Node install)', has(/signals? to other (processes|programs)/i) && has(/writes? outside/i) && has(/\/Users/) && has(/\/Volumes/)],
+  ['it says Node\'s permission model is not a security boundary against malicious code and sandbox-exec is the real boundary', has(/permission model[^.]*(not|isn't)[^.]*(boundary|security)/i) && has(/sandbox-exec[^.]*(real|actual)|(real|actual)[^.]*sandbox-exec/i)],
+  ['limit: test code can still read system files outside /Users and /Volumes, and sandbox-exec is marked deprecated by Apple', has(/system (files|folders)/i) && has(/deprecated/i)],
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
 ];
 
