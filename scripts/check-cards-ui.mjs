@@ -2,9 +2,9 @@
 // They run the real code against a small stand-in for the page and compare the whole element tree, so what is checked is what ends up on the page.
 // New in P72: an evidence card with a damaged row, a list that is not a list or a size that is not a number no longer throws. Before, the throw escaped from
 // renderMsgs while a saved chat was drawn, and because the chat list is drawn at startup the whole app reported "load_state failed" and showed no chat.
-let chipCard, testResultCard, evidenceCard;
+let chipCard, testResultCard, evidenceCard, addReplyNote;
 try {
-  ({ chipCard, testResultCard, evidenceCard } = await import('../src/cards-ui.js'));
+  ({ chipCard, testResultCard, evidenceCard, addReplyNote } = await import('../src/cards-ui.js'));
 } catch (e) {
   console.log('FAIL could not load src/cards-ui.js: ' + e.message);
   process.exit(1);
@@ -112,6 +112,27 @@ await check('a missing or null summary gives the plain header card instead of th
 });
 await check('a test result with missing parts does not throw (undefined headline shown empty)', async () => {
   return tree(testResultCard(doc, {})) === 'div.test-result.fail [div.test-head]' && tree(testResultCard(doc, null)) === 'div.test-result.fail [div.test-head]';
+});
+
+// ---------- a note under a finished reply (P90): the voice credit arrives after the reply is done, so the view has to follow it ----------
+// A scroll area 500 high over content that grows by 29 with every note put under the reply.
+function view(scrollTop, base) {
+  const host = node('div');
+  const scroller = { scrollTop, clientHeight: 500, get scrollHeight() { return base + host.children.length * 29; } };
+  return { host, scroller };
+}
+await check('addReplyNote(doc, scroller, host, text) puts one div.voice-note under the reply, the text set as text only', async () => {
+  const { host, scroller } = view(0, 400); addReplyNote(doc, scroller, host, '<i>credit</i>');
+  return host.children.length === 1 && tree(host.children[0]) === 'div.voice-note "<i>credit</i>"';
+});
+await check('a view that was at the end follows the note to the new end', async () => {
+  const { host, scroller } = view(500, 1000); addReplyNote(doc, scroller, host, 'c'); return scroller.scrollTop === 1029;
+});
+await check('a view less than 8 pixels short of the end follows too', async () => {
+  const { host, scroller } = view(493, 1000); addReplyNote(doc, scroller, host, 'c'); return scroller.scrollTop === 1029;
+});
+await check('a reader who scrolled up (8 pixels or more) is left where they are', async () => {
+  return [492, 100, 0].every((at) => { const { host, scroller } = view(at, 1000); addReplyNote(doc, scroller, host, 'c'); return scroller.scrollTop === at && host.children.length === 1; });
 });
 
 let failed = 0;

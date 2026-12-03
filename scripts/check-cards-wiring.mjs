@@ -12,14 +12,14 @@ const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sor
 const noComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const checks = [
-  ['main.js imports chipCard, evidenceCard and testResultCard from ./cards-ui.js', JSON.stringify(names(importLine(main, 'cards-ui.js'))) === JSON.stringify(['chipCard', 'evidenceCard', 'testResultCard'])],
+  ['main.js imports addReplyNote, chipCard, evidenceCard and testResultCard from ./cards-ui.js', JSON.stringify(names(importLine(main, 'cards-ui.js'))) === JSON.stringify(['addReplyNote', 'chipCard', 'evidenceCard', 'testResultCard'])],
   ['main.js: chipEl(label, done) is a one-line wrapper around chipCard(document, label, done)', /^  function chipEl\(label, done\) \{ return chipCard\(document, label, done\); \}$/m.test(main)],
   ['main.js: testResultEl(v) is a one-line wrapper around testResultCard(document, v)', /^  function testResultEl\(v\) \{ return testResultCard\(document, v\); \}$/m.test(main)],
   ['main.js: evidenceEl(ev) is a one-line wrapper around evidenceCard(document, ev)', /^  function evidenceEl\(ev\) \{ return evidenceCard\(document, ev\); \}$/m.test(main)],
   ['main.js: none of the old card code is left (tool done, dot, test-result, test-head, test-output, test-note, ev-row, ev-meta, ev-details, Full evidence file)', ['"tool" + (done', 'className = "dot"', 'test-result', 'test-head', 'test-output', 'test-note', 'ev-row', 'ev-meta', 'ev-details', 'Full evidence file'].every((s) => !main.includes(s))],
   ['main.js: the run still gets chipEl, testResultEl and evidenceEl', /chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl,/.test(main)],
   ['cards-ui.js does not touch the page: no document, window, $(, console, localStorage and no innerHTML (the document comes in as an argument)', ui.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(noComments(ui))],
-  ['cards-ui.js exports chipCard, testResultCard and evidenceCard and keeps no state of its own', ['chipCard', 'testResultCard', 'evidenceCard'].every((n) => new RegExp('export function ' + n + '\\(').test(ui)) && !/^(var|let|const) /m.test(noComments(ui))],
+  ['cards-ui.js exports addReplyNote, chipCard, testResultCard and evidenceCard and keeps no state of its own', ['addReplyNote', 'chipCard', 'testResultCard', 'evidenceCard'].every((n) => new RegExp('export function ' + n + '\\(').test(ui)) && !/^(var|let|const) /m.test(noComments(ui))],
   ['package.json lists check:cards-ui and check:cards-wiring', pkg.scripts['check:cards-ui'] === 'node scripts/check-cards-ui.mjs' && pkg.scripts['check:cards-wiring'] === 'node scripts/check-cards-wiring.mjs'],
   ['CHANGELOG.md (changes since 0.3.0): says in Fixed that a damaged evidence card no longer stops saved chats from being drawn at startup', /### Fixed[\s\S]*evidence[^\n]*(damaged|malformed|broken)[^\n]*(start|open|draw)/i.test(unreleased)],
 ];
