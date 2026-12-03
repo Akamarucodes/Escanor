@@ -10,7 +10,8 @@
      ui        { approvalEl(req), chipEl(label, done), testResultEl(view), evidenceEl(summary), overlayEl(),
                  drawOverlay(element, state, now), renderMarkdown(body, text), scrollToEnd() }
      speech    { isOn(), speak(text, box) }
-     save(msg) keeps the finished answer in the chat; release() gives the chat back (it is busy while a run is going)
+     save(msg) keeps the answer in the chat (a cut off one carries ev.cut); release() gives the chat back (it is busy while a
+     run is going)
    All state lives inside one run, nothing is kept in the module, so two runs never mix. */
 
 import { ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence } from "./tools-ui.js";
@@ -76,21 +77,22 @@ export function createRun(o) {
     ui.scrollToEnd();
   }
 
-  /* The end of every run: a still-running overlay is closed as failed, a finished answer is kept (and spoken when the switch
-     is on), and the orb, the status line and the chat go back to rest. */
-  function finish(failed) {
+  /* The end of every run: a still-running overlay is closed as failed, the answer is kept, and the orb, the status line and
+     the chat go back to rest. `cut` is "" for a finished run, which is kept when it has text and spoken when the switch is on.
+     A run that was cut off is kept when it has text or finished tool steps, marked with `cut` (P92), and is not spoken. */
+  function finish(cut) {
     stopTimer();
     if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", o.now()); drawOverlay(); }
-    if (!failed && reply) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews), t: reply });
-    if (!failed && reply && o.speech.isOn()) o.speech.speak(reply, el);
+    if (cut ? reply.trim() || steps.length : reply) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews, cut), t: reply });
+    if (!cut && reply && o.speech.isOn()) o.speech.speak(reply, el);
     o.orb.clearTool(o.now());
     world.mode = "idle"; o.setStatus(""); o.release();
   }
 
   return {
     onEvent: onEvent,
-    complete: function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(false); },
-    fail: function (err) { showRunFailure(o.doc, el, p, reply, err); finish(true); },
+    complete: function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(""); },
+    fail: function (err) { showRunFailure(o.doc, el, p, reply, err); finish("failed"); },
     reply: function () { return reply; }
   };
 }

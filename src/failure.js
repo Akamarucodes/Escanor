@@ -4,7 +4,8 @@
    never parsed as markup.
 
    The point of it: a reply that stopped half way keeps the text that already arrived (before, the error replaced it), with
-   the error and a short note under it. That half answer is not saved in the chat, so the note says so. */
+   the error and a short note under it. That half answer is saved in the chat marked as incomplete (run-ctl.js, P92), so the
+   note says so. */
 
 var NO_DETAILS = "no details were given";
 var STATUS_REASON_MAX = 80;
@@ -27,7 +28,7 @@ export function runFailure(reply, err) {
   return {
     kept: kept,
     text: "Error: " + failureReason(err),
-    hint: kept ? "The answer above is incomplete and is not saved in this chat." : ""
+    hint: kept ? "The answer above is incomplete. It is saved in this chat, marked as incomplete." : ""
   };
 }
 

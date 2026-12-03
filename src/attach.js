@@ -203,6 +203,9 @@ function hideImages(t) {
    Going from newest to oldest, attached text is kept while it fits in the budget; older files collapse to notes. The
    newest message with files is always kept. Only the newest message that still holds pictures sends them, as a content
    array of text and image_url parts; every other picture is described as no longer available. */
+/* what the model is told after a saved reply that was cut off (P92), so it does not take half an answer for a whole one */
+var CUT_MARK = "[This reply is incomplete: it was cut off before it finished.]";
+
 export function buildHistory(msgs, budget) {
   var limit = typeof budget === "number" ? budget : HISTORY_ATTACH_BUDGET;
   var out = new Array(msgs.length), used = 0, newestKept = false, imageAt = -1, i;
@@ -211,6 +214,7 @@ export function buildHistory(msgs, budget) {
   }
   for (i = msgs.length - 1; i >= 0; i--) {
     var m = msgs[i], content = m.t;
+    if (m.r !== "u" && m.ev && m.ev.cut) content = (m.t ? m.t + "\n\n" : "") + CUT_MARK;
     if (m.r === "u") {
       var files = splitMessage(m.t).files;
       if (files.length) {

@@ -61,21 +61,28 @@ export function doneLabel(name, path, summary) {
 }
 
 /* What is saved in a bot message's `ev` field: the REA evidence, the test results of this answer, or both. */
-export function savedEvidence(evidence, testViews) {
+export function savedEvidence(evidence, testViews, cut) {
   var tests = Array.isArray(testViews) ? testViews : [];
-  if (!tests.length) return evidence || null;
+  if (!tests.length && !cut) return evidence || null;
   var out = {};
   if (evidence) Object.keys(evidence).forEach(function (k) { out[k] = evidence[k]; });
-  out.tests = tests;
+  if (tests.length) out.tests = tests;
+  if (cut) out.cut = cut;
   return out;
 }
 
-/* Reads a saved `ev` back: the evidence card data (only when it has rows) and the list of test results. */
+/* why a saved reply stopped before it finished (the `cut` mark in `ev`), as the chat shows it under that reply */
+var CUT_NOTES = { failed: "Incomplete reply: the run stopped with an error." };
+
+/* Reads a saved `ev` back: the evidence card data (only when it has rows), the list of test results, and the note for a
+   reply that was cut off ("" for a finished one). */
 export function messageParts(ev) {
   var has = ev && typeof ev === "object";
+  var cut = has && typeof ev.cut === "string" && Object.prototype.hasOwnProperty.call(CUT_NOTES, ev.cut) ? ev.cut : "";
   return {
     evidence: has && ev.rows ? ev : null,
-    tests: has && Array.isArray(ev.tests) ? ev.tests : []
+    tests: has && Array.isArray(ev.tests) ? ev.tests : [],
+    note: cut ? CUT_NOTES[cut] : ""
   };
 }
 

@@ -292,6 +292,7 @@ import { createMicController } from "./mic-ctl.js";
         parts.tests.forEach(function (tv) { el.appendChild(testResultEl(tv)); });
         var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);
         if (parts.evidence) el.appendChild(evidenceEl(parts.evidence));
+        if (parts.note) { var cn = document.createElement("div"); cn.className = "cut-note"; cn.textContent = parts.note; el.appendChild(cn); }
       }
       box.appendChild(el);
     });
