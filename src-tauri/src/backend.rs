@@ -1122,3 +1122,16 @@ mod workspace_header_tests {
         assert!(headers_for(provider_by_id("claude").unwrap(), Some(&store)).is_empty());
     }
 }
+
+#[cfg(test)]
+mod step_limit_wiring_tests {
+    // chat_agent needs a running app, so what it hands to the agent loop is read from the source.
+    #[test]
+    fn chat_agent_hands_the_step_limit_to_the_agent_loop() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS,"), "{command}");
+    }
+}

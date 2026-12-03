@@ -47,6 +47,9 @@ pub trait Backend {
     fn run_tool(&mut self, id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String>;
 }
 
+/// The most model calls one chat run may make.
+pub const MAX_AGENT_STEPS: usize = 6;
+
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
 /// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
@@ -435,6 +438,36 @@ mod tests {
             "function": {"name": name, "arguments": args},
             "extra_content": {"google": {"thought_signature": "SIG"}}
         })
+    }
+
+    // ---- P91: one chat run may call the model fifteen times (six was too few for write, test, fix and test again) ----
+
+    fn asking_for_tests(times: usize) -> Vec<(Vec<&'static str>, Vec<Value>)> {
+        (0..times).map(|i| (vec![], vec![call(&format!("c{i}"), "run_tests", "{}")])).collect()
+    }
+
+    #[test]
+    fn a_run_may_make_fifteen_model_calls() {
+        assert_eq!(MAX_AGENT_STEPS, 15);
+    }
+
+    #[test]
+    fn fourteen_tool_steps_and_then_an_answer_finish_the_run() {
+        let mut script = asking_for_tests(14);
+        script.push((vec!["done"], vec![]));
+        let mut fake = Fake::new(script);
+        let (result, _) = run(&mut fake, MAX_AGENT_STEPS);
+        assert_eq!(result, Ok(()));
+        assert_eq!((fake.seen.len(), fake.ran.len()), (15, 14));
+    }
+
+    #[test]
+    fn a_model_that_never_stops_asking_is_cut_off_after_fifteen_calls() {
+        let mut fake = Fake::new(asking_for_tests(20));
+        let (result, _) = run(&mut fake, MAX_AGENT_STEPS);
+        let error = result.unwrap_err();
+        assert!(error.contains("after 15 steps"), "{error}");
+        assert_eq!(fake.seen.len(), 15);
     }
 
     fn prog() -> Progress {
