@@ -18,6 +18,17 @@ export function chipCard(doc, label, done) {
   d.appendChild(dot); d.appendChild(b); return d;
 }
 
+/* A note that arrives under a reply after the reply is finished (the voice credit comes back once the speech is made). The
+   chat follows it only when it was already at the end, so a reader who has scrolled up is left where they are. Whether the
+   view is at the end is measured before the note is added. */
+export function addReplyNote(doc, scroller, host, content) {
+  var atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 8;
+  var note = el(doc, "div", "voice-note", content);
+  host.appendChild(note);
+  if (atEnd) scroller.scrollTop = scroller.scrollHeight;
+  return note;
+}
+
 export function testResultCard(doc, v) {
   v = v && typeof v === "object" ? v : {};
   var d = el(doc, "div", "test-result " + (v.ok ? "pass" : "fail"));

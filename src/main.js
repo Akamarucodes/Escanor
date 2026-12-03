@@ -1,7 +1,7 @@
 import { messageParts } from "./tools-ui.js";
 import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
-import { chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
+import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { renderMarkdown } from "./markdown.js";
 import { renderOverlay } from "./overlay.js";
 import { renderVoicePanel } from "./voice-ui.js";
@@ -199,7 +199,7 @@ import { createMicController } from "./mic-ctl.js";
     render: function (state) { renderVoicePanel($("voiceBox"), state, document); },
     store: { read: readSpeakOn, write: saveSpeakOn },
     master: function () { return personaCtl.master(); },
-    showCredit: function (host, text) { var note = document.createElement("div"); note.className = "voice-note"; note.textContent = text; host.appendChild(note); },
+    showCredit: function (host, text) { addReplyNote(document, $("scroll"), host, text); },
     onSpeakError: function (m) {
       setStatus("VOICE ERROR: " + m);
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
