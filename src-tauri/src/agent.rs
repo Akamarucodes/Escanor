@@ -48,7 +48,7 @@ pub trait Backend {
 }
 
 /// The most model calls one chat run may make.
-pub const MAX_AGENT_STEPS: usize = 6;
+pub const MAX_AGENT_STEPS: usize = 15;
 
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,

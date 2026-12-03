@@ -336,7 +336,7 @@ pub async fn chat_agent(
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider);
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
-        crate::agent::run_agent(&mut backend, values, 6, &mut |event| {
+        crate::agent::run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS, &mut |event| {
             let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
             let shown = forward_event(&mut recorder, store.inner(), event, now_ms);
             log_action(&mut actions, store.inner(), &shown, now_ms);

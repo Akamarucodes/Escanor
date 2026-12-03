@@ -9,6 +9,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - An MIT LICENSE file (copyright 2026 Akamarucodes), the same licence in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, and a License section in the README. Other projects keep their own licences (see Credits and THIRD_PARTY_NOTICES.md).
 - A warning in the README (What leaves your Mac) and in SECURITY.md about the Gemini free tier: under Google's Gemini API Additional Terms (effective March 23, 2026) Google uses content submitted through the unpaid quota to improve its products and human reviewers may read it; a billing-enabled project is a paid service, and users in the European Economic Area, Switzerland and the United Kingdom get the paid-service terms.
 
+### Changed
+
+- One message may now take up to 15 model calls (it was 6), so a task that writes, tests, fixes and tests again can finish. Each call counts against your provider's quota.
+
 ### Fixed
 
 - With Speak replies on, the voice credit under a finished reply was added out of view: it arrives after the reply is done and the chat did not follow it. The chat now follows it when it was already at the end, and leaves a reader who scrolled up where they are.
