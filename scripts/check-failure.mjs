@@ -44,9 +44,9 @@ const circular = (() => { const o = { a: 1 }; o.self = o; return o; })();
 
 const checks = [
   ['failure.js exports ' + names.join(', '), names.every((n) => typeof m[n] === 'function')],
-  ['a reply that already has text is kept; the text is "Error: " plus the reason and the hint says the answer is incomplete and not saved', t(() => {
+  ['a reply that already has text is kept; the text is "Error: " plus the reason and the hint says the answer is incomplete and saved with that mark (P92)', t(() => {
     const f = m.runFailure('The first half of the answer.', STALL);
-    return f.kept === true && f.text === 'Error: ' + STALL && /incomplete/i.test(f.hint) && /not saved/i.test(f.hint);
+    return f.kept === true && f.text === 'Error: ' + STALL && /incomplete/i.test(f.hint) && /saved/i.test(f.hint) && /marked/i.test(f.hint) && !/not saved/i.test(f.hint);
   })],
   ['no reply (undefined, null, empty, only spaces and newlines) is not kept and has no hint', t(() => [undefined, null, '', '   \n\t '].every((r) => { const f = m.runFailure(r, 'boom'); return f.kept === false && f.hint === '' && f.text === 'Error: boom'; }))],
   ['a string reason is used as it is, trimmed', t(() => m.failureReason('  boom\n') === 'boom' && m.runFailure(null, 'No Gemini API key is available.').text === 'Error: No Gemini API key is available.')],

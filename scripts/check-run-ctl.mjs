@@ -267,18 +267,37 @@ check('complete with no answer writes "(the model returned no answer)" into the 
   s.run.complete();
   return s.body.textContent === '(the model returned no answer)' && s.log.saved.length === 0 && s.log.spoken.length === 0 && s.log.released === 1 && s.world.mode === 'idle';
 });
-check('fail after part of an answer keeps the text on the page with the error note, saves nothing, says nothing and releases the chat', () => {
+check('fail after part of an answer keeps the text on the page with the error note, saves it once marked as cut off, says nothing and releases the chat', () => {
   const s = setup({ speakOn: true });
   s.body.textContent = 'The first half.';
   s.ev(text('The first half.')); s.run.fail(STALL);
   const note = s.el.children.find((c) => c.className === 'run-error');
-  return !!note && note.textContent.includes('Error: ' + STALL) && s.body.textContent === 'The first half.' && s.log.saved.length === 0 && s.log.spoken.length === 0
+  return !!note && note.textContent.includes('Error: ' + STALL) && s.body.textContent === 'The first half.' && same(s.log.saved, [{ r: 'b', steps: [], ev: { cut: 'failed' }, t: 'The first half.' }]) && s.log.spoken.length === 0
     && s.log.released === 1 && s.world.mode === 'idle' && s.log.status[s.log.status.length - 1] === '';
 });
 check('fail with no text shows the error in the body and releases the chat', () => {
   const s = setup();
   s.run.fail(new Error('No Gemini API key is available.'));
   return s.body.textContent === 'Error: No Gemini API key is available.' && s.log.released === 1 && s.log.saved.length === 0;
+});
+check('fail after a tool finished but before any text saves what ran, with empty text, marked as cut off', () => {
+  const s = setup();
+  s.ev(request('1', 'write_file', 'n.txt', { content: 'c' })); s.ev(start('1')); s.ev(done('1', 'write_file', { overwrote: false }));
+  s.run.fail(STALL);
+  return same(s.log.saved, [{ r: 'b', steps: ['write_file · n.txt · created'], ev: { cut: 'failed' }, t: '' }]);
+});
+check('a cut off reply keeps its test results and its evidence next to the mark', () => {
+  const s = setup();
+  s.ev(request('1', 'run_tests', '', { content: 'a.test.js' })); s.ev(start('1')); s.ev(done('1', 'run_tests', { passed: true, output: 'ok 1' }));
+  s.ev(request('2', 'inspect', '/p/one', {})); s.ev(start('2')); s.ev(done('2', 'inspect', { rows: [['k', 'v']] }));
+  s.ev(text('Half')); s.run.fail(STALL);
+  const ev = s.log.saved.length === 1 && s.log.saved[0].ev;
+  return !!ev && ev.cut === 'failed' && ev.tests.length === 1 && same(ev.rows, [['k', 'v']]);
+});
+check('fail with only blank text and no finished tool saves nothing', () => {
+  const s = setup();
+  s.ev(text('  \n ')); s.run.fail(STALL);
+  return s.log.saved.length === 0 && s.log.released === 1;
 });
 check('the page is scrolled to the end after an event, but not for a toolStart that has nothing to start', () => {
   const s = setup();
