@@ -220,9 +220,12 @@ mod tests {
         assert!(text.contains("(version 1)"), "{text}");
         assert!(text.contains("(allow default)"), "{text}");
         assert!(text.contains("(deny network*)"), "{text}");
-        assert!(text.contains("(deny signal (target others))"), "{text}");
         assert!(!text.contains("(allow network"), "{text}");
-        assert!(!text.contains("(allow signal"), "{text}");
+        // Every signal is denied and only signalling itself is allowed again. In a profile the last matching rule wins.
+        // `(target others)` is not enough: on macOS it let sandboxed code end a process in its own process group.
+        assert!(index_of(&text, "(deny signal)\n") < index_of(&text, "(allow signal (target self))"), "{text}");
+        assert_eq!(text.matches("(allow signal").count(), 1, "{text}");
+        assert!(!text.contains("(target others)"), "{text}");
     }
 
     #[test]

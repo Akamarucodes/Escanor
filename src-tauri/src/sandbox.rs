@@ -1280,17 +1280,40 @@ mod os_layer_tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
+    // Two victims: one in the caller's process group and one in a group of its own. The sandboxed code tries to end
+    // each of them, and must still be able to signal itself.
     #[test]
     fn the_profile_refuses_signals_to_other_processes() {
+        use std::os::unix::process::CommandExt;
         let folder = box_dir("signal");
-        let mut victim = Command::new("sleep").arg("60").spawn().unwrap();
-        let out = under_profile(&folder, &["-e", &format!("process.kill({}, 'SIGTERM')", victim.id())]);
-        let alive = victim.try_wait().unwrap().is_none();
-        let _ = victim.kill();
-        let _ = victim.wait();
-        assert!(alive, "the sandboxed code terminated another process: {}", text(&out));
-        assert!(!out.status.success() && text(&out).contains("EPERM"), "expected EPERM from the profile: {}", text(&out));
+        let mut results = Vec::new();
+        for (name, own_group) in [("same process group", false), ("own process group", true)] {
+            let mut command = Command::new("sleep");
+            command.arg("60");
+            if own_group {
+                command.process_group(0);
+            }
+            let mut victim = command.spawn().unwrap();
+            let out = under_profile(&folder, &["-e", &format!("process.kill({}, 'SIGTERM')", victim.id())]);
+            // A delivered signal needs a moment before the victim shows as ended.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            let survived = victim.try_wait().unwrap().is_none();
+            let _ = victim.kill();
+            let _ = victim.wait();
+            let denied = !out.status.success() && text(&out).contains("EPERM");
+            results.push((name, survived, denied));
+        }
+        let own = under_profile(
+            &folder,
+            &["-e", "process.on('SIGUSR2', () => { console.log('self ok'); process.exit(0); }); process.kill(process.pid, 'SIGUSR2'); setTimeout(() => process.exit(3), 5000);"],
+        );
         let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(
+            results,
+            vec![("same process group", true, true), ("own process group", true, true)],
+            "(victim, survived, refused with EPERM)"
+        );
+        assert!(own.status.success() && text(&own).contains("self ok"), "node must still be able to signal itself: {}", text(&own));
     }
 
     // Node's permission model is off here on purpose: if node:sqlite were left on, the profile alone must still stop it.
