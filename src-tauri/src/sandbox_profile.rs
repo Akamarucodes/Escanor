@@ -6,8 +6,10 @@
 //! refused, but `node:sqlite` can create, read and update any file the user can reach, and test code can send a signal to
 //! any other process of the user. So the operating system is the real boundary: the profile denies the network, signals
 //! to other processes, every file write outside the sandbox folder, and reads of `/Users` and `/Volumes` (where the
-//! keys folder and `escanor.db` live) except the sandbox folder and the folder Node is installed in. In a profile the last
-//! matching rule wins, so each allow line comes after the deny line it carves out of.
+//! keys folder and `escanor.db` live) except the sandbox folder and the folder Node is installed in. Every signal is denied
+//! except to the process itself: `(deny signal (target others))` let sandboxed code end a process in its own process group
+//! (seen on the macOS runner). In a profile the last matching rule wins, so each allow line comes after the deny line it
+//! carves out of.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -112,7 +114,8 @@ pub fn profile(folder: Option<&Path>, node_prefix: Option<&Path>, home: Option<&
         "(version 1)".to_string(),
         "(allow default)".to_string(),
         "(deny network*)".to_string(),
-        "(deny signal (target others))".to_string(),
+        "(deny signal)".to_string(),
+        "(allow signal (target self))".to_string(),
         "(deny file-write*)".to_string(),
         write_allow,
         read_deny,

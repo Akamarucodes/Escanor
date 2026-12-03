@@ -331,7 +331,7 @@ fn require_sqlite_off(app_path: &str, profile: &str) -> Result<(), String> {
 /// isolation flag, or a node whose built-in SQLite cannot be turned off.
 pub fn check_node() -> Result<(), String> {
     let app_path = crate::toolpath::cached_app_path();
-    let profile = os_profile_for(None, app_path)?;
+    let profile = os_profile(None)?;
     isolation_flag(installed_node_version(app_path, &profile)?)?;
     require_sqlite_off(app_path, &profile)
 }
