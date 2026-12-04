@@ -1,7 +1,7 @@
 /* Chat run handler (P56): what happens on the page and in the chat while one answer is made, kept out of main.js so it can be
    tested. The app sends the events of an answer one by one (text, a tool asking for approval, a tool starting, its progress,
-   finishing, being denied or failing, or the user having stopped the run); onEvent shows each of them, complete() or
-   fail(err) ends the run. Everything it needs
+   finishing, being denied or failing, or the user having stopped the run); onEvent shows each of them, complete(wasStopped)
+   or fail(err) ends the run. A run is stopped when the event or the command's own answer says so, whichever arrives. Everything it needs
    comes in as an argument:
      el, body  the reply box and the part of it where the markdown of the reply is drawn
      doc       the page's createElement owner (used to show a failure)
@@ -21,14 +21,14 @@ import { showRunFailure } from "./failure.js";
 
 export function createRun(o) {
   var el = o.el, p = o.body, ui = o.ui, world = o.world;
-  var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [], stopped = false;
+  var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [], stopped = false, ended = false;
   var ovState = null, ovEl = null, ovId = null, ovTimer = null;
 
   function drawOverlay() { if (ovEl && ovState) ui.drawOverlay(ovEl, ovState, o.now()); }
   function stopTimer() { if (ovTimer !== null) { o.timers.clearInterval(ovTimer); ovTimer = null; } }
 
   function onEvent(ev) {
-    if (!ev) return;
+    if (!ev || ended) return; /* ended: a stopped run takes no more events */
     if (ev.type === "stopped") {
       stopped = true;
     } else if (ev.type === "text") {
@@ -95,6 +95,7 @@ export function createRun(o) {
   /* The end of a run the user stopped (P93): no card is left waiting, what had arrived is marked as incomplete on the page
      at once, and it is kept like any other cut off reply. */
   function finishStopped() {
+    ended = true;
     Object.keys(items).forEach(function (id) { if (items[id].card) { items[id].card.remove(); items[id].card = null; } });
     var kept = reply.trim() || steps.length;
     if (!reply.trim()) p.textContent = kept ? "" : "(stopped before there was an answer)";
@@ -108,8 +109,8 @@ export function createRun(o) {
 
   return {
     onEvent: onEvent,
-    complete: function () {
-      if (stopped) return finishStopped();
+    complete: function (wasStopped) {
+      if (stopped || wasStopped === true) return finishStopped();
       if (!reply) p.textContent = "(the model returned no answer)";
       finish("");
     },

@@ -351,6 +351,8 @@ pub fn system_prompt_for(store: &Mutex<Store>) -> String {
 }
 
 /// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
+/// Answers true when the run ended because of Stop. The `Stopped` event says the same, but events and this answer
+/// travel to the page separately, so the page does not have to rely on which arrives first.
 #[tauri::command]
 pub async fn chat_agent(
     app: tauri::AppHandle,
@@ -358,7 +360,7 @@ pub async fn chat_agent(
     runs: tauri::State<'_, std::sync::Arc<Runs>>,
     messages: Vec<crate::chat::ChatMessage>,
     on_event: tauri::ipc::Channel<crate::agent::AgentEvent>,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     use tauri::Manager;
     // Registered first, so that Stop finds the run from the start. The guard takes it out again when the run ends.
     let run = runs.inner().begin();
@@ -374,12 +376,15 @@ pub async fn chat_agent(
         let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
-        crate::agent::run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS, &mut |event| {
+        let mut ended_by_stop = false;
+        let result = crate::agent::run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS, &mut |event| {
+            ended_by_stop |= event == crate::agent::AgentEvent::Stopped;
             let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
             let shown = forward_event(&mut recorder, store.inner(), event, now_ms);
             log_action(&mut actions, store.inner(), &shown, now_ms);
             let _ = on_event.send(shown);
-        })
+        });
+        result.map(|()| ended_by_stop)
     })
     .await
     .map_err(|e| e.to_string())?
