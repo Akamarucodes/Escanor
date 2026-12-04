@@ -37,6 +37,7 @@ pub fn run() {
             let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
             app.manage(std::sync::Mutex::new(store));
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
+            app.manage(std::sync::Arc::new(stop::Runs::new()));
             app.manage(tts::Speaker::new());
             app.manage(voice_setup::SetupLock::new());
             launch::start(app.handle());
@@ -53,6 +54,7 @@ pub fn run() {
             store::load_actions,
             backend::chat_agent,
             backend::approve_tool,
+            backend::stop_run,
             voice_cmd::list_voices,
             voice_cmd::set_voice_choice,
             voice_cmd::speak,

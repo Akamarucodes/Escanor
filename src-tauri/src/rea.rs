@@ -1,4 +1,4 @@
-use crate::stop::{StopFlag, STOPPED};
+use crate::stop::{watch_child, Ended, StopFlag, STOPPED};
 use serde_json::{json, Value};
 
 /// The one REA release the app runs, as an exact version (never a range). `scripts/check-rea-pin.mjs` keeps the README in step.
@@ -440,7 +440,7 @@ pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
 
 /// Runs REA on `path` in summary mode and returns the condensed result.
 /// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json).
-/// `on_progress` receives every `rea_progress` event as it arrives. After `timeout` the whole process group is killed.
+/// `on_progress` receives every `rea_progress` event as it arrives. After `timeout`, or when Stop is pressed, the whole process group is killed.
 pub fn run_analysis(
     path: &str,
     evidence_out: &std::path::Path,
@@ -456,17 +456,19 @@ fn run_analysis_with(
     path: &str,
     evidence_out: &std::path::Path,
     timeout: std::time::Duration,
-    _stop: &StopFlag,
+    stop: &StopFlag,
     app_path: &str,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Value, String> {
     use std::collections::VecDeque;
     use std::io::{BufRead, BufReader};
     use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::mpsc;
-    use std::time::{Duration, Instant};
 
+    if stop.is_stopped() {
+        return Err(STOPPED.to_string());
+    }
     if let Some(dir) = evidence_out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
@@ -517,31 +519,13 @@ fn run_analysis_with(
         }
     };
 
-    let started = Instant::now();
-    let status = loop {
-        take_lines(&rx, on_progress);
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(e) => return Err(format!("cannot check the REA process: {e}")),
-        }
-        if started.elapsed() > timeout {
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    };
-
-    let Some(status) = status else {
-        // Stop the whole process group (npx and the node process it started), then the direct child.
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .status();
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(format!(
-            "REA analysis timed out after {}s and was stopped",
-            timeout.as_secs()
-        ));
+    // `watch_child` kills the whole process group (npx and the node process it started) when it has to end the run.
+    let ended = watch_child(&mut child, timeout, stop, &mut || take_lines(&rx, on_progress))
+        .map_err(|e| format!("cannot check the REA process: {e}"))?;
+    let status = match ended {
+        Ended::Exited(status) => status,
+        Ended::TimedOut => return Err(format!("REA analysis timed out after {}s and was stopped", timeout.as_secs())),
+        Ended::Stopped => return Err(STOPPED.to_string()),
     };
 
     let _ = reader.join();

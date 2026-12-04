@@ -34,6 +34,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and are not saved in the chat, only a note that a picture was attached. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
 | Build | Writes a small similar feature into a sandbox folder and runs its tests without network access. |
+| Stop | While an answer is being made, Send becomes Stop. It ends the model call, a waiting Allow card (counted as Deny) and a running test run or analysis. What had arrived is kept in the chat, marked as incomplete. |
 | Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. Settings > Activity lists every one. |
 | Voice (optional) | Spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`). |
 | Opening animation | When you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails. |

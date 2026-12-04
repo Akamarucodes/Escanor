@@ -18,6 +18,7 @@ import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
 import { noChatMessage, showSaveFailure } from "./failure.js";
 import { createRun } from "./run-ctl.js";
+import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
 import { createMap } from "./map-ctl.js";
@@ -307,6 +308,15 @@ import { createMicController } from "./mic-ctl.js";
     chatsCtl.renderRail(); chatsCtl.renderTabs();
   }
 
+  /* While an answer is being made, Stop takes the place of Send. The logic is in stop-ctl.js. */
+  var stopCtl = createStopButton({
+    stop: $("stop"), send: $("send"), doc: document,
+    invoke: function (c) { return T.invoke(c); },
+    setStatus: setStatus,
+    focusInput: function () { $("input").focus(); },
+    log: function (m, e) { console.error(m, e); }
+  });
+
   function send(text) {
     text = (text || "").trim();
     if (busy || !attachCtl.ready()) return;
@@ -342,10 +352,11 @@ import { createMicController } from "./mic-ctl.js";
         c.msgs.push(msg);
         T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: msg.t, steps: msg.steps, ev: msg.ev } }).catch(function (e) { console.error("add_message failed", e); showSaveFailure(document, el, "this reply", e); });
       },
-      release: function () { busy = false; }
+      release: function () { busy = false; stopCtl.hide(); }
     });
     var channel = new window.__TAURI__.core.Channel();
     channel.onmessage = run.onEvent;
+    stopCtl.show();
     window.__TAURI__.core.invoke("chat_agent", { messages: history, onEvent: channel })
       .then(function () { run.complete(); })
       .catch(function (err) { run.fail(err); });

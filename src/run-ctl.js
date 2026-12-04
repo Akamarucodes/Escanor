@@ -1,6 +1,7 @@
 /* Chat run handler (P56): what happens on the page and in the chat while one answer is made, kept out of main.js so it can be
    tested. The app sends the events of an answer one by one (text, a tool asking for approval, a tool starting, its progress,
-   finishing, being denied or failing); onEvent shows each of them, complete() or fail(err) ends the run. Everything it needs
+   finishing, being denied or failing, or the user having stopped the run); onEvent shows each of them, complete() or
+   fail(err) ends the run. Everything it needs
    comes in as an argument:
      el, body  the reply box and the part of it where the markdown of the reply is drawn
      doc       the page's createElement owner (used to show a failure)
@@ -14,13 +15,13 @@
      run is going)
    All state lives inside one run, nothing is kept in the module, so two runs never mix. */
 
-import { ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence } from "./tools-ui.js";
+import { ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence, messageParts } from "./tools-ui.js";
 import { overlayStart, overlayProgress, overlayDone, overlayFail } from "./overlay.js";
 import { showRunFailure } from "./failure.js";
 
 export function createRun(o) {
   var el = o.el, p = o.body, ui = o.ui, world = o.world;
-  var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [];
+  var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [], stopped = false;
   var ovState = null, ovEl = null, ovId = null, ovTimer = null;
 
   function drawOverlay() { if (ovEl && ovState) ui.drawOverlay(ovEl, ovState, o.now()); }
@@ -28,7 +29,9 @@ export function createRun(o) {
 
   function onEvent(ev) {
     if (!ev) return;
-    if (ev.type === "text") {
+    if (ev.type === "stopped") {
+      stopped = true;
+    } else if (ev.type === "text") {
       if (afterTool && reply) reply += "\n\n";
       afterTool = false;
       if (world.mode !== "speaking") { world.mode = "speaking"; o.setStatus(""); }
@@ -89,9 +92,27 @@ export function createRun(o) {
     world.mode = "idle"; o.setStatus(""); o.release();
   }
 
+  /* The end of a run the user stopped (P93): no card is left waiting, what had arrived is marked as incomplete on the page
+     at once, and it is kept like any other cut off reply. */
+  function finishStopped() {
+    Object.keys(items).forEach(function (id) { if (items[id].card) { items[id].card.remove(); items[id].card = null; } });
+    var kept = reply.trim() || steps.length;
+    if (!reply.trim()) p.textContent = kept ? "" : "(stopped before there was an answer)";
+    if (kept) {
+      var note = o.doc.createElement("div"); note.className = "cut-note"; note.textContent = messageParts({ cut: "stopped" }).note;
+      el.appendChild(note);
+    }
+    finish("stopped");
+    ui.scrollToEnd();
+  }
+
   return {
     onEvent: onEvent,
-    complete: function () { if (!reply) p.textContent = "(the model returned no answer)"; finish(""); },
+    complete: function () {
+      if (stopped) return finishStopped();
+      if (!reply) p.textContent = "(the model returned no answer)";
+      finish("");
+    },
     fail: function (err) { showRunFailure(o.doc, el, p, reply, err); finish("failed"); },
     reply: function () { return reply; }
   };

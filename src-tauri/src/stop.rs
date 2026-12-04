@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::pin::Pin;
+use std::pin::{Pin, pin};
 use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
@@ -36,7 +36,16 @@ impl StopFlag {
         Self::default()
     }
 
-    pub fn stop(&self) {}
+    pub fn stop(&self) {
+        let wakers = {
+            let mut state = lock(&self.state);
+            state.stopped = true;
+            std::mem::take(&mut state.wakers)
+        };
+        for waker in wakers {
+            waker.wake();
+        }
+    }
 
     pub fn is_stopped(&self) -> bool {
         lock(&self.state).stopped
@@ -57,8 +66,15 @@ impl StopFlag {
 
 /// Runs `work` until it finishes (Some) or Stop is pressed (None). A stopped `work` is dropped, which closes whatever
 /// it holds open, such as the connection a model answer is arriving on.
-pub async fn until_stopped<F: Future>(_stop: &StopFlag, work: F) -> Option<F::Output> {
-    Some(work.await)
+pub async fn until_stopped<F: Future>(stop: &StopFlag, work: F) -> Option<F::Output> {
+    let mut work: Pin<&mut F> = pin!(work);
+    std::future::poll_fn(|cx| {
+        if stop.poll_stopped(cx).is_ready() {
+            return Poll::Ready(None);
+        }
+        work.as_mut().poll(cx).map(Some)
+    })
+    .await
 }
 
 /// How a watched process ended.
@@ -82,6 +98,9 @@ pub fn watch_child(child: &mut Child, timeout: Duration, stop: &StopFlag, tick: 
                 kill_group(child);
                 return Err(e.to_string());
             }
+        }
+        if stop.is_stopped() {
+            break Ended::Stopped;
         }
         if started.elapsed() > timeout {
             break Ended::TimedOut;
@@ -141,7 +160,11 @@ impl Runs {
 
     /// Stops every run that is going. False when there was none.
     pub fn stop_all(&self) -> bool {
-        false
+        let flags: Vec<StopFlag> = lock(&self.state).1.values().cloned().collect();
+        for flag in &flags {
+            flag.stop();
+        }
+        !flags.is_empty()
     }
 }
 

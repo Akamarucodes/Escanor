@@ -72,7 +72,7 @@ export function savedEvidence(evidence, testViews, cut) {
 }
 
 /* why a saved reply stopped before it finished (the `cut` mark in `ev`), as the chat shows it under that reply */
-var CUT_NOTES = { failed: "Incomplete reply: the run stopped with an error." };
+var CUT_NOTES = { failed: "Incomplete reply: the run stopped with an error.", stopped: "Incomplete reply: you stopped it." };
 
 /* Reads a saved `ev` back: the evidence card data (only when it has rows), the list of test results, and the note for a
    reply that was cut off ("" for a finished one). */

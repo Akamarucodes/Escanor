@@ -11,13 +11,13 @@ use crate::sandbox::{
     write_file_tool_definition, NO_TEST_FILES,
 };
 use crate::sse::StreamDecoder;
-use crate::stop::StopFlag;
+use crate::stop::{until_stopped, Runs, StopFlag, POLL, STOPPED};
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long the user has to answer an approval prompt before it counts as a denial.
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
@@ -139,6 +139,10 @@ impl Backend for RealBackend<'_> {
         self.waiting.insert(id.to_string(), rx);
     }
 
+    fn stopped(&self) -> bool {
+        self.stop.is_stopped()
+    }
+
     fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
         match self.waiting.remove(id) {
             Some(rx) => wait_for_answer(&rx, &self.stop, APPROVAL_WAIT),
@@ -184,9 +188,23 @@ impl Backend for RealBackend<'_> {
     }
 }
 
-/// Waits for the user's Allow or Deny.
-fn wait_for_answer(rx: &Receiver<bool>, _stop: &StopFlag, wait: Duration) -> bool {
-    rx.recv_timeout(wait).unwrap_or(false)
+/// Waits for the user's Allow or Deny. No answer within `wait`, a request nobody can answer any more, and the Stop
+/// button all count as a denial.
+fn wait_for_answer(rx: &Receiver<bool>, stop: &StopFlag, wait: Duration) -> bool {
+    let started = Instant::now();
+    loop {
+        if stop.is_stopped() {
+            return false;
+        }
+        let Some(left) = wait.checked_sub(started.elapsed()) else {
+            return false;
+        };
+        match rx.recv_timeout(left.min(POLL)) {
+            Ok(allow) => return allow && !stop.is_stopped(),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
 }
 
 /// The extra request headers for `provider`: the saved Anthropic workspace ID for Claude, nothing for any other provider
@@ -198,7 +216,8 @@ fn headers_for(provider: &Provider, store: Option<&Mutex<Store>>) -> Vec<(&'stat
 
 /// One streamed model call to `provider`. The models come from `models_for` (a hard task starts with the smart model)
 /// and the next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer
-/// arrives. Each failure and the model that answered are logged to stderr.
+/// arrives. Each failure and the model that answered are logged to stderr. Stop ends the call at once, also while an
+/// answer is arriving.
 async fn complete_async(
     stop: &StopFlag,
     provider: &Provider,
@@ -208,8 +227,8 @@ async fn complete_async(
     tools: &[Value],
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Vec<Value>, String> {
-    let _ = stop;
-    complete_with_waits(provider, key, headers, messages, tools, on_text, MODEL_WAITS).await
+    let call = complete_with_waits(provider, key, headers, messages, tools, on_text, MODEL_WAITS);
+    until_stopped(stop, call).await.unwrap_or_else(|| Err(STOPPED.to_string()))
 }
 
 /// How long a model request may stay silent before it is given up on. "connect" limits opening the connection;
@@ -336,10 +355,13 @@ pub fn system_prompt_for(store: &Mutex<Store>) -> String {
 pub async fn chat_agent(
     app: tauri::AppHandle,
     approvals: tauri::State<'_, std::sync::Arc<Approvals>>,
+    runs: tauri::State<'_, std::sync::Arc<Runs>>,
     messages: Vec<crate::chat::ChatMessage>,
     on_event: tauri::ipc::Channel<crate::agent::AgentEvent>,
 ) -> Result<(), String> {
     use tauri::Manager;
+    // Registered first, so that Stop finds the run from the start. The guard takes it out again when the run ends.
+    let run = runs.inner().begin();
     let analyses_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("analyses");
     let sandbox_root = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
     std::fs::create_dir_all(&sandbox_root).map_err(|e| e.to_string())?;
@@ -349,7 +371,7 @@ pub async fn chat_agent(
     let values = crate::chat::prepare_history(&messages, &prompt, crate::chat::HISTORY_BUDGET_BYTES);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider);
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
         crate::agent::run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS, &mut |event| {
@@ -367,6 +389,12 @@ pub async fn chat_agent(
 #[tauri::command]
 pub fn approve_tool(approvals: tauri::State<'_, std::sync::Arc<Approvals>>, id: String, allow: bool) -> bool {
     approvals.resolve(&id, allow)
+}
+
+/// The Stop button: ends the chat run that is going. False when none was.
+#[tauri::command]
+pub fn stop_run(runs: tauri::State<'_, std::sync::Arc<Runs>>) -> bool {
+    runs.stop_all()
 }
 
 #[cfg(test)]
@@ -1189,7 +1217,6 @@ mod stop_backend_tests {
     use super::*;
     use crate::stop::{StopFlag, STOPPED};
     use std::sync::Arc;
-    use std::time::Instant;
 
     fn later(after: u64, work: impl FnOnce() + Send + 'static) {
         std::thread::spawn(move || {

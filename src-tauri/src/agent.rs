@@ -59,6 +59,7 @@ pub const MAX_AGENT_STEPS: usize = 15;
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
 /// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
+/// Once the backend reports Stop, no further model call or tool is started and the run ends with a `Stopped` event.
 pub fn run_agent(
     backend: &mut dyn Backend,
     messages: Vec<Value>,
@@ -69,16 +70,27 @@ pub fn run_agent(
     // True once a tool that brings in text the user did not write (an analysis, a test run) has run in this answer.
     let mut outside_text = false;
     for _ in 0..max_steps {
+        if backend.stopped() {
+            return end_stopped(emit);
+        }
         let mut said = String::new();
-        let calls = backend.complete(&messages, &mut |t: &str| {
+        let completed = backend.complete(&messages, &mut |t: &str| {
             said.push_str(t);
             emit(AgentEvent::Text { text: t.to_string() })
-        })?;
+        });
+        if completed.is_err() && backend.stopped() {
+            return end_stopped(emit);
+        }
+        // An answer that came back whole with no tool calls is finished, even if Stop was pressed as it ended.
+        let calls = completed?;
         if calls.is_empty() {
             return Ok(());
         }
         messages.push(assistant_tool_calls_message_with_text(&calls, &said));
         for call in &calls {
+            if backend.stopped() {
+                return end_stopped(emit);
+            }
             let id = call["id"].as_str().unwrap_or("").to_string();
             let name = call["function"]["name"].as_str().unwrap_or("").to_string();
             let arguments = call["function"]["arguments"].as_str().unwrap_or("").to_string();
@@ -86,9 +98,18 @@ pub fn run_agent(
             messages.push(tool_result_message(&id, &result));
         }
     }
+    if backend.stopped() {
+        return end_stopped(emit);
+    }
     Err(format!(
         "the model kept calling tools after {max_steps} steps, so the run was stopped"
     ))
+}
+
+/// Ends a run the user stopped. That is not a failure: the UI is told with the `Stopped` event.
+fn end_stopped(emit: &mut dyn FnMut(AgentEvent)) -> Result<(), String> {
+    emit(AgentEvent::Stopped);
+    Ok(())
 }
 
 /// What the model is told when it asks to remember or forget something after another tool ran in the same answer.
@@ -127,7 +148,8 @@ fn handle_call(
     let content = content.or_else(|| backend.details(&call));
     backend.prepare(id);
     emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
-    if !backend.approve(id, &call) {
+    // An Allow that arrives together with Stop does not count: nothing is started after Stop.
+    if !backend.approve(id, &call) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
     }

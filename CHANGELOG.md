@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- A Stop button, in the place of Send while an answer is being made. It ends the model call (also while the reply is arriving), counts a waiting Allow card as Deny, and kills a running test run or analysis together with the processes it started. Nothing new is started afterwards. What had arrived is kept in the chat marked as incomplete, and is not read aloud.
 - An MIT LICENSE file (copyright 2026 Akamarucodes), the same licence in `package.json`, `package-lock.json` and `src-tauri/Cargo.toml`, and a License section in the README. Other projects keep their own licences (see Credits and THIRD_PARTY_NOTICES.md).
 - A warning in the README (What leaves your Mac) and in SECURITY.md about the Gemini free tier: under Google's Gemini API Additional Terms (effective March 23, 2026) Google uses content submitted through the unpaid quota to improve its products and human reviewers may read it; a billing-enabled project is a paid service, and users in the European Economic Area, Switzerland and the United Kingdom get the paid-service terms.
 

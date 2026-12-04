@@ -1,6 +1,6 @@
 //! The sandbox project folder: every file the agent writes must resolve to a path inside it.
 
-use crate::stop::StopFlag;
+use crate::stop::{watch_child, Ended, StopFlag, STOPPED};
 use std::path::{Path, PathBuf};
 
 /// Characters that are not control characters but are invisible or change how text is shown: the soft hyphen,
@@ -341,7 +341,7 @@ pub fn check_node() -> Result<(), String> {
 /// sandbox folder with node's permission model
 /// limited to that folder and its SQLite turned off, the `sandbox-exec` profile of `os_profile` around it (no network, no
 /// signals to other processes, writes only in the folder, no reads of the home folder), a cleared environment (only PATH),
-/// a timeout that kills the whole process group, and a cap on how much output is kept.
+/// a timeout or the Stop button that kills the whole process group, and a cap on how much output is kept.
 pub fn run_node_tests(
     root: &Path,
     timeout: std::time::Duration,
@@ -356,13 +356,12 @@ fn run_node_tests_with(
     root: &Path,
     timeout: std::time::Duration,
     max_output_bytes: usize,
-    _stop: &StopFlag,
+    stop: &StopFlag,
     app_path: &str,
 ) -> Result<TestRun, String> {
     use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::sync::{Arc, Mutex};
-    use std::time::Instant;
 
     if !root.is_absolute() {
         return Err("the sandbox path must be absolute".to_string());
@@ -385,6 +384,9 @@ fn run_node_tests_with(
 
     let paths: Vec<String> = files.iter().map(|f| f.path.clone()).collect();
     let mut command = node_test_command(root_str, flag, &paths, app_path, &profile);
+    if stop.is_stopped() {
+        return Err(STOPPED.to_string());
+    }
     let mut child = command
         .current_dir(root)
         .process_group(0)
@@ -400,31 +402,17 @@ fn run_node_tests_with(
     let t_out = drain_capped(out, Arc::clone(&shared), max_output_bytes);
     let t_err = drain_capped(err, Arc::clone(&shared), max_output_bytes);
 
-    let started = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(e) => return Err(format!("cannot check the test process: {e}")),
+    let ended = watch_child(&mut child, timeout, stop, &mut || {}).map_err(|e| format!("cannot check the test process: {e}"))?;
+    let status = match ended {
+        Ended::Exited(status) => status,
+        Ended::TimedOut | Ended::Stopped => {
+            let _ = t_out.join();
+            let _ = t_err.join();
+            return Err(match ended {
+                Ended::Stopped => STOPPED.to_string(),
+                _ => format!("tests timed out after {}s and were stopped", timeout.as_secs()),
+            });
         }
-        if started.elapsed() > timeout {
-            break None;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
-
-    let Some(status) = status else {
-        let _ = Command::new("kill")
-            .args(["-KILL", "--", &format!("-{}", child.id())])
-            .status();
-        let _ = child.kill();
-        let _ = child.wait();
-        let _ = t_out.join();
-        let _ = t_err.join();
-        return Err(format!(
-            "tests timed out after {}s and were stopped",
-            timeout.as_secs()
-        ));
     };
 
     let _ = t_out.join();
