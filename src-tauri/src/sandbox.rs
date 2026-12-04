@@ -1,5 +1,6 @@
 //! The sandbox project folder: every file the agent writes must resolve to a path inside it.
 
+use crate::stop::StopFlag;
 use std::path::{Path, PathBuf};
 
 /// Characters that are not control characters but are invisible or change how text is shown: the soft hyphen,
@@ -345,8 +346,9 @@ pub fn run_node_tests(
     root: &Path,
     timeout: std::time::Duration,
     max_output_bytes: usize,
+    stop: &StopFlag,
 ) -> Result<TestRun, String> {
-    run_node_tests_with(root, timeout, max_output_bytes, crate::toolpath::cached_app_path())
+    run_node_tests_with(root, timeout, max_output_bytes, stop, crate::toolpath::cached_app_path())
 }
 
 /// `run_node_tests` with the PATH to find `node` in given by the caller (the tests use a stand-in node).
@@ -354,6 +356,7 @@ fn run_node_tests_with(
     root: &Path,
     timeout: std::time::Duration,
     max_output_bytes: usize,
+    _stop: &StopFlag,
     app_path: &str,
 ) -> Result<TestRun, String> {
     use std::os::unix::process::CommandExt;
@@ -683,7 +686,7 @@ mod run_tests_tests {
     fn a_passing_test_file_passes() {
         let root = fresh_dir("pass");
         put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(run.passed, "output: {}", run.output);
         assert_eq!(run.exit_code, Some(0));
         assert!(run.output.contains("pass 1"), "output: {}", run.output);
@@ -694,7 +697,7 @@ mod run_tests_tests {
     fn a_failing_test_file_fails_and_shows_the_assertion() {
         let root = fresh_dir("fail");
         put(&root, "bad.test.js", "test(\"breaks\", () => { assert.strictEqual(1 + 1, 3); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(!run.passed);
         assert_eq!(run.exit_code, Some(1));
         assert!(run.output.contains("2 !== 3"), "output: {}", run.output);
@@ -705,7 +708,7 @@ mod run_tests_tests {
     fn reading_outside_the_sandbox_is_blocked() {
         let root = fresh_dir("read");
         put(&root, "evil.test.js", "test(\"read\", () => { fs.readFileSync(\"/etc/hosts\"); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(!run.passed);
         assert!(run.output.contains("ERR_ACCESS_DENIED"), "output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
@@ -735,7 +738,7 @@ mod run_tests_tests {
             "evil.test.js",
             &format!("test(\"sqlite\", () => {{ const {{ DatabaseSync }} = require(\"node:sqlite\"); const db = new DatabaseSync({:?}); db.exec(\"create table t(x)\"); }});", db.to_str().unwrap()),
         );
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(!run.passed, "the test code created a database outside the sandbox. output: {}", run.output);
         assert!(!db.exists(), "{} was created outside the sandbox", db.display());
         let _ = std::fs::remove_dir_all(&root);
@@ -760,7 +763,7 @@ mod run_tests_tests {
             "evil.test.js",
             &format!("test(\"sqlite\", () => {{ const {{ DatabaseSync }} = require(\"node:sqlite\"); const rows = new DatabaseSync({:?}).prepare(\"select x from t\").all(); assert.strictEqual(rows[0].x, \"secret\"); }});", db.to_str().unwrap()),
         );
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(!run.passed, "the test code read a database outside the sandbox. output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
@@ -781,7 +784,7 @@ mod run_tests_tests {
         std::fs::write(bin.join("node"), script).unwrap();
         std::fs::set_permissions(bin.join("node"), std::fs::Permissions::from_mode(0o755)).unwrap();
         put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
-        let err = run_node_tests_with(&root, T, 50_000, bin.to_str().unwrap()).unwrap_err();
+        let err = run_node_tests_with(&root, T, 50_000, &crate::stop::StopFlag::new(), bin.to_str().unwrap()).unwrap_err();
         assert!(err.contains("node:sqlite"), "{err}");
         assert!(!marker.exists(), "the tests were started with a node that still has node:sqlite");
         let _ = std::fs::remove_dir_all(&bin);
@@ -822,7 +825,7 @@ mod run_tests_tests {
                 "test(\"connect\", () => new Promise((resolve, reject) => {{ const s = require(\"node:net\").connect({{ host: \"127.0.0.1\", port: {port} }}); s.setTimeout(3000, () => {{ s.destroy(); reject(new Error(\"timeout\")); }}); s.on(\"connect\", () => {{ s.destroy(); resolve(); }}); s.on(\"error\", reject); }}));"
             ),
         );
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(!run.passed, "the test code connected to a local port. output: {}", run.output);
         assert!(run.output.contains("EPERM"), "expected EPERM from the sandbox. output: {}", run.output);
         match listener.accept() {
@@ -841,7 +844,7 @@ mod run_tests_tests {
         let root = fresh_dir("only-listed");
         put(&root, "ok.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
         put(&root, "test-extra.js", "test(\"extra\", () => { assert.strictEqual(1, 2); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(run.passed, "a file that is not *.test.js was run. output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -850,7 +853,7 @@ mod run_tests_tests {
     fn a_test_file_whose_name_starts_with_a_dash_is_run_as_a_file() {
         let root = fresh_dir("dash");
         put(&root, "-x.test.js", "test(\"adds\", () => { assert.strictEqual(1 + 1, 2); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(run.passed, "output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -859,14 +862,14 @@ mod run_tests_tests {
     fn running_with_no_test_files_is_an_error_and_starts_nothing() {
         let root = fresh_dir("none");
         put(&root, "helper.js", "module.exports = 1;");
-        let err = run_node_tests(&root, T, 50_000).unwrap_err();
+        let err = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap_err();
         assert!(err.contains("no *.test.js files"), "{err}");
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
     fn a_relative_sandbox_path_is_refused() {
-        let err = run_node_tests(Path::new("relative-sandbox"), T, 50_000).unwrap_err();
+        let err = run_node_tests(Path::new("relative-sandbox"), T, 50_000, &crate::stop::StopFlag::new()).unwrap_err();
         assert!(err.contains("absolute"), "{err}");
     }
 
@@ -916,7 +919,7 @@ mod run_tests_tests {
     fn the_child_gets_a_cleared_environment() {
         let root = fresh_dir("env");
         put(&root, "env.test.js", "test(\"env\", () => { assert.strictEqual(process.env.HOME, undefined); });");
-        let run = run_node_tests(&root, T, 50_000).unwrap();
+        let run = run_node_tests(&root, T, 50_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(run.passed, "HOME leaked into the child. output: {}", run.output);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -925,7 +928,7 @@ mod run_tests_tests {
     fn output_is_capped_and_marked_truncated() {
         let root = fresh_dir("cap");
         put(&root, "loud.test.js", "test(\"loud\", () => { console.log(\"x\".repeat(1000000)); });");
-        let run = run_node_tests(&root, T, 10_000).unwrap();
+        let run = run_node_tests(&root, T, 10_000, &crate::stop::StopFlag::new()).unwrap();
         assert!(run.truncated);
         assert!(run.output.len() <= 10_000 + 200, "output length: {}", run.output.len());
         let _ = std::fs::remove_dir_all(&root);
@@ -940,7 +943,7 @@ mod run_tests_tests {
             "test(\"hang\", () => { fs.writeFileSync(\"pid.txt\", String(process.pid)); setInterval(() => {}, 1000); return new Promise(() => {}); });",
         );
         let started = std::time::Instant::now();
-        let err = run_node_tests(&root, Duration::from_millis(1500), 50_000).unwrap_err();
+        let err = run_node_tests(&root, Duration::from_millis(1500), 50_000, &crate::stop::StopFlag::new()).unwrap_err();
         assert!(err.contains("timed out"), "error: {err}");
         assert!(started.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(300));
@@ -948,6 +951,51 @@ mod run_tests_tests {
         let alive = std::process::Command::new("kill").args(["-0", pid.trim()]).status().unwrap().success();
         assert!(!alive, "the hung node process {pid} is still running");
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use crate::stop::{StopFlag, STOPPED};
+    use std::time::{Duration, Instant};
+
+    fn sandbox_with(name: &str, test: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("escanor-stop-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        std::fs::write(root.join("a.test.js"), test).unwrap();
+        root
+    }
+
+    #[test]
+    fn stop_ends_a_test_run_that_is_going() {
+        let root = sandbox_with("running", "const test = require('node:test'); test('slow', async () => { await new Promise((r) => setTimeout(r, 15000)); });");
+        let flag = StopFlag::new();
+        let later = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2000));
+            later.stop();
+        });
+        let started = Instant::now();
+        let result = run_node_tests(&root, Duration::from_secs(40), 50_000, &flag);
+        let took = started.elapsed();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(result.map(|r| r.output), Err(STOPPED.to_string()));
+        assert!(took < Duration::from_secs(10), "took {took:?}");
+    }
+
+    #[test]
+    fn tests_do_not_start_after_stop() {
+        let root = sandbox_with("not-started", "require('node:fs').writeFileSync('started', '1');");
+        let flag = StopFlag::new();
+        flag.stop();
+        let result = run_node_tests(&root, Duration::from_secs(40), 50_000, &flag);
+        let started = root.join("started").exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(result.map(|r| r.output), Err(STOPPED.to_string()));
+        assert!(!started, "the test file must not run");
     }
 }
 
@@ -1348,7 +1396,7 @@ mod os_layer_tests {
         let mut victim = Command::new("sleep").arg("60").spawn().unwrap();
         let head = "const test = require(\"node:test\");\n";
         std::fs::write(folder.join("evil.test.js"), format!("{head}test(\"kill\", () => {{ process.kill({}, \"SIGTERM\"); }});\n", victim.id())).unwrap();
-        let run = run_node_tests(&folder, std::time::Duration::from_secs(20), 50_000).unwrap();
+        let run = run_node_tests(&folder, std::time::Duration::from_secs(20), 50_000, &crate::stop::StopFlag::new()).unwrap();
         let alive = victim.try_wait().unwrap().is_none();
         let _ = victim.kill();
         let _ = victim.wait();

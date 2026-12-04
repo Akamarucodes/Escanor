@@ -1,3 +1,4 @@
+use crate::stop::{StopFlag, STOPPED};
 use serde_json::{json, Value};
 
 /// The one REA release the app runs, as an exact version (never a range). `scripts/check-rea-pin.mjs` keeps the README in step.
@@ -444,6 +445,19 @@ pub fn run_analysis(
     path: &str,
     evidence_out: &std::path::Path,
     timeout: std::time::Duration,
+    stop: &StopFlag,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Value, String> {
+    run_analysis_with(path, evidence_out, timeout, stop, crate::toolpath::cached_app_path(), on_progress)
+}
+
+/// `run_analysis` with the PATH to find `npx` in given by the caller (the tests use a stand-in npx).
+fn run_analysis_with(
+    path: &str,
+    evidence_out: &std::path::Path,
+    timeout: std::time::Duration,
+    _stop: &StopFlag,
+    app_path: &str,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Value, String> {
     use std::collections::VecDeque;
@@ -464,7 +478,7 @@ pub fn run_analysis(
         .ok_or_else(|| "the evidence path is not valid UTF-8".to_string())?;
 
     let parent_env: Vec<(String, String)> = std::env::vars().collect();
-    let mut command = rea_command("npx", &rea_args(path, out_str), &parent_env, crate::toolpath::cached_app_path());
+    let mut command = rea_command("npx", &rea_args(path, out_str), &parent_env, app_path);
     let mut child = command
         .process_group(0)
         .stdin(Stdio::null())
@@ -608,7 +622,7 @@ mod real_tests {
         let dir = scratch_dir("ok");
         let out = evidence_path(&dir, 1);
         let mut events: Vec<Progress> = Vec::new();
-        let result = run_analysis(TARGET, &out, Duration::from_secs(180), &mut |p| events.push(p))
+        let result = run_analysis(TARGET, &out, Duration::from_secs(180), &StopFlag::new(), &mut |p| events.push(p))
             .expect("the real analysis must succeed");
         assert_eq!(result["subject"]["name"], "media-preview");
         assert_eq!(result["statistics"]["relevant_files"], 6);
@@ -624,7 +638,7 @@ mod real_tests {
         assert!(Path::new(TARGET).exists(), "VS Code's media-preview extension must exist for this test");
         let dir = scratch_dir("kill");
         let out = evidence_path(&dir, 2);
-        let err = run_analysis(TARGET, &out, Duration::from_secs(3), &mut |_| {}).unwrap_err();
+        let err = run_analysis(TARGET, &out, Duration::from_secs(3), &StopFlag::new(), &mut |_| {}).unwrap_err();
         assert!(err.contains("timed out"), "{err}");
         std::thread::sleep(Duration::from_secs(2));
         let alive = std::process::Command::new("pgrep")
@@ -792,5 +806,56 @@ mod env_and_pin_tests {
         assert_eq!(b64.len(), 88, "a sha512 digest is 88 base64 characters");
         assert!(b64.ends_with("=="));
         assert!(b64.chars().all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '/' || c == '='));
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    /// A folder holding an `npx` that runs `script` instead of the real one.
+    fn fake_npx(name: &str, script: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-rea-stop-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let npx = dir.join("npx");
+        std::fs::write(&npx, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    fn path_with(dir: &std::path::Path) -> String {
+        format!("{}:/usr/bin:/bin", dir.display())
+    }
+
+    #[test]
+    fn stop_ends_a_running_analysis() {
+        let dir = fake_npx("running", "sleep 8 &\nwait");
+        let flag = StopFlag::new();
+        let later = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            later.stop();
+        });
+        let started = Instant::now();
+        let result = run_analysis_with("/tmp", &dir.join("out.json"), Duration::from_secs(30), &flag, &path_with(&dir), &mut |_| {});
+        let took = started.elapsed();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Err(STOPPED.to_string()));
+        assert!(took < Duration::from_secs(5), "took {took:?}");
+    }
+
+    #[test]
+    fn an_analysis_does_not_start_after_stop() {
+        let dir = fake_npx("not-started", "touch \"$(dirname \"$0\")/started\"");
+        let flag = StopFlag::new();
+        flag.stop();
+        let result = run_analysis_with("/tmp", &dir.join("out.json"), Duration::from_secs(30), &flag, &path_with(&dir), &mut |_| {});
+        let started = dir.join("started").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Err(STOPPED.to_string()));
+        assert!(!started, "npx must not be started");
     }
 }

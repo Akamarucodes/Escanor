@@ -11,6 +11,7 @@ use crate::sandbox::{
     write_file_tool_definition, NO_TEST_FILES,
 };
 use crate::sse::StreamDecoder;
+use crate::stop::StopFlag;
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -49,6 +50,8 @@ pub struct RealBackend<'a> {
     facts: Option<&'a Mutex<Store>>,
     /// The provider every model call goes to (its URL, key and models). Gemini unless `with_provider` says otherwise.
     provider: &'static Provider,
+    /// Set by the Stop button; every wait of this run watches it.
+    stop: StopFlag,
 }
 
 /// The message for a key that cannot be read, naming the provider in use.
@@ -63,12 +66,18 @@ pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Resul
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None, provider: default_provider() }
+        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
     }
 
     /// Sends every model call to `provider` instead of the default one.
     pub fn with_provider(mut self, provider: &'static Provider) -> Self {
         self.provider = provider;
+        self
+    }
+
+    /// Lets the Stop button reach this run.
+    pub fn with_stop(mut self, stop: StopFlag) -> Self {
+        self.stop = stop;
         self
     }
 
@@ -85,7 +94,7 @@ impl Backend for RealBackend<'_> {
         let key = load_provider_key(provider, &crate::keystore::load_secret_cached)?;
         let tools = tool_definitions();
         let headers = headers_for(provider, self.facts);
-        tauri::async_runtime::block_on(complete_async(provider, &key, &headers, messages, &tools, on_text))
+        tauri::async_runtime::block_on(complete_async(&self.stop, provider, &key, &headers, messages, &tools, on_text))
     }
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
@@ -132,7 +141,7 @@ impl Backend for RealBackend<'_> {
 
     fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
         match self.waiting.remove(id) {
-            Some(rx) => rx.recv_timeout(APPROVAL_WAIT).unwrap_or(false),
+            Some(rx) => wait_for_answer(&rx, &self.stop, APPROVAL_WAIT),
             None => false,
         }
     }
@@ -142,7 +151,7 @@ impl Backend for RealBackend<'_> {
             ToolCall::Analyze { path } => {
                 let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
                 let out = evidence_path(&self.analyses_dir, millis);
-                run_analysis(path, &out, ANALYSIS_TIMEOUT, on_progress)
+                run_analysis(path, &out, ANALYSIS_TIMEOUT, &self.stop, on_progress)
             }
             ToolCall::WriteFile { path, content } => {
                 let outcome = write_file_in_sandbox(&self.sandbox_root, path, content)?;
@@ -162,7 +171,7 @@ impl Backend for RealBackend<'_> {
                 Ok(serde_json::json!({"forgotten": forgotten, "text": text.trim()}))
             }
             ToolCall::RunTests => {
-                let run = run_node_tests(&self.sandbox_root, TEST_TIMEOUT, TEST_OUTPUT_LIMIT)?;
+                let run = run_node_tests(&self.sandbox_root, TEST_TIMEOUT, TEST_OUTPUT_LIMIT, &self.stop)?;
                 Ok(serde_json::json!({
                     "passed": run.passed,
                     "exit_code": run.exit_code,
@@ -173,6 +182,11 @@ impl Backend for RealBackend<'_> {
             }
         }
     }
+}
+
+/// Waits for the user's Allow or Deny.
+fn wait_for_answer(rx: &Receiver<bool>, _stop: &StopFlag, wait: Duration) -> bool {
+    rx.recv_timeout(wait).unwrap_or(false)
 }
 
 /// The extra request headers for `provider`: the saved Anthropic workspace ID for Claude, nothing for any other provider
@@ -186,6 +200,7 @@ fn headers_for(provider: &Provider, store: Option<&Mutex<Store>>) -> Vec<(&'stat
 /// and the next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer
 /// arrives. Each failure and the model that answered are logged to stderr.
 async fn complete_async(
+    stop: &StopFlag,
     provider: &Provider,
     key: &str,
     headers: &[(&'static str, String)],
@@ -193,6 +208,7 @@ async fn complete_async(
     tools: &[Value],
     on_text: &mut dyn FnMut(&str),
 ) -> Result<Vec<Value>, String> {
+    let _ = stop;
     complete_with_waits(provider, key, headers, messages, tools, on_text, MODEL_WAITS).await
 }
 
@@ -999,6 +1015,28 @@ mod silent_server_tests {
         assert!(error.contains("while its reply was arriving"), "the error should say the reply stopped midway: {error}");
         assert!(!error.contains("model-b"), "a second model must not start after text was already shown: {error}");
     }
+
+    #[test]
+    fn stop_ends_an_answer_that_is_arriving() {
+        let url = stalling_server();
+        let provider: &'static Provider = Box::leak(Box::new(test_provider(url)));
+        let flag = crate::stop::StopFlag::new();
+        let (tx, rx) = mpsc::channel();
+        let (text_tx, text_rx) = mpsc::channel();
+        let run_flag = flag.clone();
+        std::thread::spawn(move || {
+            let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+            let result = tauri::async_runtime::block_on(complete_async(&run_flag, provider, "key", &[], &messages, &[], &mut |t: &str| {
+                let _ = text_tx.send(t.to_string());
+            }));
+            let _ = tx.send(result);
+        });
+        let first = text_rx.recv_timeout(Duration::from_secs(10)).expect("the first piece of the answer must arrive");
+        assert_eq!(first, "Hello, how");
+        flag.stop();
+        let result = rx.recv_timeout(Duration::from_secs(5)).expect("Stop must end the call, not wait for the model");
+        assert_eq!(result, Err(crate::stop::STOPPED.to_string()));
+    }
 }
 
 #[cfg(test)]
@@ -1133,5 +1171,114 @@ mod step_limit_wiring_tests {
         let end = source.find("pub fn approve_tool").expect("approve_tool");
         let command = &source[start..end];
         assert!(command.contains("run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS,"), "{command}");
+    }
+
+    #[test]
+    fn chat_agent_registers_the_run_so_that_stop_reaches_it() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("let run = runs.inner().begin();"), "{command}");
+        assert!(command.contains(".with_stop(run.flag())"), "{command}");
+    }
+}
+
+#[cfg(test)]
+mod stop_backend_tests {
+    use super::*;
+    use crate::stop::{StopFlag, STOPPED};
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    fn later(after: u64, work: impl FnOnce() + Send + 'static) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(after));
+            work();
+        });
+    }
+
+    fn backend<'a>(approvals: &'a Approvals, flag: &StopFlag) -> RealBackend<'a> {
+        RealBackend::new(approvals, std::env::temp_dir(), std::env::temp_dir()).with_stop(flag.clone())
+    }
+
+    #[test]
+    fn the_backend_reports_the_stop() {
+        let approvals = Approvals::new();
+        let flag = StopFlag::new();
+        let b = backend(&approvals, &flag);
+        assert!(!b.stopped());
+        flag.stop();
+        assert!(b.stopped());
+    }
+
+    #[test]
+    fn an_answer_still_arrives_when_nothing_is_stopped() {
+        let approvals = Arc::new(Approvals::new());
+        let flag = StopFlag::new();
+        let mut b = backend(&approvals, &flag);
+        b.prepare("c1");
+        let other = approvals.clone();
+        later(200, move || {
+            other.resolve("c1", true);
+        });
+        assert!(b.approve("c1", &ToolCall::RunTests));
+    }
+
+    #[test]
+    fn stop_ends_the_wait_at_the_allow_card() {
+        let approvals = Arc::new(Approvals::new());
+        let flag = StopFlag::new();
+        let mut b = backend(&approvals, &flag);
+        b.prepare("c1");
+        let stopper = flag.clone();
+        later(100, move || stopper.stop());
+        // If Stop were ignored, this Allow would end the wait, and the test would fail instead of hanging.
+        let other = approvals.clone();
+        later(3000, move || {
+            other.resolve("c1", true);
+        });
+        let started = Instant::now();
+        assert!(!b.approve("c1", &ToolCall::RunTests));
+        assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn an_allow_that_is_waiting_when_stop_was_pressed_does_not_count() {
+        let approvals = Approvals::new();
+        let flag = StopFlag::new();
+        let mut b = backend(&approvals, &flag);
+        b.prepare("c1");
+        assert!(approvals.resolve("c1", true));
+        flag.stop();
+        assert!(!b.approve("c1", &ToolCall::RunTests));
+    }
+
+    #[test]
+    fn no_answer_in_time_is_a_denial() {
+        let approvals = Approvals::new();
+        let rx = approvals.request("c1");
+        let started = Instant::now();
+        assert!(!wait_for_answer(&rx, &StopFlag::new(), Duration::from_millis(200)));
+        assert!(started.elapsed() >= Duration::from_millis(200));
+        assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn the_backend_hands_its_stop_to_the_test_run() {
+        let root = std::env::temp_dir().join(format!("escanor-backend-stop-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        std::fs::write(root.join("a.test.js"), "require('node:fs').writeFileSync('started', '1');").unwrap();
+        let approvals = Approvals::new();
+        let flag = StopFlag::new();
+        flag.stop();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), root.clone()).with_stop(flag);
+        let result = b.run_tool("1", &ToolCall::RunTests, &mut |_p: Progress| {});
+        let started = root.join("started").exists();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(result, Err(STOPPED.to_string()));
+        assert!(!started);
     }
 }

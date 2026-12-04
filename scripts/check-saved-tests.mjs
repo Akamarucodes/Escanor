@@ -19,6 +19,7 @@ const checks = [
   ['savedEvidence (P92): a reply cut off with nothing else is saved as { cut: "failed" }', JSON.stringify(savedEvidence(null, [], 'failed')) === '{"cut":"failed"}'],
   ['savedEvidence (P92): the cut mark is kept next to the evidence and the test results, and the evidence object is not changed', (() => { const o = savedEvidence(rows, [view], 'failed'); return o.rows === rows.rows && o.tests.length === 1 && o.cut === 'failed' && rows.cut === undefined; })()],
   ['messageParts (P92): a cut off reply gives the note that says it is incomplete and why', messageParts({ cut: 'failed' }).note === 'Incomplete reply: the run stopped with an error.'],
+  ['messageParts (P93): a reply the user stopped gives the note that says so', messageParts({ cut: 'stopped' }).note === 'Incomplete reply: you stopped it.'],
   ['messageParts (P92): a finished reply, an old record and an unknown cut value give no note', [null, rows, { tests: [view] }, { cut: 'other' }, { cut: 'toString' }, { cut: 5 }].every((ev) => messageParts(ev).note === '')],
   ['main.js (P92): renderMsgs puts the note under a saved reply that has one, as text', /parts\.note\) \{[\s\S]{0,200}className = "cut-note"[\s\S]{0,100}textContent = parts\.note[\s\S]{0,100}appendChild/.test(main)],
   ['styles.css (P92): the note has its style', readFileSync('src/styles.css', 'utf8').includes('.cut-note {')],

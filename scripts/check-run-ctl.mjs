@@ -320,6 +320,44 @@ check('two runs at the same time keep their own state: reply, steps and evidence
     && same(a.log.saved[0].steps, ['inspect · one']) && same(b.log.saved[0].steps, []) && b.log.saved[0].ev === null && a.log.saved[0].ev !== null;
 });
 
+// ---- stopped by the user (P93) ----
+const STOPPED = { type: 'stopped' };
+const notes = (s) => s.el.children.filter((c) => c.className === 'cut-note');
+check('stopped: the partial answer is saved once marked cut "stopped", the note is under it at once, nothing is spoken and the chat is released', () => {
+  const s = setup({ speakOn: true });
+  s.body.textContent = 'Half an';
+  s.ev(text('Half an')); s.ev(STOPPED); s.run.complete();
+  return s.log.saved.length === 1 && s.log.saved[0].t === 'Half an' && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.spoken.length === 0
+    && notes(s).length === 1 && notes(s)[0].textContent === 'Incomplete reply: you stopped it.' && s.el.lastChild === notes(s)[0]
+    && s.body.textContent === 'Half an' && s.log.released === 1 && s.world.mode === 'idle' && s.log.status[s.log.status.length - 1] === '';
+});
+check('stopped before anything arrived: nothing is saved, the reply box says it was stopped, and there is no note', () => {
+  const s = setup({ speakOn: true });
+  s.ev(STOPPED); s.run.complete();
+  return s.log.saved.length === 0 && s.body.textContent === '(stopped before there was an answer)' && notes(s).length === 0 && s.log.released === 1;
+});
+check('stopped after only blank text counts as nothing arrived', () => {
+  const s = setup();
+  s.ev(text('  ')); s.ev(STOPPED); s.run.complete();
+  return s.log.saved.length === 0 && s.body.textContent === '(stopped before there was an answer)';
+});
+check('stopped after a finished tool and no text: the step is saved with the cut mark, and the page does not claim the model had nothing', () => {
+  const s = setup();
+  s.ev(request('1', 'write_file', 'n.txt', { content: 'c' })); s.ev(start('1')); s.ev(done('1', 'write_file', { overwrote: false })); s.ev(STOPPED); s.run.complete();
+  return s.log.saved.length === 1 && s.log.saved[0].steps.length === 1 && s.log.saved[0].ev.cut === 'stopped' && s.body.textContent === '' && notes(s).length === 1;
+});
+check('stopped: an Allow card that is still on the page is taken away', () => {
+  const s = setup();
+  s.ev(text('May I?')); s.ev(request('1', 'run_tests', '')); s.ev(STOPPED); s.run.complete();
+  return s.el.children.every((c) => c.kind !== 'approval');
+});
+check('stopped: the scroll follows the note', () => {
+  const s = setup();
+  s.ev(text('x')); const before = s.log.scrolls; s.run.complete(); const plain = s.log.scrolls - before;
+  const t = setup(); t.ev(text('x')); t.ev(STOPPED); const b2 = t.log.scrolls; t.run.complete();
+  return plain === 0 && t.log.scrolls - b2 === 1;
+});
+
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
 process.exit(failed ? 1 : 0);

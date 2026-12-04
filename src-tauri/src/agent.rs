@@ -22,6 +22,8 @@ pub enum AgentEvent {
     ToolDone { id: String, name: String, summary: Value },
     ToolDenied { id: String },
     ToolFailed { id: String, error: String },
+    /// The user pressed Stop: the run ends here and nothing more is started.
+    Stopped,
 }
 
 /// The outside world the loop talks to: the model, the user, and the REA runner.
@@ -40,6 +42,10 @@ pub trait Backend {
     /// start. It never replaces content the call carries. None means the card shows only what the call carries.
     fn details(&mut self, _call: &ToolCall) -> Option<String> {
         None
+    }
+    /// True once the user has pressed Stop: nothing new is started after that.
+    fn stopped(&self) -> bool {
+        false
     }
     /// Asks the user whether this tool call may run.
     fn approve(&mut self, id: &str, call: &ToolCall) -> bool;
@@ -1300,5 +1306,150 @@ mod action_recorder_tests {
         r.observe(&request("c1", RUN_TESTS, "", None));
         assert_eq!(r.observe(&AgentEvent::Text { text: "hi".into() }), None);
         assert_eq!(r.observe(&AgentEvent::ToolStart { id: "c1".into() }), None);
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use super::*;
+    use crate::stop::STOPPED;
+    use serde_json::json;
+
+    #[derive(Default)]
+    struct Stopping {
+        stop: bool,
+        /// What each model call returns, in order.
+        script: Vec<Result<Vec<Value>, String>>,
+        stop_in_complete: bool,
+        stop_in_approve: bool,
+        stop_in_run: bool,
+        allow: bool,
+        completes: usize,
+        runs: usize,
+    }
+
+    impl Backend for Stopping {
+        fn complete(&mut self, _messages: &[Value], on_text: &mut dyn FnMut(&str)) -> Result<Vec<Value>, String> {
+            self.completes += 1;
+            on_text("part");
+            if self.stop_in_complete {
+                self.stop = true;
+            }
+            if self.script.is_empty() {
+                return Err("script exhausted".to_string());
+            }
+            self.script.remove(0)
+        }
+        fn stopped(&self) -> bool {
+            self.stop
+        }
+        fn approve(&mut self, _id: &str, _call: &ToolCall) -> bool {
+            if self.stop_in_approve {
+                self.stop = true;
+            }
+            self.allow
+        }
+        fn run_tool(&mut self, _id: &str, _call: &ToolCall, _on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+            self.runs += 1;
+            if self.stop_in_run {
+                self.stop = true;
+                return Err(STOPPED.to_string());
+            }
+            Ok(json!({"passed": true}))
+        }
+    }
+
+    fn tests_call(id: &str) -> Value {
+        json!({"id": id, "type": "function", "function": {"name": "run_tests", "arguments": "{}"}})
+    }
+
+    fn go(backend: &mut Stopping, steps: usize) -> (Result<(), String>, Vec<String>) {
+        let mut seen = Vec::new();
+        let result = run_agent(backend, vec![json!({"role": "user", "content": "go"})], steps, &mut |e| {
+            seen.push(serde_json::to_value(&e).unwrap()["type"].as_str().unwrap().to_string());
+        });
+        (result, seen)
+    }
+
+    #[test]
+    fn the_stopped_event_has_the_type_the_page_reads() {
+        assert_eq!(serde_json::to_value(AgentEvent::Stopped).unwrap(), json!({"type": "stopped"}));
+    }
+
+    #[test]
+    fn a_run_stopped_before_the_first_call_never_calls_the_model() {
+        let mut b = Stopping { stop: true, script: vec![Ok(vec![])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["stopped"]);
+        assert_eq!(b.completes, 0);
+    }
+
+    #[test]
+    fn stop_while_the_model_answers_ends_the_run_without_an_error() {
+        let mut b = Stopping { stop_in_complete: true, script: vec![Err(STOPPED.to_string())], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text", "stopped"]);
+    }
+
+    #[test]
+    fn an_error_without_a_stop_is_still_an_error() {
+        let mut b = Stopping { script: vec![Err("boom".to_string())], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Err("boom".to_string()));
+        assert_eq!(seen, ["text"]);
+    }
+
+    #[test]
+    fn an_answer_that_came_back_whole_is_not_marked_stopped() {
+        let mut b = Stopping { stop_in_complete: true, script: vec![Ok(vec![])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text"]);
+    }
+
+    #[test]
+    fn tool_calls_that_arrive_with_a_stop_are_never_announced() {
+        let mut b = Stopping { stop_in_complete: true, allow: true, script: vec![Ok(vec![tests_call("a")])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text", "stopped"]);
+        assert_eq!(b.runs, 0);
+    }
+
+    #[test]
+    fn stop_at_the_allow_card_denies_the_call_and_ends_the_run() {
+        let mut b = Stopping { stop_in_approve: true, script: vec![Ok(vec![tests_call("a"), tests_call("b")]), Ok(vec![])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text", "toolRequest", "toolDenied", "stopped"]);
+        assert_eq!((b.runs, b.completes), (0, 1));
+    }
+
+    #[test]
+    fn an_allow_that_arrives_with_a_stop_runs_nothing() {
+        let mut b = Stopping { stop_in_approve: true, allow: true, script: vec![Ok(vec![tests_call("a")]), Ok(vec![])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text", "toolRequest", "toolDenied", "stopped"]);
+        assert_eq!(b.runs, 0);
+    }
+
+    #[test]
+    fn stop_during_a_tool_starts_neither_the_next_tool_nor_the_next_model_call() {
+        let mut b = Stopping { stop_in_run: true, allow: true, script: vec![Ok(vec![tests_call("a"), tests_call("b")]), Ok(vec![])], ..Default::default() };
+        let (result, seen) = go(&mut b, 4);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen, ["text", "toolRequest", "toolStart", "toolFailed", "stopped"]);
+        assert_eq!((b.runs, b.completes), (1, 1));
+    }
+
+    #[test]
+    fn stop_on_the_last_allowed_step_is_not_reported_as_the_step_limit() {
+        let mut b = Stopping { stop_in_run: true, allow: true, script: vec![Ok(vec![tests_call("a")])], ..Default::default() };
+        let (result, seen) = go(&mut b, 1);
+        assert_eq!(result, Ok(()));
+        assert_eq!(seen.last().map(String::as_str), Some("stopped"));
     }
 }
