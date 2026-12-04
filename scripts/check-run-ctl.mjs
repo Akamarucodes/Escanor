@@ -357,6 +357,23 @@ check('stopped: the scroll follows the note', () => {
   const t = setup(); t.ev(text('x')); t.ev(STOPPED); const b2 = t.log.scrolls; t.run.complete();
   return plain === 0 && t.log.scrolls - b2 === 1;
 });
+check('P94: the command answering that the run was stopped is enough, also when the stopped event has not arrived yet', () => {
+  const s = setup({ speakOn: true });
+  s.ev(text('Half an')); s.run.complete(true);
+  return s.log.saved.length === 1 && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.spoken.length === 0 && notes(s).length === 1;
+});
+check('P94: events that arrive after a stopped run has ended change nothing', () => {
+  const s = setup();
+  s.ev(text('May I?')); s.ev(request('1', 'run_tests', '')); s.run.complete(true);
+  const before = JSON.stringify([s.kinds(), s.log.status, s.log.saved.length, s.run.reply()]);
+  s.ev({ type: 'toolDenied', id: '1' }); s.ev(text('late')); s.ev(STOPPED);
+  return JSON.stringify([s.kinds(), s.log.status, s.log.saved.length, s.run.reply()]) === before;
+});
+check('P94: a command that answers false finishes the run as usual', () => {
+  const s = setup({ speakOn: true });
+  s.ev(text('All of it.')); s.run.complete(false);
+  return s.log.saved[0].ev === null && s.log.spoken.length === 1 && notes(s).length === 0;
+});
 
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

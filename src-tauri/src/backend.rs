@@ -1201,6 +1201,18 @@ mod step_limit_wiring_tests {
         assert!(command.contains("run_agent(&mut backend, values, crate::agent::MAX_AGENT_STEPS,"), "{command}");
     }
 
+    // Events and the command's own answer travel to the page separately, so the answer has to say it too.
+    #[test]
+    fn chat_agent_answers_whether_the_run_was_stopped() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains(") -> Result<bool, String> {"), "{command}");
+        assert!(command.contains("ended_by_stop |= event == crate::agent::AgentEvent::Stopped;"), "{command}");
+        assert!(command.contains(".map(|()| ended_by_stop)"), "{command}");
+    }
+
     #[test]
     fn chat_agent_registers_the_run_so_that_stop_reaches_it() {
         let source = include_str!("backend.rs");
