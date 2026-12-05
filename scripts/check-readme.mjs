@@ -25,6 +25,7 @@ const tableOf = (name) => { const t = sec(name).split('\n').filter((l) => /^\|/.
 const dataRows = (t) => t.slice(2);
 
 const checks = [
+  ['Where things are kept says the agent writes only in the chat\'s own folder, chat-<number>, inside the sandbox folder', /Files the agent writes \|[^\n]*~\/Projects\/escanor-sandbox\/chat-<number>/.test(readme)],
   ['README opens with a banner image that has alt text, and the file exists as a valid SVG', imgs.length > 0 && imgs[0][2] === 'docs/banner.svg' && imgs[0][1].length >= 10 && /^<svg[\s>]/.test(banner.trim()) && /<\/svg>\s*$/.test(banner)],
   ['banner: names ESCANOR, uses the app palette (void #05080c, glow #8fd8ff), no script, no external URL', /ESCANOR/.test(banner) && /#05080c/i.test(banner) && /#8fd8ff/i.test(banner) && !/<script/i.test(banner) && !/(href|src)="https?:/i.test(banner) && !/url\(https?:/i.test(banner)],
   ['every image and every local link in the README points at a file that exists (no broken images)', imgs.every((m) => existsSync(m[2])) && localLinks.every((l) => existsSync(l))],

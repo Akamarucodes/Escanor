@@ -1125,3 +1125,13 @@ mod persona_prompt_tests {
         assert!(prompt_for_persona(SYSTEM_PROMPT, false).len() < 3200);
     }
 }
+
+#[cfg(test)]
+mod chat_folder_prompt_tests {
+    #[test]
+    fn the_model_is_told_that_each_chat_has_its_own_folder() {
+        let prompt = super::SYSTEM_PROMPT;
+        assert!(prompt.contains("this chat's own folder"), "{prompt}");
+        assert!(prompt.contains("~/Projects/escanor-sandbox/chat-"), "{prompt}");
+    }
+}

@@ -27,6 +27,7 @@ const checks = [
   ['main.js: none of the per-event code is left (' + gone.join(', ') + ')', gone.every((s) => !main.includes(s))],
   ['run-ctl.js does not touch the page: no document, window, performance, localStorage, setInterval( or clearInterval( of its own', !/\b(document|window|performance|localStorage)\b/.test(run) && !/(^|[^.\w])(setInterval|clearInterval)\(/.test(run)],
   ['run-ctl.js: still no innerHTML, outerHTML or insertAdjacentHTML (here or in main.js)', !/innerHTML|outerHTML|insertAdjacentHTML/.test(run + main)],
+  ['main.js: send tells chat_agent which chat is asking, so the tools get that chat\'s own folder', /invoke\("chat_agent", \{ chatId: c\.id, messages: history, onEvent: channel \}\)/.test(main)],
   ['package.json lists check:run-ctl and check:run-wiring', pkg.scripts['check:run-ctl'] === 'node scripts/check-run-ctl.mjs' && pkg.scripts['check:run-wiring'] === 'node scripts/check-run-wiring.mjs'],
 ];
 

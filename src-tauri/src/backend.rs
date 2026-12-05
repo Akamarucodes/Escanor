@@ -1326,3 +1326,76 @@ mod stop_backend_tests {
         assert!(!started);
     }
 }
+
+#[cfg(test)]
+mod chat_folder_backend_tests {
+    use super::*;
+
+    fn base(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-chatrun-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    fn write(path: &str) -> ToolCall {
+        ToolCall::WriteFile { path: path.to_string(), content: "x".to_string() }
+    }
+
+    #[test]
+    fn the_first_write_of_a_chat_makes_its_folder_and_says_where_the_file_went() {
+        let base = base("first");
+        let approvals = Approvals::new();
+        let folder = base.join("chat-4");
+        let mut backend = RealBackend::new(&approvals, base.join("analyses"), folder.clone());
+        assert_eq!(backend.check(&write("src/a.js")), Ok(()));
+        let summary = backend.run_tool("1", &write("src/a.js"), &mut |_| {}).unwrap();
+        assert_eq!(std::fs::read_to_string(folder.join("src/a.js")).unwrap(), "x");
+        assert_eq!(summary["folder"], "~/Projects/escanor-sandbox/chat-4", "{summary}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn asking_for_tests_in_a_chat_without_files_makes_no_folder() {
+        let base = base("none");
+        let approvals = Approvals::new();
+        let folder = base.join("chat-5");
+        let mut backend = RealBackend::new(&approvals, base.join("analyses"), folder.clone());
+        assert_eq!(backend.check(&ToolCall::RunTests), Err(NO_TEST_FILES.to_string()));
+        assert!(!folder.exists());
+        assert!(NO_TEST_FILES.contains("this chat's"), "{NO_TEST_FILES}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_linked_chat_folder_is_refused_before_the_user_is_asked_and_again_when_run() {
+        let base = base("linked");
+        let approvals = Approvals::new();
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("a.test.js"), "").unwrap();
+        let folder = base.join("chat-6");
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        let mut backend = RealBackend::new(&approvals, base.join("analyses"), folder);
+        for call in [write("b.js"), ToolCall::RunTests] {
+            let checked = backend.check(&call);
+            assert!(checked.as_ref().is_err_and(|e| e.contains("link")), "{checked:?}");
+            let ran = backend.run_tool("1", &call, &mut |_| {});
+            assert!(ran.as_ref().is_err_and(|e| e.contains("link")), "{ran:?}");
+        }
+        assert!(!elsewhere.join("b.js").exists());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // chat_agent needs a running app, so which folder it gives the tools is read from the source.
+    #[test]
+    fn chat_agent_gives_the_tools_the_folder_of_the_chat_that_asked() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("chat_id: i64,"), "{command}");
+        assert!(command.contains("let sandbox_root = crate::sandbox::chat_folder(&sandbox_base, chat_id)?;"), "{command}");
+        assert!(command.contains("std::fs::create_dir_all(&sandbox_base)"), "{command}");
+    }
+}

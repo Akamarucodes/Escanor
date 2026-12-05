@@ -65,6 +65,21 @@ pub fn resolve_in_sandbox(root: &Path, relative: &str) -> Result<PathBuf, String
     Ok(current)
 }
 
+/// The folder of one chat inside the sandbox folder `base`.
+pub fn chat_folder(base: &Path, _chat_id: i64) -> Result<PathBuf, String> {
+    Ok(base.to_path_buf())
+}
+
+/// Refuses a chat folder that is not safe to use.
+pub fn check_chat_folder(_folder: &Path) -> Result<(), String> {
+    Ok(())
+}
+
+/// Makes the chat folder when it is missing.
+pub fn make_chat_folder(_folder: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// The most text one write_file call may put into a file.
 pub const MAX_WRITE_BYTES: usize = 200_000;
 
@@ -1390,5 +1405,99 @@ mod os_layer_tests {
         let _ = victim.wait();
         assert!(alive && !run.passed, "the test code ended another process. output: {}", run.output);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+}
+
+#[cfg(test)]
+mod chat_folder_tests {
+    use super::*;
+
+    fn base(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-chats-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.canonicalize().unwrap()
+    }
+
+    #[test]
+    fn a_chat_folder_is_named_after_its_chat() {
+        let base = Path::new("/somewhere/escanor-sandbox");
+        assert_eq!(chat_folder(base, 7), Ok(base.join("chat-7")));
+        assert_eq!(chat_folder(base, 12), Ok(base.join("chat-12")));
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_chat_id_gets_no_folder() {
+        for id in [0, -1, i64::MIN] {
+            assert!(chat_folder(Path::new("/somewhere"), id).is_err(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_missing_chat_folder_passes_the_check_without_being_made() {
+        let base = base("missing");
+        let folder = base.join("chat-1");
+        assert_eq!(check_chat_folder(&folder), Ok(()));
+        assert!(!folder.exists());
+        assert_eq!(make_chat_folder(&folder), Ok(()));
+        assert!(folder.is_dir());
+        assert_eq!(make_chat_folder(&folder), Ok(()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_chat_folder_that_is_a_link_is_refused() {
+        let base = base("link");
+        let elsewhere = base.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let folder = base.join("chat-3");
+        std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+        for result in [check_chat_folder(&folder), make_chat_folder(&folder)] {
+            assert!(result.as_ref().is_err_and(|e| e.contains("link")), "{result:?}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_chat_folder_that_is_a_file_is_refused() {
+        let base = base("file");
+        let folder = base.join("chat-4");
+        std::fs::write(&folder, "not a folder").unwrap();
+        for result in [check_chat_folder(&folder), make_chat_folder(&folder)] {
+            assert!(result.as_ref().is_err_and(|e| e.contains("not a folder")), "{result:?}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // End to end through the real test runner: test code in one chat reaching for the files of another.
+    #[test]
+    fn a_test_in_one_chat_cannot_read_or_write_the_files_of_another() {
+        let base = base("neighbours");
+        let (mine, theirs) = (chat_folder(&base, 1).unwrap(), chat_folder(&base, 2).unwrap());
+        assert_ne!(mine, theirs);
+        make_chat_folder(&mine).unwrap();
+        make_chat_folder(&theirs).unwrap();
+        let secret = theirs.join("secret.txt");
+        std::fs::write(&secret, "other-chat-secret").unwrap();
+        let planted = theirs.join("planted.txt");
+        let code = format!(
+            "const test = require(\"node:test\");\nconst fs = require(\"node:fs\");\ntest(\"read\", () => {{ console.log(fs.readFileSync({:?}, \"utf8\")); }});\ntest(\"write\", () => {{ fs.writeFileSync({:?}, \"x\"); }});\n",
+            secret.to_str().unwrap(),
+            planted.to_str().unwrap()
+        );
+        std::fs::write(mine.join("reach.test.js"), code).unwrap();
+        let run = run_node_tests(&mine, std::time::Duration::from_secs(20), 50_000, &crate::stop::StopFlag::new()).unwrap();
+        assert!(!run.passed, "{}", run.output);
+        assert!(!run.output.contains("other-chat-secret\n"), "{}", run.output);
+        assert!(!planted.exists(), "a test wrote into another chat's folder");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn the_tools_say_that_each_chat_has_its_own_folder() {
+        for tool in [write_file_tool_definition(), run_tests_tool_definition()] {
+            let text = tool["function"]["description"].as_str().unwrap();
+            assert!(text.contains("this chat's"), "{text}");
+        }
     }
 }

@@ -13,6 +13,8 @@ const headings = lines.filter((l) => /^#{1,3} /.test(l)).map((l) => l.replace(/^
 const has = (re) => re.test(text);
 
 const checks = [
+  ['protected: each chat has its own folder, ~/Projects/escanor-sandbox/chat-<number>, and one chat cannot write, read or run the files of another', has(/~\/Projects\/escanor-sandbox\/chat-<number>/) && has(/another chat/i)],
+  ['limit: files from older versions stay in the sandbox folder itself where no chat reaches them, and deleting a chat leaves its folder on disk', has(/older versions?[^.]*stay/i) && has(/deleting a chat[^.]*(leaves|keeps)[^.]*folder/i)],
   ['SECURITY.md exists', exists],
   ['it starts with the title "# Security"', lines[0] === '# Security'],
   ['it has a "Reporting a problem" section', headings.includes('reporting a problem')],

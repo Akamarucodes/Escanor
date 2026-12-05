@@ -48,6 +48,8 @@ const checks = [
   ['approval: unknown tool still gets a title', /mystery/.test(m.approvalView({ name: 'mystery', path: '' }).title)],
   ['done: write_file created', m.doneLabel('write_file', 'a.js', sum({ overwrote: false })) === 'write_file · a.js · created'],
   ['done: write_file overwrote', m.doneLabel('write_file', 'a.js', sum({ overwrote: true })) === 'write_file · a.js · overwrote'],
+  ['done: a write says which chat folder the file went into', m.doneLabel('write_file', 'a.js', sum({ overwrote: false, folder: '~/Projects/escanor-sandbox/chat-7' })) === 'write_file · a.js · created in chat-7' && m.doneLabel('write_file', 'a.js', sum({ overwrote: true, folder: '~/Projects/escanor-sandbox/chat-12' })) === 'write_file · a.js · overwrote in chat-12'],
+  ['approval: the write and run-tests cards say the folder belongs to this chat', /this chat's sandbox folder/.test(m.approvalView({ name: 'write_file', path: 'a.js', content: '' }).title) && /this chat's sandbox folder/.test(m.approvalView({ name: 'run_tests', path: '' }).title) && /only inside this chat's folder/.test(m.approvalView({ name: 'run_tests', path: '' }).note)],
   ['done: run_tests passed', m.doneLabel('run_tests', '', sum({ passed: true })) === 'run_tests · passed'],
   ['done: run_tests failed', m.doneLabel('run_tests', '', sum({ passed: false })) === 'run_tests · failed'],
   ['done: analyze label unchanged', m.doneLabel(A, '/a/b', sum({ rows: [] })) === A + ' · b'],
