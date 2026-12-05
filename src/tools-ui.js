@@ -29,14 +29,14 @@ export function approvalView(req) {
       note: "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes." };
   }
   if (name === WRITE_FILE) {
-    return { title: "Escanor wants to write this file in its sandbox folder", path: path,
+    return { title: "Escanor wants to write this file in this chat's sandbox folder", path: path,
       content: typeof req.content === "string" ? req.content : "",
       note: "If a file already exists at this path it will be replaced. The full content is shown below; nothing is written until you allow it." };
   }
   if (name === RUN_TESTS) {
-    return { title: "Escanor wants to run the tests in its sandbox folder", path: "",
+    return { title: "Escanor wants to run the tests in this chat's sandbox folder", path: "",
       content: req && typeof req.content === "string" && req.content ? req.content : null,
-      note: "Runs node --test on exactly the files listed below, nothing else. They can write only inside the sandbox folder, cannot read your home folder or external drives, cannot use the network and cannot signal other programs (macOS enforces this). Nothing runs until you allow it." };
+      note: "Runs node --test on exactly the files listed below, nothing else. They can write only inside this chat's folder, cannot read your home folder or external drives, cannot use the network and cannot signal other programs (macOS enforces this). Nothing runs until you allow it." };
   }
   if (name === REMEMBER) {
     return { title: "Escanor wants to remember this", path: "",
@@ -51,9 +51,15 @@ export function approvalView(req) {
   return { title: "Escanor wants to run " + String(name || "a tool"), path: path, content: null, note: "" };
 }
 
+/* " in chat-7" for the folder a write went into, "" when the result names none */
+function inFolder(folder) {
+  var last = typeof folder === "string" ? folder.split("/").filter(Boolean).pop() : "";
+  return last ? " in " + last : "";
+}
+
 export function doneLabel(name, path, summary) {
   var base = toolLabel(name, path);
-  if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created");
+  if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created") + inFolder(summary.folder);
   if (name === RUN_TESTS && summary && typeof summary.passed === "boolean") return base + (summary.passed ? " · passed" : " · failed");
   if (name === REMEMBER && summary && summary.saved === true) return base + " · saved";
   if (name === FORGET && summary && typeof summary.forgotten === "boolean") return base + (summary.forgotten ? " · forgotten" : " · not found");

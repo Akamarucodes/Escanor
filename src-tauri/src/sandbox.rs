@@ -65,19 +65,31 @@ pub fn resolve_in_sandbox(root: &Path, relative: &str) -> Result<PathBuf, String
     Ok(current)
 }
 
-/// The folder of one chat inside the sandbox folder `base`.
-pub fn chat_folder(base: &Path, _chat_id: i64) -> Result<PathBuf, String> {
-    Ok(base.to_path_buf())
+/// The folder of one chat inside the sandbox folder `base`. A chat's tools write, list and run files only there.
+/// A chat id is never used twice (the table is AUTOINCREMENT), so a new chat does not get a deleted chat's folder.
+pub fn chat_folder(base: &Path, chat_id: i64) -> Result<PathBuf, String> {
+    if chat_id < 1 {
+        return Err(format!("{chat_id} is not a chat id"));
+    }
+    Ok(base.join(format!("chat-{chat_id}")))
 }
 
-/// Refuses a chat folder that is not safe to use.
-pub fn check_chat_folder(_folder: &Path) -> Result<(), String> {
-    Ok(())
+/// Refuses a chat folder that is a link (it could lead anywhere) or is not a folder. A missing one is fine.
+pub fn check_chat_folder(folder: &Path) -> Result<(), String> {
+    match std::fs::symlink_metadata(folder) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(format!("{} is a link, which is not allowed as a chat's folder", folder.display())),
+        Ok(meta) if !meta.is_dir() => Err(format!("{} is not a folder", folder.display())),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("cannot check {}: {e}", folder.display())),
+    }
 }
 
-/// Makes the chat folder when it is missing.
-pub fn make_chat_folder(_folder: &Path) -> Result<(), String> {
-    Ok(())
+/// Makes the chat folder when it is missing, after the same check.
+pub fn make_chat_folder(folder: &Path) -> Result<(), String> {
+    check_chat_folder(folder)?;
+    std::fs::create_dir_all(folder).map_err(|e| format!("cannot create {}: {e}", folder.display()))?;
+    check_chat_folder(folder)
 }
 
 /// The most text one write_file call may put into a file.
@@ -143,7 +155,7 @@ const TEST_SUFFIX: &str = ".test.js";
 /// node reads each `--test` argument as a glob pattern, so a test file whose path has one of these is refused.
 const PATTERN_CHARS: &[char] = &['*', '?', '[', ']', '{', '}', '(', ')', '!', '\\'];
 /// The refusal when the sandbox holds nothing to run.
-pub const NO_TEST_FILES: &str = "there are no *.test.js files in the sandbox to run";
+pub const NO_TEST_FILES: &str = "there are no *.test.js files in this chat's sandbox folder to run; files written in other chats are in their own folders";
 
 /// Lists the files a test run starts: every regular file whose name ends in `.test.js`, sorted by path.
 /// Names that start with `.`, `node_modules` folders, symlinks (never followed), names that are not valid UTF-8 and
@@ -452,7 +464,7 @@ pub fn write_file_tool_definition() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "write_file",
-            "description": "Write a text file inside the Escanor sandbox project folder (creating parent folders). The path must be relative to the sandbox, for example \"src/add.js\" or \"add.test.js\". Absolute paths, \"..\" and symlinks are refused, and so are names that start with \".\" (such as .npmrc or .git/hooks), backslashes and invisible characters. The user sees the full content and must approve every write. Writing to an existing file replaces it.",
+            "description": "Write a text file inside this chat's sandbox folder (creating parent folders). Each chat has its own folder, so files written in other chats are not in it. The path must be relative to the sandbox, for example \"src/add.js\" or \"add.test.js\". Absolute paths, \"..\" and symlinks are refused, and so are names that start with \".\" (such as .npmrc or .git/hooks), backslashes and invisible characters. The user sees the full content and must approve every write. Writing to an existing file replaces it.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -477,7 +489,7 @@ pub fn run_tests_tool_definition() -> serde_json::Value {
         "type": "function",
         "function": {
             "name": "run_tests",
-            "description": "Run the tests in the sandbox project folder with `node --test`. Test files are named *.test.js and use the built-in node:test and node:assert modules (no npm packages are available). The user must approve each run. Returns whether the tests passed, the exit code and the test output. The tests can only read and write inside the sandbox, have no environment variables and are stopped after a time limit.",
+            "description": "Run the tests in this chat's sandbox folder with `node --test`. Test files are named *.test.js and use the built-in node:test and node:assert modules (no npm packages are available). The user must approve each run. Returns whether the tests passed, the exit code and the test output. The tests can only read and write inside the sandbox, have no environment variables and are stopped after a time limit.",
             "parameters": {
                 "type": "object",
                 "properties": {}

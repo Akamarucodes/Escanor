@@ -357,7 +357,7 @@ import { createMicController } from "./mic-ctl.js";
     var channel = new window.__TAURI__.core.Channel();
     channel.onmessage = run.onEvent;
     stopCtl.show();
-    window.__TAURI__.core.invoke("chat_agent", { messages: history, onEvent: channel })
+    window.__TAURI__.core.invoke("chat_agent", { chatId: c.id, messages: history, onEvent: channel })
       .then(function (wasStopped) { run.complete(wasStopped); })
       .catch(function (err) { run.fail(err); });
   }

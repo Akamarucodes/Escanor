@@ -7,15 +7,15 @@ use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{
-    describe_test_files, list_test_files, resolve_in_sandbox, run_node_tests, run_tests_tool_definition, write_file_in_sandbox,
-    write_file_tool_definition, NO_TEST_FILES,
+    check_chat_folder, describe_test_files, list_test_files, make_chat_folder, resolve_in_sandbox, run_node_tests, run_tests_tool_definition,
+    write_file_in_sandbox, write_file_tool_definition, NO_TEST_FILES,
 };
 use crate::sse::StreamDecoder;
 use crate::stop::{until_stopped, Runs, StopFlag, POLL, STOPPED};
 use futures_util::StreamExt;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -101,12 +101,16 @@ impl Backend for RealBackend<'_> {
         match call {
             ToolCall::Analyze { .. } => Ok(()),
             ToolCall::RunTests => {
+                check_chat_folder(&self.sandbox_root)?;
                 if list_test_files(&self.sandbox_root)?.is_empty() {
                     return Err(NO_TEST_FILES.to_string());
                 }
                 crate::sandbox::check_node()
             }
-            ToolCall::WriteFile { path, .. } => resolve_in_sandbox(&self.sandbox_root, path).map(|_| ()),
+            ToolCall::WriteFile { path, .. } => {
+                make_chat_folder(&self.sandbox_root)?;
+                resolve_in_sandbox(&self.sandbox_root, path).map(|_| ())
+            }
             ToolCall::Remember { text } => {
                 let text = text.trim();
                 if text.is_empty() {
@@ -158,8 +162,9 @@ impl Backend for RealBackend<'_> {
                 run_analysis(path, &out, ANALYSIS_TIMEOUT, &self.stop, on_progress)
             }
             ToolCall::WriteFile { path, content } => {
+                make_chat_folder(&self.sandbox_root)?;
                 let outcome = write_file_in_sandbox(&self.sandbox_root, path, content)?;
-                Ok(serde_json::json!({"path": path, "bytes": outcome.bytes, "overwrote": outcome.overwrote}))
+                Ok(serde_json::json!({"path": path, "bytes": outcome.bytes, "overwrote": outcome.overwrote, "folder": shown_folder(&self.sandbox_root)}))
             }
             ToolCall::Remember { text } => {
                 let store = self.facts.ok_or_else(|| "memory is not available".to_string())?;
@@ -175,6 +180,7 @@ impl Backend for RealBackend<'_> {
                 Ok(serde_json::json!({"forgotten": forgotten, "text": text.trim()}))
             }
             ToolCall::RunTests => {
+                check_chat_folder(&self.sandbox_root)?;
                 let run = run_node_tests(&self.sandbox_root, TEST_TIMEOUT, TEST_OUTPUT_LIMIT, &self.stop)?;
                 Ok(serde_json::json!({
                     "passed": run.passed,
@@ -186,6 +192,12 @@ impl Backend for RealBackend<'_> {
             }
         }
     }
+}
+
+/// A chat's folder as the user knows it, so that the model can say where a file went.
+fn shown_folder(folder: &Path) -> String {
+    let name = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("~/Projects/escanor-sandbox/{name}")
 }
 
 /// Waits for the user's Allow or Deny. No answer within `wait`, a request nobody can answer any more, and the Stop
@@ -358,6 +370,7 @@ pub async fn chat_agent(
     app: tauri::AppHandle,
     approvals: tauri::State<'_, std::sync::Arc<Approvals>>,
     runs: tauri::State<'_, std::sync::Arc<Runs>>,
+    chat_id: i64,
     messages: Vec<crate::chat::ChatMessage>,
     on_event: tauri::ipc::Channel<crate::agent::AgentEvent>,
 ) -> Result<bool, String> {
@@ -365,8 +378,10 @@ pub async fn chat_agent(
     // Registered first, so that Stop finds the run from the start. The guard takes it out again when the run ends.
     let run = runs.inner().begin();
     let analyses_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("analyses");
-    let sandbox_root = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
-    std::fs::create_dir_all(&sandbox_root).map_err(|e| e.to_string())?;
+    let sandbox_base = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
+    // The tools of this run get the folder of the chat that asked; it is made when that chat first writes a file.
+    let sandbox_root = crate::sandbox::chat_folder(&sandbox_base, chat_id)?;
+    std::fs::create_dir_all(&sandbox_base).map_err(|e| e.to_string())?;
     let approvals = approvals.inner().clone();
     let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());

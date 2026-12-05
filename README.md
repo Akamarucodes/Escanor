@@ -86,7 +86,7 @@ The first time you use the microphone, macOS asks for permission.
 | The API keys | One small file per provider in `~/Library/Application Support/com.vivekkumar.escanor/keys/` (`com.vivekkumar.escanor__gemini-api-key.key`, `com.vivekkumar.escanor__anthropic-api-key.key` and `com.vivekkumar.escanor__openai-api-key.key`), readable only by your macOS user. The files are not encrypted, and the app does not use the macOS Keychain, so macOS never asks for your login password for a key. A key is never shown again in the app. If you used an older version, which kept keys in the Keychain, paste your key again once; the old Keychain item is left alone. |
 | The optional Claude Workspace ID | The app's database (`escanor.db`), not the key folder: it names a workspace and is not a secret. It is sent only to Anthropic, only when you saved one. |
 | Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder, and the `voice` folder). |
-| Files the agent writes | Only the sandbox folder `~/Projects/escanor-sandbox`, which the app creates if it is missing. Names that start with a dot (hidden files and folders) are refused. |
+| Files the agent writes | Only the folder of the chat that asked, `~/Projects/escanor-sandbox/chat-<number>`. The app creates the sandbox folder if it is missing, and a chat's folder when that chat first writes a file. Names that start with a dot (hidden files and folders) are refused. |
 
 ## Build it yourself
 
