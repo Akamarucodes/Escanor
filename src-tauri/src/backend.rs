@@ -46,6 +46,8 @@ pub struct RealBackend<'a> {
     approvals: &'a Approvals,
     analyses_dir: PathBuf,
     sandbox_root: PathBuf,
+    /// Escanor's own data folder; an analysis that would read it is refused.
+    private_folder: Option<PathBuf>,
     waiting: HashMap<String, Receiver<bool>>,
     facts: Option<&'a Mutex<Store>>,
     /// The provider every model call goes to (its URL, key and models). Gemini unless `with_provider` says otherwise.
@@ -66,7 +68,7 @@ pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Resul
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, waiting: HashMap::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
+        RealBackend { approvals, analyses_dir, sandbox_root, private_folder: None, waiting: HashMap::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
     }
 
     /// Sends every model call to `provider` instead of the default one.
@@ -76,8 +78,17 @@ impl<'a> RealBackend<'a> {
     }
 
     /// Names Escanor's own data folder, which no analysis may read.
-    pub fn with_private_folder(self, _folder: PathBuf) -> Self {
+    pub fn with_private_folder(mut self, folder: PathBuf) -> Self {
+        self.private_folder = Some(folder);
         self
+    }
+
+    /// Refuses an analysis of Escanor's own data folder, when one was named.
+    fn check_target(&self, path: &str) -> Result<(), String> {
+        match &self.private_folder {
+            Some(private) => crate::rea::check_analysis_target(path, private),
+            None => Ok(()),
+        }
     }
 
     /// Lets the Stop button reach this run.
@@ -104,7 +115,7 @@ impl Backend for RealBackend<'_> {
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
         match call {
-            ToolCall::Analyze { .. } => Ok(()),
+            ToolCall::Analyze { path } => self.check_target(path),
             ToolCall::RunTests => {
                 check_chat_folder(&self.sandbox_root)?;
                 if list_test_files(&self.sandbox_root)?.is_empty() {
@@ -162,6 +173,8 @@ impl Backend for RealBackend<'_> {
     fn run_tool(&mut self, _id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
         match call {
             ToolCall::Analyze { path } => {
+                // Looked at again here: the folder could have changed while the Allow card was waiting.
+                self.check_target(path)?;
                 let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
                 let out = evidence_path(&self.analyses_dir, millis);
                 run_analysis(path, &out, ANALYSIS_TIMEOUT, &self.stop, on_progress)
@@ -382,7 +395,8 @@ pub async fn chat_agent(
     use tauri::Manager;
     // Registered first, so that Stop finds the run from the start. The guard takes it out again when the run ends.
     let run = runs.inner().begin();
-    let analyses_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("analyses");
+    let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    let analyses_dir = data_dir.join("analyses");
     let sandbox_base = app.path().home_dir().map_err(|e| e.to_string())?.join("Projects").join("escanor-sandbox");
     // The tools of this run get the folder of the chat that asked; it is made when that chat first writes a file.
     let sandbox_root = crate::sandbox::chat_folder(&sandbox_base, chat_id)?;
@@ -393,7 +407,7 @@ pub async fn chat_agent(
     let values = crate::chat::prepare_history(&messages, &prompt, crate::chat::HISTORY_BUDGET_BYTES);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_private_folder(data_dir).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
         let mut ended_by_stop = false;

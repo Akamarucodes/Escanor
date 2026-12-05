@@ -283,8 +283,35 @@ pub fn parse_tool_path(arguments: &str) -> Result<String, String> {
     Ok(path.to_string())
 }
 
-/// Refuses an analysis of Escanor's own data folder.
-pub fn check_analysis_target(_path: &str, _private: &std::path::Path) -> Result<(), String> {
+/// Refuses to analyse `private` (Escanor's own data folder, with the API key files and the database), anything inside
+/// it, or a folder that contains it. Folders are compared by what they are on disk (device and file number), so a link,
+/// another spelling or another path to the same folder does not get past this. What cannot be looked at is refused.
+pub fn check_analysis_target(path: &str, private: &std::path::Path) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    use std::path::{Path, PathBuf};
+    let identity = |p: &Path| std::fs::metadata(p).ok().map(|m| (m.dev(), m.ino()));
+    let target = Path::new(path).canonicalize().map_err(|e| format!("cannot open {path}: {e}"))?;
+    let private = private
+        .canonicalize()
+        .map_err(|e| format!("cannot check the path against Escanor's own data folder: {e}"))?;
+    let (target_id, private_id) = match (identity(&target), identity(&private)) {
+        (Some(t), Some(p)) => (t, p),
+        _ => return Err("cannot check the path against Escanor's own data folder".to_string()),
+    };
+    if target.ancestors().any(|a| identity(a) == Some(private_id)) {
+        return Err(format!("{path} is Escanor's own data folder or inside it (API key files and database), which is never analysed"));
+    }
+    // macOS also shows the data volume under /System/Volumes/Data, whose parents are not parents of the usual path.
+    let mut places: Vec<PathBuf> = vec![private.clone()];
+    if let Ok(rest) = private.strip_prefix("/") {
+        let again = Path::new("/System/Volumes/Data").join(rest);
+        if identity(&again) == Some(private_id) {
+            places.push(again);
+        }
+    }
+    if places.iter().any(|place| place.ancestors().any(|a| identity(a) == Some(target_id))) {
+        return Err(format!("{path} contains Escanor's own data folder (API key files and database), so it is not analysed; choose the app's own folder"));
+    }
     Ok(())
 }
 
