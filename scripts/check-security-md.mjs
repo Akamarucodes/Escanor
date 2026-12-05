@@ -13,6 +13,8 @@ const headings = lines.filter((l) => /^#{1,3} /.test(l)).map((l) => l.replace(/^
 const has = (re) => re.test(text);
 
 const checks = [
+  ['protected: analyses of the app data folder (API key files, database), of anything in it and of a folder that contains it are refused before you are asked', has(/analysis of[^.]*Application Support\/com\.vivekkumar\.escanor/i) && has(/folder that contains it/i) && has(/refused before you are asked/i)],
+  ['limit: that refusal is about the folder on the card; what REA does with links inside an allowed folder has not been tested', has(/links inside[^.]*(not been|was not|is not) (tested|checked)/i)],
   ['protected: each chat has its own folder, ~/Projects/escanor-sandbox/chat-<number>, and one chat cannot write, read or run the files of another', has(/~\/Projects\/escanor-sandbox\/chat-<number>/) && has(/another chat/i)],
   ['limit: files from older versions stay in the sandbox folder itself where no chat reaches them, and deleting a chat leaves its folder on disk', has(/older versions?[^.]*stay/i) && has(/deleting a chat[^.]*(leaves|keeps)[^.]*folder/i)],
   ['SECURITY.md exists', exists],

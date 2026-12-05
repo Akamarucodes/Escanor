@@ -283,6 +283,11 @@ pub fn parse_tool_path(arguments: &str) -> Result<String, String> {
     Ok(path.to_string())
 }
 
+/// Refuses an analysis of Escanor's own data folder.
+pub fn check_analysis_target(_path: &str, _private: &std::path::Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// Parses one stderr line from REA; returns None for anything that is not a `rea_progress` event.
 pub fn parse_progress(line: &str) -> Option<Progress> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
@@ -841,5 +846,95 @@ mod stop_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Err(STOPPED.to_string()));
         assert!(!started, "npx must not be started");
+    }
+}
+
+#[cfg(test)]
+mod own_data_tests {
+    use super::check_analysis_target;
+    use std::path::PathBuf;
+
+    /// base/data/keys/one.key is the private side; base/app and base/data-other are folders anyone may analyse.
+    fn layout(tag: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("escanor-own-{}-{}", std::process::id(), tag));
+        let _ = std::fs::remove_dir_all(&base);
+        for folder in ["data/keys", "app", "data-other"] {
+            std::fs::create_dir_all(base.join(folder)).unwrap();
+        }
+        std::fs::write(base.join("data/keys/one.key"), "k").unwrap();
+        let base = base.canonicalize().unwrap();
+        let data = base.join("data");
+        (base, data)
+    }
+
+    fn refused(path: &std::path::Path, data: &std::path::Path) -> String {
+        let result = check_analysis_target(path.to_str().unwrap(), data);
+        result.expect_err(&format!("{} was allowed", path.display()))
+    }
+
+    #[test]
+    fn escanors_own_folder_and_everything_in_it_is_refused() {
+        let (base, data) = layout("inside");
+        for path in [data.clone(), data.join("keys"), data.join("keys/one.key")] {
+            let why = refused(&path, &data);
+            assert!(why.contains("Escanor's own data folder"), "{why}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_folder_that_contains_it_is_refused() {
+        let (base, data) = layout("around");
+        for path in [base.clone(), base.parent().unwrap().to_path_buf(), PathBuf::from("/")] {
+            let why = refused(&path, &data);
+            assert!(why.contains("contains Escanor's own data folder"), "{why}");
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn other_folders_are_still_analysed_even_with_a_similar_name() {
+        let (base, data) = layout("beside");
+        for folder in ["app", "data-other"] {
+            assert_eq!(check_analysis_target(base.join(folder).to_str().unwrap(), &data), Ok(()));
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_link_that_leads_into_it_is_refused() {
+        let (base, data) = layout("link");
+        let shortcut = base.join("app/shortcut");
+        std::os::unix::fs::symlink(data.join("keys"), &shortcut).unwrap();
+        assert!(refused(&shortcut, &data).contains("Escanor's own data folder"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_path_that_cannot_be_checked_is_refused() {
+        let (base, data) = layout("missing");
+        assert!(refused(&base.join("nothing-here"), &data).contains("cannot open"));
+        assert!(refused(&base.join("app"), &base.join("no-data-folder")).contains("cannot check"));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    // macOS compares names without case by default, and shows the data volume a second time under /System/Volumes/Data.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn another_spelling_or_the_data_volume_path_does_not_get_past_it() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let base = home.join(format!("escanor-own-mac-{}", std::process::id()));
+        std::fs::create_dir_all(base.join("Data/keys")).unwrap();
+        let data = base.join("Data");
+        let results = [
+            check_analysis_target(base.join("data/KEYS").to_str().unwrap(), &data),
+            check_analysis_target("/System/Volumes/Data", &data),
+            check_analysis_target("/System", &data),
+            check_analysis_target(&format!("/System/Volumes/Data{}", data.join("keys").display()), &data),
+        ];
+        let _ = std::fs::remove_dir_all(&base);
+        for result in results {
+            assert!(result.as_ref().is_err_and(|e| e.contains("Escanor's own data folder")), "{result:?}");
+        }
     }
 }

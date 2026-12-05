@@ -75,6 +75,11 @@ impl<'a> RealBackend<'a> {
         self
     }
 
+    /// Names Escanor's own data folder, which no analysis may read.
+    pub fn with_private_folder(self, _folder: PathBuf) -> Self {
+        self
+    }
+
     /// Lets the Stop button reach this run.
     pub fn with_stop(mut self, stop: StopFlag) -> Self {
         self.stop = stop;
@@ -1412,5 +1417,41 @@ mod chat_folder_backend_tests {
         assert!(command.contains("chat_id: i64,"), "{command}");
         assert!(command.contains("let sandbox_root = crate::sandbox::chat_folder(&sandbox_base, chat_id)?;"), "{command}");
         assert!(command.contains("std::fs::create_dir_all(&sandbox_base)"), "{command}");
+    }
+}
+
+#[cfg(test)]
+mod own_data_backend_tests {
+    use super::*;
+
+    #[test]
+    fn an_analysis_of_escanors_own_data_is_refused_before_the_user_is_asked_and_again_when_run() {
+        let base = std::env::temp_dir().join(format!("escanor-ownrun-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("data/keys")).unwrap();
+        std::fs::create_dir_all(base.join("app")).unwrap();
+        let approvals = Approvals::new();
+        let mut backend = RealBackend::new(&approvals, base.join("data/analyses"), base.join("chat-1")).with_private_folder(base.join("data"));
+        let own = ToolCall::Analyze { path: base.join("data/keys").to_str().unwrap().to_string() };
+        let checked = backend.check(&own);
+        assert!(checked.as_ref().is_err_and(|e| e.contains("Escanor's own data folder")), "{checked:?}");
+        // A stopped run never starts REA, so this test cannot download or run anything if the refusal is missing.
+        let flag = StopFlag::new();
+        flag.stop();
+        let mut backend = backend.with_stop(flag);
+        let ran = backend.run_tool("1", &own, &mut |_| {});
+        assert!(ran.as_ref().is_err_and(|e| e.contains("Escanor's own data folder")), "{ran:?}");
+        assert_eq!(backend.check(&ToolCall::Analyze { path: base.join("app").to_str().unwrap().to_string() }), Ok(()));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn chat_agent_names_the_app_data_folder_as_private() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("let data_dir = app.path().app_data_dir()"), "{command}");
+        assert!(command.contains(".with_private_folder(data_dir)"), "{command}");
     }
 }
