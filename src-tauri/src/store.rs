@@ -512,8 +512,10 @@ pub fn add_message(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, msg: Sto
 }
 
 #[tauri::command]
-pub fn delete_chat(store: tauri::State<'_, Mutex<Store>>, id: i64) -> R<bool> {
-    locked(&store)?.delete_chat(id)
+pub fn delete_chat(store: tauri::State<'_, Mutex<Store>>, grants: tauri::State<'_, std::sync::Arc<crate::grants::ChatGrants>>, id: i64) -> R<bool> {
+    let removed = locked(&store)?.delete_chat(id)?;
+    grants.forget_chat(id);
+    Ok(removed)
 }
 
 #[tauri::command]

@@ -22,8 +22,15 @@ impl From<bool> for Decision {
 impl Decision {
     /// The decision for the answer the page sends: `allow` and, when Allow was pressed, the scope that button stands for
     /// ("chat" for Allow for this chat). A scope that is not known is a denial, never a yes.
-    pub fn from_answer(_allow: bool, _scope: Option<&str>) -> Decision {
-        Decision::Deny
+    pub fn from_answer(allow: bool, scope: Option<&str>) -> Decision {
+        if !allow {
+            return Decision::Deny;
+        }
+        match scope {
+            None | Some("once") => Decision::Once,
+            Some("chat") => Decision::Chat,
+            Some(_) => Decision::Deny,
+        }
     }
 }
 

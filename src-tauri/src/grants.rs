@@ -4,39 +4,107 @@
 
 use crate::agent::ToolCall;
 use crate::chat::ChatMessage;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Mutex;
 
 /// True when the card for `call` may offer "Allow for this chat". `file_exists` says whether a write would replace a file.
-pub fn offers_chat(_call: &ToolCall, _file_exists: bool) -> bool {
-    false
+pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
+    match call {
+        ToolCall::Analyze { .. } | ToolCall::RunTests => true,
+        ToolCall::WriteFile { .. } => !file_exists,
+        ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
+    }
 }
 
-/// True when the newest message of the user brings in a file or an image the user attached.
-pub fn has_new_attachment(_messages: &[ChatMessage]) -> bool {
-    false
+const ATTACHED_FILE: &str = "[Attached file \"";
+const ATTACHED_IMAGE: &str = "[Attached image \"";
+
+/// True when the newest message of the user brings in a file or an image the user attached (the page writes a marker for each one
+/// into the message, and sends an image as an image part). Earlier turns were seen when they were sent.
+pub fn has_new_attachment(messages: &[ChatMessage]) -> bool {
+    let Some(last) = messages.iter().rev().find(|m| m.role == "user") else {
+        return false;
+    };
+    let marked = |text: &str| text.contains(ATTACHED_FILE) || text.contains(ATTACHED_IMAGE);
+    match &last.content {
+        serde_json::Value::String(text) => marked(text),
+        serde_json::Value::Array(parts) => parts.iter().any(|part| {
+            part.get("type").and_then(|t| t.as_str()) == Some("image_url") || part.get("text").and_then(|t| t.as_str()).is_some_and(marked)
+        }),
+        _ => false,
+    }
+}
+
+#[derive(Default)]
+struct ChatGrant {
+    write: bool,
+    tests: bool,
+    /// Folders the user allowed for analysis, as canonical paths: the same folder, never one inside or around it.
+    folders: HashSet<PathBuf>,
+}
+
+/// The identity of a folder to analyse: its canonical path, None when it is not a folder that exists right now.
+fn folder_key(path: &str) -> Option<PathBuf> {
+    std::fs::canonicalize(path).ok().filter(|p| p.is_dir())
 }
 
 /// The grants of every chat, shared by all runs.
 #[derive(Default)]
-pub struct ChatGrants {}
+pub struct ChatGrants {
+    chats: Mutex<HashMap<i64, ChatGrant>>,
+}
 
 impl ChatGrants {
     pub fn new() -> Self {
         Self::default()
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, ChatGrant>> {
+        self.chats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Records that the user allowed this kind of call for `chat`. Calls that cannot be granted are ignored.
-    pub fn grant(&self, _chat: i64, _call: &ToolCall) {}
+    pub fn grant(&self, chat: i64, call: &ToolCall) {
+        let mut chats = self.lock();
+        match call {
+            ToolCall::WriteFile { .. } => chats.entry(chat).or_default().write = true,
+            ToolCall::RunTests => chats.entry(chat).or_default().tests = true,
+            ToolCall::Analyze { path } => {
+                if let Some(key) = folder_key(path) {
+                    chats.entry(chat).or_default().folders.insert(key);
+                }
+            }
+            ToolCall::Remember { .. } | ToolCall::Forget { .. } => {}
+        }
+    }
 
     /// True when a grant of `chat` covers `call`.
-    pub fn covers(&self, _chat: i64, _call: &ToolCall) -> bool {
-        false
+    pub fn covers(&self, chat: i64, call: &ToolCall) -> bool {
+        let chats = self.lock();
+        let Some(grant) = chats.get(&chat) else {
+            return false;
+        };
+        match call {
+            ToolCall::WriteFile { .. } => grant.write,
+            ToolCall::RunTests => grant.tests,
+            ToolCall::Analyze { path } => folder_key(path).is_some_and(|key| grant.folders.contains(&key)),
+            ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
+        }
     }
 
     /// Text that the user did not write has entered `chat`: its write and test grants end. Analysis grants stay.
-    pub fn revoke_outside_text(&self, _chat: i64) {}
+    pub fn revoke_outside_text(&self, chat: i64) {
+        if let Some(grant) = self.lock().get_mut(&chat) {
+            grant.write = false;
+            grant.tests = false;
+        }
+    }
 
     /// The chat was deleted: all its grants end.
-    pub fn forget_chat(&self, _chat: i64) {}
+    pub fn forget_chat(&self, chat: i64) {
+        self.lock().remove(&chat);
+    }
 }
 
 #[cfg(test)]

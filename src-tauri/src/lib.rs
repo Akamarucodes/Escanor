@@ -38,6 +38,7 @@ pub fn run() {
             let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
             app.manage(std::sync::Mutex::new(store));
             app.manage(std::sync::Arc::new(approval::Approvals::new()));
+            app.manage(std::sync::Arc::new(grants::ChatGrants::new()));
             app.manage(std::sync::Arc::new(stop::Runs::new()));
             app.manage(tts::Speaker::new());
             app.manage(voice_setup::SetupLock::new());

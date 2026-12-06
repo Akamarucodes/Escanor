@@ -133,7 +133,7 @@ check('a request that a chat grant allowed shows no card and does not say it is 
   s.ev(text('Hi')); s.ev(request('7', 'write_file', 'notes.txt', { content: 'abc', auto: true }));
   const quiet = same(s.kinds(), ['body']) && s.log.approvals.length === 0 && !s.log.status.includes('WAITING FOR YOUR APPROVAL...') && s.world.mode !== 'processing';
   s.ev(start('7'));
-  return quiet && same(s.kinds(), ['chip', 'body']) && s.chipText(s.chips()[0]) === 'write_file notes.txt';
+  return quiet && same(s.kinds(), ['chip', 'body']) && s.chipText(s.chips()[0]) === 'write_file · notes.txt';
 });
 check('a granted call still joins the steps of the answer when it is done, and a request without the auto flag still shows its card', () => {
   const s = setup();

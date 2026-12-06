@@ -1,8 +1,9 @@
 /* Allow / Deny card (P71): the card that asks you before Escanor analyses a folder, writes a file, runs tests, remembers or forgets something.
    It was inside main.js; it is here so it can be tested. createApprovalCard({ req, doc, invoke }) returns the card for one request:
-     req       the request the app sent ({ id, name, path, content }); approvalView() in tools-ui.js decides what the card says
+     req       the request the app sent ({ id, name, path, content, scopes }); approvalView() in tools-ui.js decides what the card says.
+               scopes lists the extra decisions the app allows for this call: only "chat" (P97) adds the button Allow for this chat
      doc       the page's createElement owner
-     invoke    talks to the app: invoke("approve_tool", { id, allow }) answers with true (the answer was delivered), false (nothing was waiting
+     invoke    talks to the app: invoke("approve_tool", { id, allow }) (with scope: "chat" for Allow for this chat) answers with true (the answer was delivered), false (nothing was waiting
                under that id, for example after a time-out) or fails (the app could not be reached)
    Pressing a button disables both and shows the choice at once. If the app could not be reached the buttons come back with the reason, so you can
    press Allow or Deny again (before P71 they stayed disabled and the tool call waited until it timed out). If nothing was waiting they stay
@@ -21,16 +22,20 @@ export function createApprovalCard(o) {
   if (view.content !== null) { body = o.doc.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
   var row = o.doc.createElement("div"); row.className = "approval-actions";
   var allow = o.doc.createElement("button"); allow.type = "button"; allow.className = "approval-allow"; allow.textContent = "Allow";
+  var offersChat = Array.isArray(req.scopes) && req.scopes.indexOf("chat") !== -1;
+  var chat = null;
+  if (offersChat) { chat = o.doc.createElement("button"); chat.type = "button"; chat.className = "approval-allow-chat"; chat.textContent = "Allow for this chat"; }
   var deny = o.doc.createElement("button"); deny.type = "button"; deny.className = "approval-deny"; deny.textContent = "Deny";
   var state = o.doc.createElement("span"); state.className = "approval-state";
   var sending = false, finished = false;
 
-  function lock(on) { allow.disabled = on; deny.disabled = on; }
-  function answer(ok) {
+  function lock(on) { allow.disabled = on; deny.disabled = on; if (chat) chat.disabled = on; }
+  function answer(ok, scope) {
     if (sending || finished) return;
     sending = true; lock(true);
-    state.textContent = ok ? "Allowed." : "Denied.";
-    new Promise(function (resolve) { resolve(o.invoke("approve_tool", { id: req.id, allow: ok })); }).then(function (found) {
+    state.textContent = ok ? (scope === "chat" ? "Allowed for this chat." : "Allowed.") : "Denied.";
+    var args = scope ? { id: req.id, allow: ok, scope: scope } : { id: req.id, allow: ok };
+    new Promise(function (resolve) { resolve(o.invoke("approve_tool", args)); }).then(function (found) {
       sending = false; finished = true;
       if (!found) state.textContent = "Nothing is waiting for this answer any more (it may have timed out).";
     }, function (e) {
@@ -39,8 +44,9 @@ export function createApprovalCard(o) {
     });
   }
   allow.addEventListener("click", function () { answer(true); });
+  if (chat) chat.addEventListener("click", function () { answer(true, "chat"); });
   deny.addEventListener("click", function () { answer(false); });
-  row.appendChild(allow); row.appendChild(deny); row.appendChild(state);
+  row.appendChild(allow); if (chat) row.appendChild(chat); row.appendChild(deny); row.appendChild(state);
   d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (body) d.appendChild(body); d.appendChild(row);
   return d;
 }

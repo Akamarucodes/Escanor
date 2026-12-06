@@ -166,15 +166,21 @@ fn handle_call(
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
     };
     let content = content.or_else(|| backend.details(&call));
-    backend.prepare(id);
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: vec![], auto: false });
+    // A grant the user gave for this chat allows the call on its own: it is announced (so the log and the page see it) but nobody is asked.
+    let scopes = backend.scopes(&call);
+    let auto = backend.granted(id, &call);
+    if !auto {
+        backend.prepare(id);
+    }
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
-    if !backend.approve(id, &call) || backend.stopped() {
+    if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
     }
     if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests) {
         *outside_text = true;
+        backend.outside_text_entered();
     }
     emit(AgentEvent::ToolStart { id: id.to_string() });
     let result = {

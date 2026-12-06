@@ -37,9 +37,10 @@ export function createRun(o) {
       if (world.mode !== "speaking") { world.mode = "speaking"; o.setStatus(""); }
       reply += ev.text; ui.renderMarkdown(p, reply);
     } else if (ev.type === "toolRequest") {
-      items[ev.id] = { name: ev.name, path: ev.path, card: ui.approvalEl(ev), chip: null };
-      el.insertBefore(items[ev.id].card, p); afterTool = true;
-      world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL...");
+      /* a call that a chat grant allowed (ev.auto, P97) needs no card: nobody is asked and its chip appears at toolStart */
+      items[ev.id] = { name: ev.name, path: ev.path, card: ev.auto === true ? null : ui.approvalEl(ev), chip: null };
+      afterTool = true;
+      if (items[ev.id].card) { el.insertBefore(items[ev.id].card, p); world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL..."); }
     } else if (ev.type === "toolStart") {
       var st = items[ev.id]; if (!st) return;
       if (st.card) { st.card.remove(); st.card = null; }

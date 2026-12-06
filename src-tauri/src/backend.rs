@@ -1,6 +1,6 @@
 use crate::agent::{Backend, ToolCall};
 use crate::approval::{Approvals, Decision};
-use crate::grants::ChatGrants;
+use crate::grants::{offers_chat, ChatGrants};
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
@@ -9,7 +9,7 @@ use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::sandbox::{
     check_chat_folder, describe_test_files, list_test_files, make_chat_folder, resolve_in_sandbox, run_node_tests, run_tests_tool_definition,
-    write_file_in_sandbox, write_file_tool_definition, NO_TEST_FILES,
+    write_file_in_sandbox, write_file_tool_definition, write_new_file_in_sandbox, NO_TEST_FILES,
 };
 use crate::sse::StreamDecoder;
 use crate::stop::{until_stopped, Runs, StopFlag, POLL, STOPPED};
@@ -80,6 +80,14 @@ impl<'a> RealBackend<'a> {
     pub fn with_chat_grants(mut self, chat: i64, grants: std::sync::Arc<ChatGrants>) -> Self {
         self.grants = Some((chat, grants));
         self
+    }
+
+    /// True when `call` writes to a path where something exists now.
+    fn would_replace(&self, call: &ToolCall) -> bool {
+        match call {
+            ToolCall::WriteFile { path, .. } => resolve_in_sandbox(&self.sandbox_root, path).is_ok_and(|p| std::fs::symlink_metadata(p).is_ok()),
+            _ => false,
+        }
     }
 
     /// Sends every model call to `provider` instead of the default one.
@@ -174,14 +182,58 @@ impl Backend for RealBackend<'_> {
         self.stop.is_stopped()
     }
 
-    fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
-        match self.waiting.remove(id) {
-            Some(rx) => matches!(wait_for_answer(&rx, &self.stop, APPROVAL_WAIT), Decision::Once),
-            None => false,
+    fn scopes(&mut self, call: &ToolCall) -> Vec<String> {
+        if self.grants.is_some() && offers_chat(call, self.would_replace(call)) {
+            vec!["chat".to_string()]
+        } else {
+            Vec::new()
         }
     }
 
-    fn run_tool(&mut self, _id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
+    fn granted(&mut self, id: &str, call: &ToolCall) -> bool {
+        let Some((chat, grants)) = self.grants.clone() else {
+            return false;
+        };
+        // A grant never covers replacing a file, and it is looked at again when the file is written.
+        if self.would_replace(call) || !grants.covers(chat, call) {
+            return false;
+        }
+        if matches!(call, ToolCall::WriteFile { .. }) {
+            self.auto.insert(id.to_string());
+        }
+        true
+    }
+
+    fn outside_text_entered(&mut self) {
+        if let Some((chat, grants)) = &self.grants {
+            grants.revoke_outside_text(*chat);
+        }
+    }
+
+    fn approve(&mut self, id: &str, call: &ToolCall) -> bool {
+        let Some(rx) = self.waiting.remove(id) else {
+            return false;
+        };
+        match wait_for_answer(&rx, &self.stop, APPROVAL_WAIT) {
+            Decision::Once => true,
+            Decision::Deny => false,
+            Decision::Chat => {
+                // Only a decision the card offered counts, looked at again now: a file may have appeared while the card waited.
+                if self.scopes(call).is_empty() {
+                    return false;
+                }
+                if let Some((chat, grants)) = &self.grants {
+                    grants.grant(*chat, call);
+                }
+                if matches!(call, ToolCall::WriteFile { .. }) {
+                    self.auto.insert(id.to_string());
+                }
+                true
+            }
+        }
+    }
+
+    fn run_tool(&mut self, id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
         match call {
             ToolCall::Analyze { path } => {
                 // Looked at again here: the folder could have changed while the Allow card was waiting.
@@ -192,7 +244,12 @@ impl Backend for RealBackend<'_> {
             }
             ToolCall::WriteFile { path, content } => {
                 make_chat_folder(&self.sandbox_root)?;
-                let outcome = write_file_in_sandbox(&self.sandbox_root, path, content)?;
+                // A write that a chat grant allowed makes a new file or fails; it never replaces one.
+                let outcome = if self.auto.remove(id) {
+                    write_new_file_in_sandbox(&self.sandbox_root, path, content)?
+                } else {
+                    write_file_in_sandbox(&self.sandbox_root, path, content)?
+                };
                 Ok(serde_json::json!({"path": path, "bytes": outcome.bytes, "overwrote": outcome.overwrote, "folder": shown_folder(&self.sandbox_root)}))
             }
             ToolCall::Remember { text } => {
@@ -399,6 +456,7 @@ pub async fn chat_agent(
     app: tauri::AppHandle,
     approvals: tauri::State<'_, std::sync::Arc<Approvals>>,
     runs: tauri::State<'_, std::sync::Arc<Runs>>,
+    grants: tauri::State<'_, std::sync::Arc<crate::grants::ChatGrants>>,
     chat_id: i64,
     messages: Vec<crate::chat::ChatMessage>,
     on_event: tauri::ipc::Channel<crate::agent::AgentEvent>,
@@ -413,12 +471,17 @@ pub async fn chat_agent(
     let sandbox_root = crate::sandbox::chat_folder(&sandbox_base, chat_id)?;
     std::fs::create_dir_all(&sandbox_base).map_err(|e| e.to_string())?;
     let approvals = approvals.inner().clone();
+    let grants = grants.inner().clone();
+    // A file or an image the user just attached is text they did not write: what this chat was allowed to write and test ends.
+    if crate::grants::has_new_attachment(&messages) {
+        grants.revoke_outside_text(chat_id);
+    }
     let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
     let values = crate::chat::prepare_history(&messages, &prompt, crate::chat::HISTORY_BUDGET_BYTES);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_private_folder(data_dir).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_chat_grants(chat_id, grants).with_private_folder(data_dir).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
         let mut ended_by_stop = false;
@@ -1616,6 +1679,20 @@ mod chat_grant_backend_tests {
         // the same call allowed by the user once still replaces the file, as before
         let again = b.run_tool("2", &write("a.js"), &mut |_p: Progress| {}).unwrap();
         assert_eq!(again["overwrote"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_write_that_a_chat_answer_allowed_also_only_creates() {
+        let root = temp_root("chat-create");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        assert!(answer(&mut b, &approvals, "1", &write("a.js"), Decision::Chat));
+        std::fs::create_dir_all(root.join("chat-1")).unwrap();
+        std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
+        assert!(b.run_tool("1", &write("a.js"), &mut |_p: Progress| {}).is_err());
+        assert_eq!(std::fs::read_to_string(root.join("chat-1/a.js")).unwrap(), "mine");
         let _ = std::fs::remove_dir_all(&root);
     }
 

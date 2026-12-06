@@ -2,7 +2,7 @@
 
 ![Escanor: study software, see the evidence, build something similar](docs/banner.svg)
 
-Escanor is a desktop chat app for studying software. You point it at an app, a binary or a feature, it runs REA on it, shows the evidence REA found (with REA's own limits and confidence), and can write a small similar feature into a sandbox folder and run its tests. Every analysis, file write, test run, remember and forget waits for your Allow, and each one is listed under Settings > Activity.
+Escanor is a desktop chat app for studying software. You point it at an app, a binary or a feature, it runs REA on it, shows the evidence REA found (with REA's own limits and confidence), and can write a small similar feature into a sandbox folder and run its tests. Every analysis, file write, test run, remember and forget waits for your Allow (or for the Allow for this chat that you gave earlier, which covers only new files, test runs and one exact folder), and each one is listed under Settings > Activity.
 
 ## At a glance
 
@@ -13,7 +13,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
 | Voice | Piper (speech out) and Whisper `small.en` (speech in), installed on first run |
-| Safety | Every tool call waits for your Allow |
+| Safety | A tool call waits for your Allow, or for an Allow for this chat that you gave earlier (kept in memory only) |
 | Offline UI | The window interface is bundled in the app. Chat, folder analysis and Voice setup use the network when you start them. |
 | Status | Not signed or notarized, and tested on one Mac so far |
 
@@ -35,7 +35,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
 | Build | Writes a small similar feature into a sandbox folder and runs its tests without network access. |
 | Stop | While an answer is being made, Send becomes Stop. It ends the model call, a waiting Allow card (counted as Deny) and a running test run or analysis. What had arrived is kept in the chat, marked as incomplete. |
-| Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. Settings > Activity lists every one. |
+| Allow cards | Analyze, write a file, run the sandbox tests, remember a fact and forget a fact each wait for your Allow. The card also offers Allow for this chat for new files, test runs and one exact folder; it is kept in memory only and ends when an analysis, a test run or an attachment brings in text you did not write. Settings > Activity lists every call. |
 | Voice (optional) | Spoken replies (Piper voices Alba and Jenny) and voice input (Whisper `small.en`). |
 | Opening animation | When you open the app, only the name ESCANOR is drawn on screen for about three seconds, with no window around it. Then the app window opens and fades in. The animation is `src/splash.html`; `src-tauri/src/launch.rs` opens the real window afterwards, even if the animation page fails. |
 
@@ -54,7 +54,7 @@ flowchart LR
   R -->|stt.rs| H["Whisper<br/>voice input"]
 ```
 
-The model decides which tool to call. The app then shows an Allow card, and the tool runs only after you click Allow. Replies, tool results and your choices are saved in a local database on your Mac.
+The model decides which tool to call. The app then shows an Allow card, and the tool runs only after you click Allow (or Allow for this chat, which lets the next call of that kind in the same chat run without a card). Replies, tool results and your choices are saved in a local database on your Mac.
 
 ## Install
 
@@ -69,7 +69,7 @@ Open Settings. It has these sections, in this order:
 1. **API key.** Choose a provider (Google Gemini is the default; Anthropic Claude and OpenAI GPT are also listed), paste that provider's key and click Save key. A free Gemini key comes from aistudio.google.com/apikey. Claude and OpenAI bill API use separately, and those two entries have not been tried with a working chat yet. Without a key for the chosen provider, chat shows "No Google Gemini API key is available" (the name in the message is the chosen provider's). Use Replace key or Remove key to change it later. With Claude chosen, a Workspace ID field appears below the key: fill it only if Anthropic rejects your key because it is not tied to a workspace (a personal or service account key), and leave it empty otherwise. That field has been built to Anthropic's documentation but not tried with a real key.
 2. **Voice.** Choose the voice and use Preview. "Speak replies" turns spoken answers on or off.
 3. **Voice setup.** Voice needs extra parts that are not inside the app. Each shows Installed or Missing. Click Install voice components to install what is missing. This needs an internet connection: it creates a Python environment, installs the speech packages with pip using `/usr/bin/python3` (the Python that comes with Apple's Command Line Tools), and downloads the two voices and the Whisper model. On the author's Mac this took about 3 minutes.
-4. **Activity.** The log of every tool call that reached an Allow prompt, with what you chose and the result.
+4. **Activity.** The log of every tool call, with what you chose and the result. A call that an Allow for this chat allowed is logged too, but not yet marked as such.
 
 The first time you use the microphone, macOS asks for permission.
 

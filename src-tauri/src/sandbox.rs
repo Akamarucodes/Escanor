@@ -105,6 +105,24 @@ pub struct WriteOutcome {
 
 /// Writes `content` to a file inside the sandbox. The path is checked first, so a refused path changes nothing on disk.
 pub fn write_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Result<WriteOutcome, String> {
+    write_checked(root, relative, content, false)
+}
+
+/// Like `write_file_in_sandbox`, but only ever makes a new file: when something already exists at the path (a file, a link, a folder)
+/// the write is refused and nothing changes, also when it appeared a moment ago. Used for writes a chat grant allowed, which may never replace a file.
+pub fn write_new_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Result<WriteOutcome, String> {
+    write_checked(root, relative, content, true)
+}
+
+/// Creates the file and writes `content`, failing with AlreadyExists when anything is at the path (also a link, which is not followed).
+/// This is the last guard of a granted write: it holds even when the file appeared after the path was looked at.
+fn create_new_file(path: &Path, content: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(content.as_bytes())
+}
+
+fn write_checked(root: &Path, relative: &str, content: &str, create_only: bool) -> Result<WriteOutcome, String> {
     if content.len() > MAX_WRITE_BYTES {
         return Err(format!(
             "content is {} bytes, the limit is {MAX_WRITE_BYTES} bytes",
@@ -112,8 +130,12 @@ pub fn write_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Resu
         ));
     }
     let path = resolve_in_sandbox(root, relative)?;
+    let exists_error = || format!("{} already exists, so it was not replaced", path.display());
     let overwrote = match std::fs::symlink_metadata(&path) {
         Ok(meta) => {
+            if create_only {
+                return Err(exists_error());
+            }
             if meta.is_dir() {
                 return Err(format!("{} is a folder, not a file", path.display()));
             }
@@ -125,14 +147,12 @@ pub fn write_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Resu
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
     }
-    std::fs::write(&path, content).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    if create_only {
+        create_new_file(&path, content).map_err(|e| if e.kind() == std::io::ErrorKind::AlreadyExists { exists_error() } else { format!("cannot write {}: {e}", path.display()) })?;
+    } else {
+        std::fs::write(&path, content).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    }
     Ok(WriteOutcome { path, bytes: content.len(), overwrote })
-}
-
-/// Like `write_file_in_sandbox`, but only ever makes a new file: when something already exists at the path (a file, a link, a folder)
-/// the write is refused and nothing changes. Used for writes a chat grant allowed, which may never replace a file.
-pub fn write_new_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Result<WriteOutcome, String> {
-    write_file_in_sandbox(root, relative, content)
 }
 
 /// Result of running the sandbox's tests with `node --test`.
@@ -1561,6 +1581,21 @@ mod new_file_tests {
         assert_eq!(std::fs::read_to_string(outside.join("target.txt")).unwrap(), "keep");
         let _ = std::fs::remove_dir_all(&r);
         let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn creating_the_file_itself_fails_when_something_is_there_even_if_nobody_looked_first() {
+        let r = root("create-new");
+        std::fs::write(r.join("a.js"), "mine").unwrap();
+        let err = create_new_file(&r.join("a.js"), "theirs").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(r.join("a.js")).unwrap(), "mine");
+        std::os::unix::fs::symlink(r.join("a.js"), r.join("link.js")).unwrap();
+        assert!(create_new_file(&r.join("link.js"), "theirs").is_err());
+        assert_eq!(std::fs::read_to_string(r.join("a.js")).unwrap(), "mine");
+        create_new_file(&r.join("fresh.js"), "new").unwrap();
+        assert_eq!(std::fs::read_to_string(r.join("fresh.js")).unwrap(), "new");
+        let _ = std::fs::remove_dir_all(&r);
     }
 
     #[test]
