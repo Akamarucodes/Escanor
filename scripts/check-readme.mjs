@@ -102,6 +102,7 @@ const checks = [
   ['the README says the Allow card has an Allow for this chat button, kept in memory only, and no longer says every call waits for Allow with nothing else', has('Allow for this chat') && /in memory/i.test(readme) && !has('Every tool call waits for your Allow') && !/\| Safety \| Every tool call waits/.test(readme)],
   ['the README says Activity marks the calls an Allow for this chat allowed, and no longer says it does not', /Activity[^.]*marks[^.]*(grant|Allow for this chat)/i.test(readme) && !/not yet marked/i.test(readme)],
   ['the README says the Allow card says so when the chat holds text you did not write (an attached file or image, an analysis or a test output)', /holds text you did not write[^.]*the card says so/i.test(readme)],
+  ['the README says the analyse card also offers Always allow this folder, which is saved on your Mac for that exact folder, and that it is only for analyses', /Always allow this folder/.test(readme) && /Always allow this folder[^.]*(exact folder|that folder)/i.test(readme) && /(saved|kept)[^.]*(database|on your Mac)/i.test(readme.slice(readme.indexOf('Always allow this folder')))],
 ];
 
 let failed = 0;

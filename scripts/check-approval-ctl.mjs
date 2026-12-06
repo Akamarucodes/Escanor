@@ -195,6 +195,48 @@ await check('two cards are independent: answering one leaves the other untouched
   return find(c2, 'approval-allow').disabled === false && find(c2, 'approval-state').textContent === '' && same(calls, [['approve_tool', { id: 'one', allow: true }]]);
 });
 
+// ---------- Always allow this folder (p100) ----------
+const ALWAYS_REQ = { id: 'a2', name: 'analyze_javascript_application', path: '/work/app', scopes: ['chat', 'always'] };
+const lastRow = (card) => card.children[card.children.length - 1].children.map((c) => c.className);
+await check('a request that offers always gets the button after Allow for this chat and before Deny, labelled Always allow this folder, type=button and enabled', async () => {
+  const s = setup(ALWAYS_REQ); const b = find(s.card, 'approval-allow-always');
+  return !!b && b.tag === 'button' && b.type === 'button' && b.textContent === 'Always allow this folder' && !b.disabled
+    && same(lastRow(s.card), ['approval-allow', 'approval-allow-chat', 'approval-allow-always', 'approval-deny', 'approval-state']);
+});
+await check('a request that offers only always shows Allow, Always allow this folder and Deny', async () => {
+  const s = setup({ ...ALWAYS_REQ, scopes: ['always'] });
+  return same(lastRow(s.card), ['approval-allow', 'approval-allow-always', 'approval-deny', 'approval-state']);
+});
+await check('a request that offers only chat, or nothing, has no always button', async () => {
+  return !find(setup(ANALYZE_REQ).card, 'approval-allow-always') && !find(setup({ ...ALWAYS_REQ, scopes: ['chat'] }).card, 'approval-allow-always');
+});
+await check('scopes that are not exactly always (another case, a string, null) add no always button', async () => {
+  return [['Always'], 'always', null, [], ['once'], [{ x: 1 }], ['always '], ['forever']].every((scopes) => !find(setup({ ...ALWAYS_REQ, scopes }).card, 'approval-allow-always'));
+});
+await check('Always allow this folder answers once with the scope always, disables every button and says so', async () => {
+  const s = setup(ALWAYS_REQ); click(find(s.card, 'approval-allow-always')); await settle();
+  return same(s.calls, [['approve_tool', { id: 'a2', allow: true, scope: 'always' }]]) && s.allow.disabled && s.deny.disabled && find(s.card, 'approval-allow-chat').disabled && find(s.card, 'approval-allow-always').disabled && s.state.textContent === 'Always allowed for this folder.';
+});
+await check('plain Allow, Allow for this chat and Deny on a card that offers always send their own answers and disable the always button too', async () => {
+  const a = setup(ALWAYS_REQ); click(a.allow); await settle();
+  const c = setup(ALWAYS_REQ); click(find(c.card, 'approval-allow-chat')); await settle();
+  const d = setup(ALWAYS_REQ); click(d.deny); await settle();
+  return same(a.calls, [['approve_tool', { id: 'a2', allow: true }]]) && same(c.calls, [['approve_tool', { id: 'a2', allow: true, scope: 'chat' }]]) && same(d.calls, [['approve_tool', { id: 'a2', allow: false }]])
+    && [a, c, d].every((s) => find(s.card, 'approval-allow-always').disabled);
+});
+await check('if sending Always allow fails the buttons come back and the retry still carries the scope always', async () => {
+  const s = setup(ALWAYS_REQ, { answers: [rej('boom'), true] }); const b = find(s.card, 'approval-allow-always');
+  click(b); await settle();
+  const back = !b.disabled && !s.allow.disabled && !s.deny.disabled && /boom/.test(s.state.textContent);
+  click(b); await settle();
+  return back && same(s.calls, [['approve_tool', { id: 'a2', allow: true, scope: 'always' }], ['approve_tool', { id: 'a2', allow: true, scope: 'always' }]]) && s.state.textContent === 'Always allowed for this folder.';
+});
+await check('no button of the card is focused by the card itself', async () => {
+  const s = setup(ALWAYS_REQ); let focused = 0; [s.allow, s.deny, find(s.card, 'approval-allow-chat'), find(s.card, 'approval-allow-always')].forEach((b) => { b.focus = () => { focused++; }; });
+  click(find(s.card, 'approval-allow-always')); await settle();
+  return focused === 0;
+});
+
 // ---------- the line about outside text (p99) ----------
 await check('a request marked outside shows one warning line between the note and the content, a request without the mark shows none', async () => {
   const withMark = setup({ ...WRITE_REQ, outside: true }); const without = setup(WRITE_REQ);

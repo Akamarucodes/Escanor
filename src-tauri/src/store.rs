@@ -70,6 +70,19 @@ pub struct StoredFact {
 
 pub const MAX_FACT_CHARS: usize = 300;
 
+/// A folder the user allowed for good ("Always allow"): the tool and the folder's canonical path. Only that exact folder, never one inside or around it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AlwaysGrant {
+    pub id: i64,
+    pub tool: String,
+    pub folder: String,
+    pub created_ms: i64,
+}
+
+/// The tools a folder can be allowed for good: analysing a folder.
+pub const ALWAYS_TOOLS: [&str; 1] = ["analyze_javascript_application"];
+pub const MAX_ALWAYS_FOLDER_CHARS: usize = 1000;
+
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
 pub const SCHEMA_VERSION: i64 = 2;
 
@@ -359,6 +372,27 @@ impl Store {
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Saves a folder the user allowed for good. Only a tool in `ALWAYS_TOOLS` and a plain absolute path are accepted; allowing the same folder
+    /// twice keeps one row and returns its id.
+    pub fn add_always_grant(&self, _tool: &str, _folder: &str, _created_ms: i64) -> R<i64> {
+        Err("always grants are not built yet".to_string())
+    }
+
+    /// True when exactly this folder (the canonical path the app passes) was allowed for good for `tool`.
+    pub fn has_always_grant(&self, _tool: &str, _folder: &str) -> R<bool> {
+        Ok(false)
+    }
+
+    /// Every saved grant, newest first.
+    pub fn list_always_grants(&self) -> R<Vec<AlwaysGrant>> {
+        Ok(vec![])
+    }
+
+    /// Takes one saved grant back. False when no grant has this id.
+    pub fn remove_always_grant(&self, _id: i64) -> R<bool> {
+        Ok(false)
     }
 
     /// The newest `limit` log entries, newest first.
@@ -1598,8 +1632,8 @@ mod action_decision_tests {
     }
 
     #[test]
-    fn the_schema_is_version_two() {
-        assert_eq!(SCHEMA_VERSION, 2);
+    fn the_schema_is_version_three() {
+        assert_eq!(SCHEMA_VERSION, 3);
     }
 
     #[test]
@@ -1621,7 +1655,7 @@ mod action_decision_tests {
     #[test]
     fn a_decision_that_is_not_known_is_refused_and_nothing_is_stored() {
         let store = Store::open_in_memory().unwrap();
-        for bad in ["always", "", "Grant", "chat"] {
+        for bad in ["", "Grant", "chat", "Always", "forever"] {
             assert!(store.add_action_decided("run_tests", "", "ran", None, bad, 1).is_err(), "{bad:?}");
         }
         assert_eq!(store.list_actions(10).unwrap(), vec![]);
@@ -1637,7 +1671,7 @@ mod action_decision_tests {
         assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
         store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
         drop(store);
-        assert_eq!(version_of(&path), 2);
+        assert_eq!(version_of(&path), 3);
         let again = Store::open_file(&path).unwrap();
         let rows = again.list_actions(10).unwrap();
         drop(again);
@@ -1654,7 +1688,7 @@ mod action_decision_tests {
         drop(store);
         let version = version_of(&path);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
     }
 
     #[test]
@@ -1663,5 +1697,145 @@ mod action_decision_tests {
         let action = crate::agent::NewAction { tool: "write_file".into(), detail: "a.js (1 bytes)".into(), outcome: "ran".into(), error: None, decision: "grant".into() };
         save_action(&store, &action, 5).unwrap();
         assert_eq!(store.lock().unwrap().list_actions(10).unwrap()[0].decision, "grant");
+    }
+}
+
+#[cfg(test)]
+mod always_grant_tests {
+    use super::*;
+
+    const ANALYZE: &str = "analyze_javascript_application";
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-always-{}-{}.db", name, std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_folder_allowed_for_good_is_found_exactly_and_nothing_around_or_inside_it() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.has_always_grant(ANALYZE, "/work/app").unwrap());
+        let id = store.add_always_grant(ANALYZE, "/work/app", 5).unwrap();
+        assert!(store.has_always_grant(ANALYZE, "/work/app").unwrap());
+        assert!(!store.has_always_grant(ANALYZE, "/work/app/src").unwrap(), "a folder inside it is another folder");
+        assert!(!store.has_always_grant(ANALYZE, "/work").unwrap(), "a folder around it is another folder");
+        assert!(!store.has_always_grant(ANALYZE, "/work/app2").unwrap());
+        assert!(!store.has_always_grant("run_tests", "/work/app").unwrap(), "another tool");
+        assert_eq!(store.list_always_grants().unwrap(), vec![AlwaysGrant { id, tool: ANALYZE.into(), folder: "/work/app".into(), created_ms: 5 }]);
+    }
+
+    #[test]
+    fn allowing_the_same_folder_twice_keeps_one_row_and_its_id() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store.add_always_grant(ANALYZE, "/work/app", 5).unwrap();
+        let second = store.add_always_grant(ANALYZE, "/work/app", 9).unwrap();
+        assert_eq!(first, second);
+        let rows = store.list_always_grants().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].created_ms, 5, "the first date stays");
+    }
+
+    #[test]
+    fn a_tool_that_cannot_be_allowed_for_good_is_refused_and_nothing_is_stored() {
+        let store = Store::open_in_memory().unwrap();
+        for tool in ["write_file", "run_tests", "remember", "forget", "", "ANALYZE_JAVASCRIPT_APPLICATION", " analyze_javascript_application"] {
+            assert!(store.add_always_grant(tool, "/work/app", 1).is_err(), "{tool:?}");
+        }
+        assert_eq!(store.list_always_grants().unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_folder_that_is_not_a_plain_absolute_path_is_refused() {
+        let store = Store::open_in_memory().unwrap();
+        let too_long = format!("/{}", "a".repeat(MAX_ALWAYS_FOLDER_CHARS));
+        for folder in ["", "relative/path", "./here", "~/Projects", " /work/app", "/work/app\0x", "/work/app\n", too_long.as_str()] {
+            assert!(store.add_always_grant(ANALYZE, folder, 1).is_err(), "{folder:?}");
+        }
+        assert_eq!(store.list_always_grants().unwrap(), vec![]);
+        let longest = format!("/{}", "a".repeat(MAX_ALWAYS_FOLDER_CHARS - 1));
+        assert!(store.add_always_grant(ANALYZE, &longest, 1).is_ok(), "a path of exactly the limit is fine");
+    }
+
+    #[test]
+    fn a_saved_grant_can_be_taken_back_once() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_always_grant(ANALYZE, "/work/app", 1).unwrap();
+        let other = store.add_always_grant(ANALYZE, "/work/other", 2).unwrap();
+        assert!(store.remove_always_grant(id).unwrap());
+        assert!(!store.has_always_grant(ANALYZE, "/work/app").unwrap());
+        assert!(store.has_always_grant(ANALYZE, "/work/other").unwrap(), "the other folder keeps its grant");
+        assert!(!store.remove_always_grant(id).unwrap(), "already gone");
+        assert!(!store.remove_always_grant(other + 1000).unwrap(), "unknown id");
+    }
+
+    #[test]
+    fn grants_are_listed_newest_first() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_always_grant(ANALYZE, "/a", 1).unwrap();
+        store.add_always_grant(ANALYZE, "/b", 3).unwrap();
+        store.add_always_grant(ANALYZE, "/c", 2).unwrap();
+        let folders: Vec<String> = store.list_always_grants().unwrap().into_iter().map(|g| g.folder).collect();
+        assert_eq!(folders, vec!["/b", "/c", "/a"]);
+    }
+
+    #[test]
+    fn an_always_decision_can_be_logged_and_read_back() {
+        assert!(ACTION_DECISIONS.contains(&"always"));
+        let store = Store::open_in_memory().unwrap();
+        store.add_action_decided(ANALYZE, "/work/app", "ran", None, "always", 10).unwrap();
+        assert_eq!(store.list_actions(10).unwrap()[0].decision, "always");
+    }
+
+    #[test]
+    fn a_version_two_file_gets_the_table_and_keeps_everything_it_had() {
+        let path = temp_db("v2");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                 CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, created_ms INTEGER NOT NULL);
+                 CREATE TABLE analyses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, folder TEXT NOT NULL, card TEXT NOT NULL, created_ms INTEGER NOT NULL);
+                 CREATE TABLE actions (id INTEGER PRIMARY KEY AUTOINCREMENT, tool TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT, created_ms INTEGER NOT NULL, decision TEXT NOT NULL DEFAULT 'asked');
+                 INSERT INTO actions (tool, detail, outcome, error, created_ms, decision) VALUES ('run_tests', '', 'ran', NULL, 7, 'grant');
+                 INSERT INTO facts (text, created_ms) VALUES ('likes tea', 3);
+                 INSERT INTO chats (title) VALUES ('old chat');
+                 PRAGMA user_version = 2;",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        assert_eq!(store.list_always_grants().unwrap(), vec![]);
+        let id = store.add_always_grant(ANALYZE, "/work/app", 4).unwrap();
+        assert_eq!(store.list_actions(10).unwrap().len(), 1);
+        assert_eq!(store.list_actions(10).unwrap()[0].decision, "grant");
+        assert_eq!(store.list_facts().unwrap().len(), 1);
+        drop(store);
+        let again = Store::open_file(&path).unwrap();
+        let found = again.has_always_grant(ANALYZE, "/work/app").unwrap();
+        let rows = again.list_always_grants().unwrap();
+        drop(again);
+        let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(found);
+        assert_eq!(rows.iter().map(|g| g.id).collect::<Vec<_>>(), vec![id]);
+        assert_eq!(version, 3);
+    }
+
+    #[test]
+    fn a_file_that_has_the_table_but_still_says_version_two_opens() {
+        let path = temp_db("half");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.add_always_grant(ANALYZE, "/work/app", 4).unwrap();
+        }
+        Connection::open(&path).unwrap().execute_batch("PRAGMA user_version = 2;").unwrap();
+        let store = Store::open_file(&path).unwrap();
+        let found = store.has_always_grant(ANALYZE, "/work/app").unwrap();
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        assert!(found, "the grant is kept");
     }
 }

@@ -229,6 +229,7 @@ impl Backend for RealBackend<'_> {
         match wait_for_answer(&rx, &self.stop, APPROVAL_WAIT) {
             Decision::Once => true,
             Decision::Deny => false,
+            Decision::Always => false,
             Decision::Chat => {
                 // Only a decision the card offered counts, looked at again now: a file may have appeared while the card waited.
                 if self.scopes(call).is_empty() {
@@ -717,7 +718,7 @@ mod forward_event_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
     }
 
     fn analysis_summary() -> Value {
@@ -965,7 +966,7 @@ mod log_action_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
     }
 
     #[test]
@@ -1759,6 +1760,171 @@ mod chat_grant_backend_tests {
         assert!(!b.outside_text());
         let mut c = RealBackend::new(&approvals, root.join("analyses"), root.join("chat-1")).with_attachment_in_history(true);
         assert!(c.outside_text());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn store_in_memory() -> Mutex<Store> {
+        Mutex::new(Store::open_in_memory().unwrap())
+    }
+    fn analyze_dir(path: &Path) -> ToolCall {
+        ToolCall::Analyze { path: path.to_str().unwrap().to_string() }
+    }
+    fn canon(path: &Path) -> String {
+        std::fs::canonicalize(path).unwrap().to_str().unwrap().to_string()
+    }
+    const ANALYZE_TOOL: &str = "analyze_javascript_application";
+
+    #[test]
+    fn the_analyse_card_offers_always_allow_only_for_a_folder_that_exists_and_when_it_can_be_saved() {
+        let root = temp_root("always-scopes");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut with_store = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert_eq!(with_store.scopes(&analyze_dir(&folder)), vec!["chat".to_string(), "always".to_string()]);
+        assert_eq!(with_store.scopes(&analyze_dir(&root.join("missing"))), vec!["chat".to_string()], "a folder that does not exist cannot be allowed for good");
+        let mut without_store = backend(&approvals, &root, 2, &grants);
+        assert_eq!(without_store.scopes(&analyze_dir(&folder)), vec!["chat".to_string()], "nowhere to save it");
+        for call in [write("a.js"), ToolCall::RunTests, ToolCall::Remember { text: "t".into() }, ToolCall::Forget { text: "t".into() }] {
+            assert!(!with_store.scopes(&call).contains(&"always".to_string()), "{call:?}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn always_allow_saves_the_exact_folder_and_covers_it_in_every_chat() {
+        let root = temp_root("always-save");
+        let folder = root.join("app");
+        std::fs::create_dir_all(folder.join("inner")).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut one = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(answer(&mut one, &approvals, "1", &analyze_dir(&folder), Decision::Always));
+        assert!(store.lock().unwrap().has_always_grant(ANALYZE_TOOL, &canon(&folder)).unwrap());
+        let mut two = backend(&approvals, &root, 2, &grants).with_store(&store);
+        assert!(two.granted("2", &analyze_dir(&folder)), "another chat");
+        assert!(two.allowed_always(&analyze_dir(&folder)));
+        assert!(two.granted("3", &ToolCall::Analyze { path: format!("{}/inner/..", folder.display()) }), "the same folder spelled another way");
+        assert!(!two.granted("4", &analyze_dir(&folder.join("inner"))), "a folder inside it");
+        assert!(!two.granted("5", &analyze_dir(&root)), "a folder around it");
+        assert!(!two.granted("6", &ToolCall::RunTests), "nothing else is covered");
+        assert!(!two.granted("7", &write("a.js")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_allowed_for_good_stays_allowed_for_a_new_backend_and_ends_when_taken_back() {
+        let root = temp_root("always-revoke");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let id = store.lock().unwrap().add_always_grant(ANALYZE_TOOL, &canon(&folder), 1).unwrap();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(b.granted("1", &analyze_dir(&folder)));
+        assert!(store.lock().unwrap().remove_always_grant(id).unwrap());
+        assert!(!b.granted("2", &analyze_dir(&folder)), "taken back, it asks again");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_chat_grant_that_covers_the_call_is_labelled_a_chat_grant_not_always() {
+        let root = temp_root("always-label");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        store.lock().unwrap().add_always_grant(ANALYZE_TOOL, &canon(&folder), 1).unwrap();
+        grants.grant(1, &analyze_dir(&folder));
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(b.granted("1", &analyze_dir(&folder)));
+        assert!(!b.allowed_always(&analyze_dir(&folder)), "the chat grant is the more specific one");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn without_a_store_nothing_is_allowed_for_good() {
+        let root = temp_root("always-nostore");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        assert!(!b.granted("1", &analyze_dir(&folder)));
+        assert!(!b.allowed_always(&analyze_dir(&folder)));
+        assert!(!answer(&mut b, &approvals, "2", &analyze_dir(&folder), Decision::Always), "an answer the card did not offer is a no");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_always_answer_for_anything_but_an_existing_folder_is_a_no_and_saves_nothing() {
+        let root = temp_root("always-refused");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(!answer(&mut b, &approvals, "1", &write("a.js"), Decision::Always));
+        assert!(!answer(&mut b, &approvals, "2", &ToolCall::RunTests, Decision::Always));
+        assert!(!answer(&mut b, &approvals, "3", &ToolCall::Remember { text: "t".into() }, Decision::Always));
+        assert!(!answer(&mut b, &approvals, "4", &ToolCall::Forget { text: "t".into() }, Decision::Always));
+        assert!(!answer(&mut b, &approvals, "5", &analyze_dir(&root.join("missing")), Decision::Always));
+        assert_eq!(store.lock().unwrap().list_always_grants().unwrap(), vec![]);
+        assert!(!grants.covers(1, &write("b.js")) && !grants.covers(1, &ToolCall::RunTests), "and no chat grant either");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_allow_for_this_chat_saves_nothing_for_good() {
+        let root = temp_root("always-chatonly");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut one = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(answer(&mut one, &approvals, "1", &analyze_dir(&folder), Decision::Chat));
+        assert_eq!(store.lock().unwrap().list_always_grants().unwrap(), vec![]);
+        let mut two = backend(&approvals, &root, 2, &grants).with_store(&store);
+        assert!(!two.granted("2", &analyze_dir(&folder)), "another chat still asks");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_allowed_for_good_is_not_followed_when_it_is_swapped_for_a_link() {
+        let root = temp_root("always-swap");
+        let (a, b) = (root.join("a"), root.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        store.lock().unwrap().add_always_grant(ANALYZE_TOOL, &canon(&a), 1).unwrap();
+        std::fs::remove_dir_all(&a).unwrap();
+        std::os::unix::fs::symlink(&b, &a).unwrap();
+        let mut backend = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(!backend.granted("1", &analyze_dir(&a)), "a now leads to another folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_folder_the_app_may_not_analyse_is_refused_before_any_saved_grant_is_looked_at() {
+        let root = temp_root("always-private");
+        let private = root.join("data");
+        std::fs::create_dir_all(private.join("keys")).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        store.lock().unwrap().add_always_grant(ANALYZE_TOOL, &canon(&private.join("keys")), 1).unwrap();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store).with_private_folder(private.clone());
+        let checked = b.check(&analyze_dir(&private.join("keys")));
+        assert!(checked.as_ref().is_err_and(|e| e.contains("Escanor's own data folder")), "{checked:?}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

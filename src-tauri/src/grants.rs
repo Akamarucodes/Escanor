@@ -17,6 +17,11 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
     }
 }
 
+/// True when the card for `call` may offer "Always allow": only analysing a folder, and then only that exact folder.
+pub fn offers_always(_call: &ToolCall) -> bool {
+    false
+}
+
 const ATTACHED_FILE: &str = "[Attached file \"";
 const ATTACHED_IMAGE: &str = "[Attached image \"";
 
@@ -158,6 +163,15 @@ mod tests {
         assert!(!offers_chat(&write("a.js"), true), "replacing a file is only ever allowed once");
         assert!(!offers_chat(&remember(), false));
         assert!(!offers_chat(&forget(), false));
+    }
+
+    #[test]
+    fn always_allow_is_offered_for_analysing_a_folder_only() {
+        assert!(offers_always(&analyze("/work/app")));
+        assert!(!offers_always(&write("a.js")));
+        assert!(!offers_always(&ToolCall::RunTests));
+        assert!(!offers_always(&remember()));
+        assert!(!offers_always(&forget()));
     }
 
     #[test]

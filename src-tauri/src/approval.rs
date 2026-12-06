@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 use std::sync::{mpsc, Mutex};
 
-/// What the user decided for one tool call: no, yes this once, or yes for the rest of this chat.
+/// What the user decided for one tool call: no, yes this once, yes for the rest of this chat, or yes for good (a folder to analyse).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Decision {
     Deny,
     Once,
     Chat,
+    Always,
 }
 
 impl From<bool> for Decision {
@@ -21,7 +22,7 @@ impl From<bool> for Decision {
 
 impl Decision {
     /// The decision for the answer the page sends: `allow` and, when Allow was pressed, the scope that button stands for
-    /// ("chat" for Allow for this chat). A scope that is not known is a denial, never a yes.
+    /// ("chat" for Allow for this chat, "always" for Always allow). A scope that is not known is a denial, never a yes.
     pub fn from_answer(allow: bool, scope: Option<&str>) -> Decision {
         if !allow {
             return Decision::Deny;
@@ -127,6 +128,14 @@ mod tests {
     }
 
     #[test]
+    fn delivers_an_always_answer_to_the_waiting_request() {
+        let a = Approvals::new();
+        let rx = a.request("call_1");
+        assert!(a.resolve("call_1", Decision::Always));
+        assert_eq!(rx.recv_timeout(WAIT), Ok(Decision::Always));
+    }
+
+    #[test]
     fn a_plain_yes_or_no_is_once_or_deny() {
         assert_eq!(Decision::from(true), Decision::Once);
         assert_eq!(Decision::from(false), Decision::Deny);
@@ -137,13 +146,15 @@ mod tests {
         assert_eq!(Decision::from_answer(true, None), Decision::Once);
         assert_eq!(Decision::from_answer(true, Some("once")), Decision::Once);
         assert_eq!(Decision::from_answer(true, Some("chat")), Decision::Chat);
+        assert_eq!(Decision::from_answer(true, Some("always")), Decision::Always);
         assert_eq!(Decision::from_answer(false, None), Decision::Deny);
+        assert_eq!(Decision::from_answer(false, Some("always")), Decision::Deny);
         assert_eq!(Decision::from_answer(false, Some("chat")), Decision::Deny);
     }
 
     #[test]
     fn a_scope_that_is_not_known_is_never_a_yes() {
-        for scope in ["always", "forever", "Chat", "", " chat", "chat ", "all"] {
+        for scope in ["forever", "Chat", "Always", "ALWAYS", "", " chat", "chat ", " always", "always ", "all", "for good"] {
             assert_eq!(Decision::from_answer(true, Some(scope)), Decision::Deny, "scope {scope:?}");
         }
     }
