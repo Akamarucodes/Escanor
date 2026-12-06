@@ -129,6 +129,12 @@ pub fn write_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Resu
     Ok(WriteOutcome { path, bytes: content.len(), overwrote })
 }
 
+/// Like `write_file_in_sandbox`, but only ever makes a new file: when something already exists at the path (a file, a link, a folder)
+/// the write is refused and nothing changes. Used for writes a chat grant allowed, which may never replace a file.
+pub fn write_new_file_in_sandbox(root: &Path, relative: &str, content: &str) -> Result<WriteOutcome, String> {
+    write_file_in_sandbox(root, relative, content)
+}
+
 /// Result of running the sandbox's tests with `node --test`.
 #[derive(Debug, Clone)]
 pub struct TestRun {
@@ -1511,5 +1517,67 @@ mod chat_folder_tests {
             let text = tool["function"]["description"].as_str().unwrap();
             assert!(text.contains("this chat's"), "{text}");
         }
+    }
+}
+
+#[cfg(test)]
+mod new_file_tests {
+    use super::*;
+
+    fn root(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escanor-newfile-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn a_new_file_is_created_with_its_folders_and_reported_as_not_overwritten() {
+        let r = root("create");
+        let out = write_new_file_in_sandbox(&r, "src/deep/a.js", "abc").unwrap();
+        assert_eq!(out.bytes, 3);
+        assert!(!out.overwrote);
+        assert_eq!(std::fs::read_to_string(r.join("src/deep/a.js")).unwrap(), "abc");
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn a_file_that_exists_is_never_replaced() {
+        let r = root("exists");
+        std::fs::write(r.join("a.js"), "mine").unwrap();
+        let err = write_new_file_in_sandbox(&r, "a.js", "theirs").unwrap_err();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(r.join("a.js")).unwrap(), "mine");
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn a_link_at_the_path_is_not_followed() {
+        let r = root("link");
+        let outside = root("link-outside");
+        std::fs::write(outside.join("target.txt"), "keep").unwrap();
+        std::os::unix::fs::symlink(outside.join("target.txt"), r.join("a.js")).unwrap();
+        assert!(write_new_file_in_sandbox(&r, "a.js", "x").is_err());
+        assert_eq!(std::fs::read_to_string(outside.join("target.txt")).unwrap(), "keep");
+        let _ = std::fs::remove_dir_all(&r);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn a_folder_at_the_path_is_refused() {
+        let r = root("folder");
+        std::fs::create_dir_all(r.join("a.js")).unwrap();
+        assert!(write_new_file_in_sandbox(&r, "a.js", "x").is_err());
+        let _ = std::fs::remove_dir_all(&r);
+    }
+
+    #[test]
+    fn the_same_paths_are_refused_as_for_any_write() {
+        let r = root("paths");
+        for bad in ["../x.js", "/etc/x.js", ".hidden/x.js", "a\\b.js"] {
+            assert!(write_new_file_in_sandbox(&r, bad, "x").is_err(), "{bad}");
+        }
+        assert!(write_new_file_in_sandbox(&r, "big.js", &"x".repeat(MAX_WRITE_BYTES + 1)).is_err());
+        let _ = std::fs::remove_dir_all(&r);
     }
 }

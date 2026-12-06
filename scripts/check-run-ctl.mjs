@@ -128,6 +128,19 @@ check('toolRequest shows the approval card before the reply body, says it is wai
   return same(s.kinds(), ['approval', 'body']) && s.log.approvals[0].id === '7' && s.log.approvals[0].content === 'abc'
     && s.log.status[s.log.status.length - 1] === 'WAITING FOR YOUR APPROVAL...' && s.world.mode === 'processing';
 });
+check('a request that a chat grant allowed shows no card and does not say it is waiting, and its chip appears at toolStart', () => {
+  const s = setup();
+  s.ev(text('Hi')); s.ev(request('7', 'write_file', 'notes.txt', { content: 'abc', auto: true }));
+  const quiet = same(s.kinds(), ['body']) && s.log.approvals.length === 0 && !s.log.status.includes('WAITING FOR YOUR APPROVAL...') && s.world.mode !== 'processing';
+  s.ev(start('7'));
+  return quiet && same(s.kinds(), ['chip', 'body']) && s.chipText(s.chips()[0]) === 'write_file notes.txt';
+});
+check('a granted call still joins the steps of the answer when it is done, and a request without the auto flag still shows its card', () => {
+  const s = setup();
+  s.ev(request('1', 'run_tests', '', { auto: true })); s.ev(start('1')); s.ev(done('1', 'run_tests', { passed: true, output: '', exit_code: 0 }));
+  s.ev(request('2', 'write_file', 'a.js', { content: 'x', scopes: ['chat'] }));
+  return s.log.approvals.length === 1 && s.log.approvals[0].id === '2' && same(s.log.approvals[0].scopes, ['chat']);
+});
 check('toolStart removes the approval card, adds a chip with the tool label before the body, shows the orb tool and the status for that tool', () => {
   const s = setup();
   s.ev(request('7', 'run_tests', '', { content: 'a.test.js' })); s.ev(start('7'));

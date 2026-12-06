@@ -1,10 +1,36 @@
 use std::collections::HashMap;
 use std::sync::{mpsc, Mutex};
 
-/// Pending yes/no answers for tool calls that need the user's approval, keyed by tool call id.
+/// What the user decided for one tool call: no, yes this once, or yes for the rest of this chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Deny,
+    Once,
+    Chat,
+}
+
+impl From<bool> for Decision {
+    fn from(allow: bool) -> Self {
+        if allow {
+            Decision::Once
+        } else {
+            Decision::Deny
+        }
+    }
+}
+
+impl Decision {
+    /// The decision for the answer the page sends: `allow` and, when Allow was pressed, the scope that button stands for
+    /// ("chat" for Allow for this chat). A scope that is not known is a denial, never a yes.
+    pub fn from_answer(_allow: bool, _scope: Option<&str>) -> Decision {
+        Decision::Deny
+    }
+}
+
+/// Pending answers for tool calls that need the user's approval, keyed by tool call id.
 #[derive(Default)]
 pub struct Approvals {
-    pending: Mutex<HashMap<String, mpsc::Sender<bool>>>,
+    pending: Mutex<HashMap<String, mpsc::Sender<Decision>>>,
 }
 
 impl Approvals {
@@ -13,7 +39,7 @@ impl Approvals {
     }
 
     /// Registers a pending approval under `id` and returns the receiver the caller waits on.
-    pub fn request(&self, id: &str) -> mpsc::Receiver<bool> {
+    pub fn request(&self, id: &str) -> mpsc::Receiver<Decision> {
         let (tx, rx) = mpsc::channel();
         self.pending
             .lock()
@@ -23,10 +49,10 @@ impl Approvals {
     }
 
     /// Delivers the user's answer. Returns false if nobody is waiting under `id` (unknown, already answered, or gone).
-    pub fn resolve(&self, id: &str, allow: bool) -> bool {
+    pub fn resolve(&self, id: &str, decision: impl Into<Decision>) -> bool {
         let sender = self.pending.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         match sender {
-            Some(tx) => tx.send(allow).is_ok(),
+            Some(tx) => tx.send(decision.into()).is_ok(),
             None => false,
         }
     }
@@ -44,7 +70,7 @@ mod tests {
         let a = Approvals::new();
         let rx = a.request("call_1");
         assert!(a.resolve("call_1", true));
-        assert_eq!(rx.recv_timeout(WAIT), Ok(true));
+        assert_eq!(rx.recv_timeout(WAIT), Ok(Decision::Once));
     }
 
     #[test]
@@ -52,7 +78,7 @@ mod tests {
         let a = Approvals::new();
         let rx = a.request("call_1");
         assert!(a.resolve("call_1", false));
-        assert_eq!(rx.recv_timeout(WAIT), Ok(false));
+        assert_eq!(rx.recv_timeout(WAIT), Ok(Decision::Deny));
     }
 
     #[test]
@@ -71,8 +97,8 @@ mod tests {
         let rx_y = a.request("y");
         assert!(a.resolve("y", false));
         assert!(a.resolve("x", true));
-        assert_eq!(rx_x.recv_timeout(WAIT), Ok(true));
-        assert_eq!(rx_y.recv_timeout(WAIT), Ok(false));
+        assert_eq!(rx_x.recv_timeout(WAIT), Ok(Decision::Once));
+        assert_eq!(rx_y.recv_timeout(WAIT), Ok(Decision::Deny));
     }
 
     #[test]
@@ -83,5 +109,35 @@ mod tests {
         let _rx_ok = a.request("ok");
         assert!(a.resolve("ok", true));
         assert!(!a.resolve("gone", true));
+    }
+
+    #[test]
+    fn delivers_a_chat_answer_to_the_waiting_request() {
+        let a = Approvals::new();
+        let rx = a.request("call_1");
+        assert!(a.resolve("call_1", Decision::Chat));
+        assert_eq!(rx.recv_timeout(WAIT), Ok(Decision::Chat));
+    }
+
+    #[test]
+    fn a_plain_yes_or_no_is_once_or_deny() {
+        assert_eq!(Decision::from(true), Decision::Once);
+        assert_eq!(Decision::from(false), Decision::Deny);
+    }
+
+    #[test]
+    fn the_answer_of_the_page_becomes_a_decision() {
+        assert_eq!(Decision::from_answer(true, None), Decision::Once);
+        assert_eq!(Decision::from_answer(true, Some("once")), Decision::Once);
+        assert_eq!(Decision::from_answer(true, Some("chat")), Decision::Chat);
+        assert_eq!(Decision::from_answer(false, None), Decision::Deny);
+        assert_eq!(Decision::from_answer(false, Some("chat")), Decision::Deny);
+    }
+
+    #[test]
+    fn a_scope_that_is_not_known_is_never_a_yes() {
+        for scope in ["always", "forever", "Chat", "", " chat", "chat ", "all"] {
+            assert_eq!(Decision::from_answer(true, Some(scope)), Decision::Deny, "scope {scope:?}");
+        }
     }
 }

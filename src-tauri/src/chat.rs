@@ -497,7 +497,8 @@ mod system_prompt_text_tests {
     fn tells_the_model_to_call_tools_without_asking_in_text() {
         assert!(SYSTEM_PROMPT.contains("call it right away"));
         assert!(SYSTEM_PROMPT.contains("do not ask for permission in text first"));
-        assert!(SYSTEM_PROMPT.contains("Allow button"));
+        assert!(SYSTEM_PROMPT.contains("Allow for this chat"));
+        assert!(!SYSTEM_PROMPT.contains("nothing runs until they click it."));
     }
 
     #[test]

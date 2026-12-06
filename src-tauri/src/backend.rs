@@ -1,5 +1,6 @@
 use crate::agent::{Backend, ToolCall};
-use crate::approval::Approvals;
+use crate::approval::{Approvals, Decision};
+use crate::grants::ChatGrants;
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
@@ -48,7 +49,11 @@ pub struct RealBackend<'a> {
     sandbox_root: PathBuf,
     /// Escanor's own data folder; an analysis that would read it is refused.
     private_folder: Option<PathBuf>,
-    waiting: HashMap<String, Receiver<bool>>,
+    waiting: HashMap<String, Receiver<Decision>>,
+    /// The chat this run belongs to and the grants of every chat (None in tests that do not use grants).
+    grants: Option<(i64, std::sync::Arc<ChatGrants>)>,
+    /// Calls a grant allowed on its own: a write among them may only create a file.
+    auto: std::collections::HashSet<String>,
     facts: Option<&'a Mutex<Store>>,
     /// The provider every model call goes to (its URL, key and models). Gemini unless `with_provider` says otherwise.
     provider: &'static Provider,
@@ -68,7 +73,13 @@ pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Resul
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, private_folder: None, waiting: HashMap::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
+        RealBackend { approvals, analyses_dir, sandbox_root, private_folder: None, waiting: HashMap::new(), grants: None, auto: std::collections::HashSet::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
+    }
+
+    /// Lets the user's "Allow for this chat" answers for chat `chat` be kept in, and found in, `grants`.
+    pub fn with_chat_grants(mut self, chat: i64, grants: std::sync::Arc<ChatGrants>) -> Self {
+        self.grants = Some((chat, grants));
+        self
     }
 
     /// Sends every model call to `provider` instead of the default one.
@@ -165,7 +176,7 @@ impl Backend for RealBackend<'_> {
 
     fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
         match self.waiting.remove(id) {
-            Some(rx) => wait_for_answer(&rx, &self.stop, APPROVAL_WAIT),
+            Some(rx) => matches!(wait_for_answer(&rx, &self.stop, APPROVAL_WAIT), Decision::Once),
             None => false,
         }
     }
@@ -220,19 +231,19 @@ fn shown_folder(folder: &Path) -> String {
 
 /// Waits for the user's Allow or Deny. No answer within `wait`, a request nobody can answer any more, and the Stop
 /// button all count as a denial.
-fn wait_for_answer(rx: &Receiver<bool>, stop: &StopFlag, wait: Duration) -> bool {
+fn wait_for_answer(rx: &Receiver<Decision>, stop: &StopFlag, wait: Duration) -> Decision {
     let started = Instant::now();
     loop {
         if stop.is_stopped() {
-            return false;
+            return Decision::Deny;
         }
         let Some(left) = wait.checked_sub(started.elapsed()) else {
-            return false;
+            return Decision::Deny;
         };
         match rx.recv_timeout(left.min(POLL)) {
-            Ok(allow) => return allow && !stop.is_stopped(),
+            Ok(decision) => return if stop.is_stopped() { Decision::Deny } else { decision },
             Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return false,
+            Err(RecvTimeoutError::Disconnected) => return Decision::Deny,
         }
     }
 }
@@ -426,8 +437,8 @@ pub async fn chat_agent(
 
 /// The user's Allow/Deny answer for a pending tool call. Returns false if nothing was waiting under `id`.
 #[tauri::command]
-pub fn approve_tool(approvals: tauri::State<'_, std::sync::Arc<Approvals>>, id: String, allow: bool) -> bool {
-    approvals.resolve(&id, allow)
+pub fn approve_tool(approvals: tauri::State<'_, std::sync::Arc<Approvals>>, id: String, allow: bool, scope: Option<String>) -> bool {
+    approvals.resolve(&id, Decision::from_answer(allow, scope.as_deref()))
 }
 
 /// The Stop button: ends the chat run that is going. False when none was.
@@ -629,7 +640,7 @@ mod forward_event_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
     }
 
     fn analysis_summary() -> Value {
@@ -877,7 +888,7 @@ mod log_action_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
     }
 
     #[test]
@@ -1337,7 +1348,7 @@ mod stop_backend_tests {
         let approvals = Approvals::new();
         let rx = approvals.request("c1");
         let started = Instant::now();
-        assert!(!wait_for_answer(&rx, &StopFlag::new(), Duration::from_millis(200)));
+        assert_eq!(wait_for_answer(&rx, &StopFlag::new(), Duration::from_millis(200)), Decision::Deny);
         assert!(started.elapsed() >= Duration::from_millis(200));
         assert!(started.elapsed() < Duration::from_secs(2), "took {:?}", started.elapsed());
     }
@@ -1467,5 +1478,197 @@ mod own_data_backend_tests {
         let command = &source[start..end];
         assert!(command.contains("let data_dir = app.path().app_data_dir()"), "{command}");
         assert!(command.contains(".with_private_folder(data_dir)"), "{command}");
+    }
+}
+
+#[cfg(test)]
+mod chat_grant_backend_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escanor-chatgrant-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn write(path: &str) -> ToolCall {
+        ToolCall::WriteFile { path: path.into(), content: "new".into() }
+    }
+    fn backend<'a>(approvals: &'a Approvals, root: &Path, chat: i64, grants: &Arc<ChatGrants>) -> RealBackend<'a> {
+        RealBackend::new(approvals, root.join("analyses"), root.join(format!("chat-{chat}"))).with_chat_grants(chat, grants.clone())
+    }
+    fn answer(b: &mut RealBackend, approvals: &Approvals, id: &str, call: &ToolCall, decision: Decision) -> bool {
+        b.prepare(id);
+        assert!(approvals.resolve(id, decision));
+        b.approve(id, call)
+    }
+
+    #[test]
+    fn the_card_offers_this_chat_only_where_it_is_allowed() {
+        let root = temp_root("scopes");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        let chat = vec!["chat".to_string()];
+        assert_eq!(b.scopes(&write("a.js")), chat);
+        assert_eq!(b.scopes(&ToolCall::RunTests), chat);
+        assert_eq!(b.scopes(&ToolCall::Analyze { path: root.to_str().unwrap().to_string() }), chat);
+        assert!(b.scopes(&ToolCall::Remember { text: "t".into() }).is_empty());
+        assert!(b.scopes(&ToolCall::Forget { text: "t".into() }).is_empty());
+        std::fs::create_dir_all(root.join("chat-1")).unwrap();
+        std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
+        assert!(b.scopes(&write("a.js")).is_empty(), "replacing a file is only offered once");
+        assert_eq!(b.scopes(&write("b.js")), chat);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_backend_without_grants_offers_nothing_and_grants_nothing() {
+        let root = temp_root("none");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), root.join("chat-1"));
+        assert!(b.scopes(&write("a.js")).is_empty());
+        assert!(!b.granted("1", &write("a.js")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn allow_for_this_chat_runs_the_call_and_allows_the_next_one_of_that_kind_without_asking() {
+        let root = temp_root("grant");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        assert!(!b.granted("1", &write("a.js")));
+        assert!(answer(&mut b, &approvals, "1", &write("a.js"), Decision::Chat));
+        assert!(b.granted("2", &write("b.js")));
+        assert!(!b.granted("3", &ToolCall::RunTests), "a write grant is not a test grant");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn allow_once_grants_nothing() {
+        let root = temp_root("once");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        assert!(answer(&mut b, &approvals, "1", &write("a.js"), Decision::Once));
+        assert!(!b.granted("2", &write("b.js")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_chat_answer_for_a_call_that_did_not_offer_it_is_a_denial_and_grants_nothing() {
+        let root = temp_root("rejected");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        let remember = ToolCall::Remember { text: "t".into() };
+        assert!(!answer(&mut b, &approvals, "1", &remember, Decision::Chat));
+        assert!(!grants.covers(1, &remember));
+        std::fs::create_dir_all(root.join("chat-1")).unwrap();
+        std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
+        assert!(!answer(&mut b, &approvals, "2", &write("a.js"), Decision::Chat), "a file that exists can only be allowed once");
+        assert!(!grants.covers(1, &write("b.js")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_grant_is_for_the_chat_that_gave_it() {
+        let root = temp_root("chats");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut one = backend(&approvals, &root, 1, &grants);
+        let mut two = backend(&approvals, &root, 2, &grants);
+        assert!(answer(&mut one, &approvals, "1", &ToolCall::RunTests, Decision::Chat));
+        assert!(one.granted("2", &ToolCall::RunTests));
+        assert!(!two.granted("3", &ToolCall::RunTests));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_granted_write_is_not_granted_for_a_file_that_exists() {
+        let root = temp_root("exists");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        grants.grant(1, &write("x.js"));
+        std::fs::create_dir_all(root.join("chat-1")).unwrap();
+        std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
+        assert!(!b.granted("1", &write("a.js")));
+        assert!(b.granted("2", &write("b.js")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_granted_write_never_replaces_a_file_that_appeared_before_it_ran() {
+        let root = temp_root("race");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        grants.grant(1, &write("x.js"));
+        assert!(b.granted("1", &write("a.js")));
+        std::fs::create_dir_all(root.join("chat-1")).unwrap();
+        std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
+        let ran = b.run_tool("1", &write("a.js"), &mut |_p: Progress| {});
+        assert!(ran.is_err(), "{ran:?}");
+        assert_eq!(std::fs::read_to_string(root.join("chat-1/a.js")).unwrap(), "mine");
+        // the same call allowed by the user once still replaces the file, as before
+        let again = b.run_tool("2", &write("a.js"), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(again["overwrote"], serde_json::json!(true));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outside_text_ends_the_write_and_test_grants_of_the_chat() {
+        let root = temp_root("outside");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        let folder = ToolCall::Analyze { path: root.to_str().unwrap().to_string() };
+        grants.grant(1, &write("x.js"));
+        grants.grant(1, &ToolCall::RunTests);
+        grants.grant(1, &folder);
+        assert!(b.granted("1", &write("a.js")) && b.granted("2", &ToolCall::RunTests));
+        b.outside_text_entered();
+        assert!(!b.granted("3", &write("a.js")));
+        assert!(!b.granted("4", &ToolCall::RunTests));
+        assert!(b.granted("5", &folder), "the analysed folder stays allowed");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn memory_is_never_granted_even_if_a_grant_was_recorded() {
+        let root = temp_root("memory");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        let remember = ToolCall::Remember { text: "t".into() };
+        grants.grant(1, &remember);
+        assert!(!b.granted("1", &remember));
+        assert!(!b.granted("2", &ToolCall::Forget { text: "t".into() }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_commands_are_wired_to_the_grants() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("grants: tauri::State<'_, std::sync::Arc<crate::grants::ChatGrants>>,"), "{command}");
+        assert!(command.contains("let grants = grants.inner().clone();"), "{command}");
+        assert!(command.contains("if crate::grants::has_new_attachment(&messages) {"), "{command}");
+        assert!(command.contains("grants.revoke_outside_text(chat_id);"), "{command}");
+        assert!(command.contains(".with_chat_grants(chat_id, grants)"), "{command}");
+        assert!(source[end..].contains("scope: Option<String>"), "approve_tool takes the scope");
+        let store = include_str!("store.rs");
+        let delete = store.find("pub fn delete_chat(store: tauri::State").expect("delete_chat command");
+        let delete = &store[delete..delete + 400];
+        assert!(delete.contains("grants: tauri::State<'_, std::sync::Arc<crate::grants::ChatGrants>>"), "{delete}");
+        assert!(delete.contains("grants.forget_chat(id);"), "{delete}");
+        let lib = include_str!("lib.rs");
+        assert!(lib.contains("mod grants;"));
+        assert!(lib.contains("app.manage(std::sync::Arc::new(grants::ChatGrants::new()));"));
     }
 }

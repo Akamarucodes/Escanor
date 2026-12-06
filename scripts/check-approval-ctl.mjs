@@ -153,6 +153,40 @@ await check('while a retry is on its way the buttons are disabled again and the 
   const during = s.allow.disabled && s.deny.disabled && s.state.textContent === 'Denied.'; d.resolve(true); await settle(); return during;
 });
 
+// ---------- Allow for this chat (p97) ----------
+const CHAT_REQ = { id: 'w2', name: 'write_file', path: 'a.js', content: 'x', scopes: ['chat'] };
+await check('a request that offers no scope has no Allow for this chat button', async () => {
+  const s = setup(WRITE_REQ); return !find(s.card, 'approval-allow-chat') && same(s.card.children[s.card.children.length - 1].children.map((c) => c.className), ['approval-allow', 'approval-deny', 'approval-state']);
+});
+await check('a request that offers chat gets the button between Allow and Deny, labelled Allow for this chat, type=button and enabled', async () => {
+  const s = setup(CHAT_REQ); const b = find(s.card, 'approval-allow-chat');
+  return !!b && b.tag === 'button' && b.type === 'button' && b.textContent === 'Allow for this chat' && !b.disabled
+    && same(s.card.children[s.card.children.length - 1].children.map((c) => c.className), ['approval-allow', 'approval-allow-chat', 'approval-deny', 'approval-state']);
+});
+await check('scopes that are not exactly chat (always, a string, null) add no button', async () => {
+  return [['always'], 'chat', null, [], ['once'], [{ x: 1 }]].every((scopes) => !find(setup({ ...CHAT_REQ, scopes }).card, 'approval-allow-chat'));
+});
+await check('Allow for this chat answers once with the scope chat, disables all buttons and says so', async () => {
+  const s = setup(CHAT_REQ); click(find(s.card, 'approval-allow-chat')); await settle();
+  return same(s.calls, [['approve_tool', { id: 'w2', allow: true, scope: 'chat' }]]) && s.allow.disabled && s.deny.disabled && find(s.card, 'approval-allow-chat').disabled && s.state.textContent === 'Allowed for this chat.';
+});
+await check('plain Allow and Deny on a card that offers chat send no scope', async () => {
+  const a = setup(CHAT_REQ); click(a.allow); await settle();
+  const d = setup(CHAT_REQ); click(d.deny); await settle();
+  return same(a.calls, [['approve_tool', { id: 'w2', allow: true }]]) && same(d.calls, [['approve_tool', { id: 'w2', allow: false }]]) && find(a.card, 'approval-allow-chat').disabled && find(d.card, 'approval-allow-chat').disabled;
+});
+await check('if sending Allow for this chat fails the buttons come back and the retry still carries the scope', async () => {
+  const s = setup(CHAT_REQ, { answers: [rej('boom'), true] }); const b = find(s.card, 'approval-allow-chat');
+  click(b); await settle();
+  const back = !s.allow.disabled && !s.deny.disabled && !b.disabled && s.state.textContent.startsWith('Could not send your answer');
+  click(b); await settle();
+  return back && same(s.calls, [['approve_tool', { id: 'w2', allow: true, scope: 'chat' }], ['approve_tool', { id: 'w2', allow: true, scope: 'chat' }]]) && s.state.textContent === 'Allowed for this chat.';
+});
+await check('the card never takes focus by itself (no focus call on any button)', async () => {
+  const s = setup(CHAT_REQ); let focused = 0; [s.allow, s.deny, find(s.card, 'approval-allow-chat')].forEach((b) => { b.focus = () => { focused++; }; });
+  return focused === 0 && !/\.focus\(|autofocus/.test((await import('node:fs')).readFileSync('src/approval-ctl.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''));
+});
+
 // ---------- cards do not share anything ----------
 await check('two cards are independent: answering one leaves the other untouched and each sends its own request id', async () => {
   const calls = []; const doc = { createElement: (tag) => node(tag) }; const invoke = (c, a) => { calls.push([c, a]); return Promise.resolve(true); };

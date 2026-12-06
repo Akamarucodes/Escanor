@@ -5,6 +5,10 @@ use serde_json::Value;
 
 pub const TOOL_NAME: &str = "analyze_javascript_application";
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 /// Everything the UI needs to see while the agent works (sent to the frontend as JSON with a `type` field).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -16,6 +20,12 @@ pub enum AgentEvent {
         path: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         content: Option<String>,
+        /// The decisions the card offers besides Allow once and Deny: "chat" for Allow for this chat. Empty when the call can only be allowed once.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        scopes: Vec<String>,
+        /// True when a grant the user gave for this chat allowed the call: no card is shown and nothing is asked.
+        #[serde(skip_serializing_if = "is_false")]
+        auto: bool,
     },
     ToolStart { id: String },
     ToolProgress { id: String, progress: Progress },
@@ -43,6 +53,16 @@ pub trait Backend {
     fn details(&mut self, _call: &ToolCall) -> Option<String> {
         None
     }
+    /// The decisions the card of this call offers besides Allow once and Deny ("chat"), so the card shows only what the call permits.
+    fn scopes(&mut self, _call: &ToolCall) -> Vec<String> {
+        Vec::new()
+    }
+    /// True when a grant the user gave for this chat already allows this call, so nobody is asked.
+    fn granted(&mut self, _id: &str, _call: &ToolCall) -> bool {
+        false
+    }
+    /// Called when a tool is about to bring text into the chat that the user did not write (an analysis, a test run).
+    fn outside_text_entered(&mut self) {}
     /// True once the user has pressed Stop: nothing new is started after that.
     fn stopped(&self) -> bool {
         false
@@ -147,7 +167,7 @@ fn handle_call(
     };
     let content = content.or_else(|| backend.details(&call));
     backend.prepare(id);
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content });
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: vec![], auto: false });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !backend.approve(id, &call) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -262,7 +282,7 @@ impl ActionRecorder {
 
     pub fn observe(&mut self, event: &AgentEvent) -> Option<NewAction> {
         match event {
-            AgentEvent::ToolRequest { id, name, path, content } => {
+            AgentEvent::ToolRequest { id, name, path, content, .. } => {
                 self.pending.insert(id.clone(), (name.clone(), action_detail(name, path, content)));
                 None
             }
@@ -393,6 +413,9 @@ mod tests {
         prepared: Vec<String>,
         check_error: Option<String>,
         details: Option<String>,
+        scopes: Vec<String>,
+        granted: bool,
+        outside_calls: usize,
     }
 
     impl Fake {
@@ -411,6 +434,9 @@ mod tests {
                 prepared: vec![],
                 check_error: None,
                 details: None,
+                scopes: vec![],
+                granted: false,
+                outside_calls: 0,
             }
         }
     }
@@ -438,6 +464,15 @@ mod tests {
         }
         fn details(&mut self, _call: &ToolCall) -> Option<String> {
             self.details.clone()
+        }
+        fn scopes(&mut self, _call: &ToolCall) -> Vec<String> {
+            self.scopes.clone()
+        }
+        fn granted(&mut self, _id: &str, _call: &ToolCall) -> bool {
+            self.granted
+        }
+        fn outside_text_entered(&mut self) {
+            self.outside_calls += 1;
         }
         fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
             self.approvals.push(id.to_string());
@@ -498,6 +533,100 @@ mod tests {
         assert_eq!(fake.seen.len(), 15);
     }
 
+    fn write_call(id: &str) -> Value {
+        call(id, "write_file", r#"{"path":"a.js","content":"x"}"#)
+    }
+
+    #[test]
+    fn a_call_that_can_be_allowed_for_the_chat_says_so_in_its_request() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.scopes = vec!["chat".to_string()];
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "write_file".into(),
+                path: "a.js".into(),
+                content: Some("x".into()),
+                scopes: vec!["chat".to_string()],
+                auto: false,
+            }
+        );
+        assert_eq!(f.approvals, vec!["c1".to_string()], "the user is still asked");
+    }
+
+    #[test]
+    fn a_granted_call_is_announced_as_auto_and_runs_without_asking() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.scopes = vec!["chat".to_string()];
+        f.granted = true;
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert_eq!(
+            events[0],
+            AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "write_file".into(),
+                path: "a.js".into(),
+                content: Some("x".into()),
+                scopes: vec![],
+                auto: true,
+            }
+        );
+        assert_eq!(events[1], AgentEvent::ToolStart { id: "c1".into() });
+        assert!(f.approvals.is_empty(), "nobody is asked");
+        assert!(f.prepared.is_empty(), "no pending approval is registered");
+        assert_eq!(f.ran, vec!["a.js".to_string()]);
+    }
+
+    #[test]
+    fn a_grant_never_lets_memory_change_after_outside_text() {
+        let analyse = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let remember = call("c2", "remember", r#"{"text":"likes tea"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![analyse, remember]), (vec!["ok"], vec![])]);
+        f.granted = true;
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert!(events.contains(&AgentEvent::ToolFailed { id: "c2".into(), error: MEMORY_AFTER_TOOL_ERROR.to_string() }), "{events:?}");
+        assert_eq!(f.ran, vec!["/x".to_string()]);
+    }
+
+    #[test]
+    fn an_analysis_or_a_test_run_tells_the_backend_that_outside_text_arrived() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        let _ = run(&mut f, 5);
+        assert_eq!(f.outside_calls, 0, "a write brings in no text");
+        let mut f = Fake::new(vec![(vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#), call("c2", "run_tests", "{}")]), (vec!["ok"], vec![])]);
+        let _ = run(&mut f, 5);
+        assert_eq!(f.outside_calls, 2);
+        let mut f = Fake::new(vec![(vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#)]), (vec!["ok"], vec![])]);
+        f.approve_answer = false;
+        let _ = run(&mut f, 5);
+        assert_eq!(f.outside_calls, 0, "a denied analysis brings in nothing");
+    }
+
+    #[test]
+    fn the_scopes_and_the_auto_flag_are_in_the_json_only_when_they_matter() {
+        assert_eq!(
+            serde_json::to_value(AgentEvent::ToolRequest {
+                id: "c1".into(),
+                name: "write_file".into(),
+                path: "a.js".into(),
+                content: Some("x".into()),
+                scopes: vec!["chat".to_string()],
+                auto: false,
+            })
+            .unwrap(),
+            json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x", "scopes": ["chat"]})
+        );
+        assert_eq!(
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: true }).unwrap(),
+            json!({"type": "toolRequest", "id": "c1", "name": "run_tests", "path": "", "auto": true})
+        );
+    }
+
     fn prog() -> Progress {
         Progress { phase: "p".into(), completed: 0, total: 1, message: "m".into(), sequence: 3, terminal: false }
     }
@@ -514,7 +643,7 @@ mod tests {
     }
 
     fn req(id: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None }
+        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false }
     }
 
     fn text(t: &str) -> AgentEvent {
@@ -716,7 +845,9 @@ mod tests {
                 id: "c1".into(),
                 name: "write_file".into(),
                 path: "src/a.js".into(),
-                content: Some("let a = 1;\n".into())
+                content: Some("let a = 1;\n".into()),
+                scopes: vec![],
+                auto: false,
             }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
@@ -731,7 +862,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()) }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -745,7 +876,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()) }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -759,7 +890,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: false }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
     }
@@ -777,7 +908,9 @@ mod tests {
                 id: "c1".into(),
                 name: "run_tests".into(),
                 path: "".into(),
-                content: Some("a.test.js (3 bytes)".into())
+                content: Some("a.test.js (3 bytes)".into()),
+                scopes: vec![],
+                auto: false,
             }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
@@ -792,7 +925,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()) }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false }
         );
     }
 
@@ -824,7 +957,9 @@ mod tests {
                 id: "c1".into(),
                 name: "write_file".into(),
                 path: "a.js".into(),
-                content: Some("x".into())
+                content: Some("x".into()),
+                scopes: vec![],
+                auto: false,
             })
             .unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x"})
@@ -834,7 +969,7 @@ mod tests {
     #[test]
     fn events_have_the_json_shape_the_ui_will_read() {
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None, scopes: vec![], auto: false }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "n", "path": "/x"})
         );
         assert_eq!(
@@ -1090,7 +1225,7 @@ mod analysis_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
     }
 
     fn done(id: &str, name: &str, summary: Value) -> AgentEvent {
@@ -1241,7 +1376,7 @@ mod action_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str, content: Option<&str>) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string) }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string), scopes: vec![], auto: false }
     }
 
     fn done(id: &str, name: &str) -> AgentEvent {
