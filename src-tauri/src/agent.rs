@@ -280,7 +280,8 @@ pub fn action_detail(name: &str, path: &str, content: &Option<String>) -> String
 /// Only calls that were announced to the user (a ToolRequest) are reported: a call rejected before the
 /// user was asked never ran and needed no approval. The tool and detail are remembered per call id.
 pub struct ActionRecorder {
-    pending: std::collections::HashMap<String, (String, String)>,
+    /// tool, detail and how the call was decided, by call id
+    pending: std::collections::HashMap<String, (String, String, &'static str)>,
 }
 
 impl ActionRecorder {
@@ -290,8 +291,9 @@ impl ActionRecorder {
 
     pub fn observe(&mut self, event: &AgentEvent) -> Option<NewAction> {
         match event {
-            AgentEvent::ToolRequest { id, name, path, content, .. } => {
-                self.pending.insert(id.clone(), (name.clone(), action_detail(name, path, content)));
+            AgentEvent::ToolRequest { id, name, path, content, auto, .. } => {
+                let decision = if *auto { "grant" } else { "asked" };
+                self.pending.insert(id.clone(), (name.clone(), action_detail(name, path, content), decision));
                 None
             }
             AgentEvent::ToolDenied { id } => self.finish(id, "denied", None),
@@ -302,8 +304,8 @@ impl ActionRecorder {
     }
 
     fn finish(&mut self, id: &str, outcome: &str, error: Option<String>) -> Option<NewAction> {
-        let (tool, detail) = self.pending.remove(id)?;
-        Some(NewAction { tool, detail, outcome: outcome.to_string(), error, decision: "asked".to_string() })
+        let (tool, detail, decision) = self.pending.remove(id)?;
+        Some(NewAction { tool, detail, outcome: outcome.to_string(), error, decision: decision.to_string() })
     }
 }
 

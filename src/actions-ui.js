@@ -1,4 +1,4 @@
-/* Action log view: every tool call that reached the user's Allow/Deny prompt, newest first.
+/* Action log view: every tool call, newest first, with how it was decided (answered on an Allow card, or allowed by an Allow for this chat).
    The rows are plain data computed from what the `load_actions` command returns; the list is built with
    createElement and textContent only (no HTML strings are ever parsed), so a path, a remembered fact or an
    error message can never become markup. Loading and refreshing are wired in main.js. */
@@ -33,6 +33,7 @@ export function actionRows(list) {
       tool: Object.prototype.hasOwnProperty.call(TOOL_LABELS, a.tool) ? TOOL_LABELS[a.tool] : a.tool.slice(0, MAX_TOOL),
       outcome: OUTCOME_LABELS[a.outcome],
       kind: a.outcome,
+      how: a.decision === "grant" ? "Allowed by a chat grant" : "",
       detail: typeof a.detail === "string" ? a.detail : "",
       error: typeof a.error === "string" ? a.error : ""
     });
@@ -51,7 +52,7 @@ export function renderActions(box, rows, doc) {
   box.textContent = "";
   box.className = "actionlog";
   if (!rows.length) {
-    box.appendChild(node("div", "al-empty", "Nothing has run yet. Every tool asks for your Allow first."));
+    box.appendChild(node("div", "al-empty", "Nothing has run yet."));
     return box;
   }
   rows.forEach(function (r) {
@@ -59,6 +60,7 @@ export function renderActions(box, rows, doc) {
     var head = node("div", "al-head");
     head.appendChild(node("span", "al-tool", r.tool));
     head.appendChild(node("span", "al-outcome", r.outcome));
+    if (r.how) head.appendChild(node("span", "al-how", r.how));
     head.appendChild(node("span", "al-time", r.time));
     row.appendChild(head);
     if (r.detail) row.appendChild(node("div", "al-detail", r.detail));

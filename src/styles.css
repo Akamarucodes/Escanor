@@ -285,6 +285,7 @@ button { cursor: pointer; }
 .al-head { display: flex; align-items: baseline; gap: 8px; }
 .al-tool { color: var(--ink); font-weight: 500; }
 .al-outcome { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--ink-dim); }
+.al-how { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--ink-dim); }
 .al-denied .al-outcome { color: #ffb4b4; }
 .al-failed .al-outcome { color: #ffd59a; }
 .al-ran .al-outcome { color: var(--glow); }

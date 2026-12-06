@@ -71,7 +71,7 @@ pub struct StoredFact {
 pub const MAX_FACT_CHARS: usize = 300;
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 1;
+pub const SCHEMA_VERSION: i64 = 2;
 
 pub struct Store {
     conn: Connection,
@@ -142,6 +142,14 @@ impl Store {
         .map_err(err)?;
         // Every table above is created only if missing, so one pass brings any older file up to version 1.
         // A later change to a table goes in as a numbered step before this stamp, never as an edit to the statements above.
+        // Step 2 (p98): the log records how each call was decided. Older rows were all answered on a card, so they read "asked".
+        // The column is looked for first, so a file that has it but still says version 1 (a stop between the two statements) opens.
+        let has_decision: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('actions') WHERE name = 'decision'", [], |r| r.get(0))
+            .map_err(err)?;
+        if has_decision == 0 {
+            conn.execute_batch("ALTER TABLE actions ADD COLUMN decision TEXT NOT NULL DEFAULT 'asked';").map_err(err)?;
+        }
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).map_err(err)?;
         Ok(Store { conn })
     }
@@ -325,7 +333,13 @@ impl Store {
     }
 
     /// Appends one entry to the action log. Text is cut to the limits by characters; an unknown outcome or a blank tool is refused.
+    #[cfg(test)] // the app records every call with how it was decided; the tests use this shorter form
     pub fn add_action(&self, tool: &str, detail: &str, outcome: &str, error: Option<&str>, created_ms: i64) -> R<i64> {
+        self.add_action_decided(tool, detail, outcome, error, "asked", created_ms)
+    }
+
+    /// Like `add_action`, and records how the call was decided ("asked" or "grant").
+    pub fn add_action_decided(&self, tool: &str, detail: &str, outcome: &str, error: Option<&str>, decision: &str, created_ms: i64) -> R<i64> {
         let tool = tool.trim();
         if tool.is_empty() {
             return Err("an action needs a tool name".to_string());
@@ -333,28 +347,25 @@ impl Store {
         if !ACTION_OUTCOMES.contains(&outcome) {
             return Err(format!("unknown action outcome: {outcome}"));
         }
+        if !ACTION_DECISIONS.contains(&decision) {
+            return Err(format!("unknown action decision: {decision}"));
+        }
         let detail: String = detail.chars().take(MAX_ACTION_DETAIL_CHARS).collect();
         let error: Option<String> = error.map(|e| e.chars().take(MAX_ACTION_ERROR_CHARS).collect());
         self.conn
             .execute(
-                "INSERT INTO actions (tool, detail, outcome, error, created_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![tool, detail, outcome, error, created_ms],
+                "INSERT INTO actions (tool, detail, outcome, error, created_ms, decision) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![tool, detail, outcome, error, created_ms, decision],
             )
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
-    }
-
-    /// Like `add_action`, and records how the call was decided ("asked" or "grant").
-    pub fn add_action_decided(&self, tool: &str, detail: &str, outcome: &str, error: Option<&str>, decision: &str, created_ms: i64) -> R<i64> {
-        let _ = decision;
-        self.add_action(tool, detail, outcome, error, created_ms)
     }
 
     /// The newest `limit` log entries, newest first.
     pub fn list_actions(&self, limit: i64) -> R<Vec<StoredAction>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id, tool, detail, outcome, error, created_ms FROM actions ORDER BY created_ms DESC, id DESC LIMIT ?1")
+            .prepare("SELECT id, tool, detail, outcome, error, created_ms, decision FROM actions ORDER BY created_ms DESC, id DESC LIMIT ?1")
             .map_err(err)?;
         let rows = stmt
             .query_map(params![limit], |row| {
@@ -365,7 +376,7 @@ impl Store {
                     outcome: row.get(3)?,
                     error: row.get(4)?,
                     created_ms: row.get(5)?,
-                    decision: "asked".to_string(),
+                    decision: row.get(6)?,
                 })
             })
             .map_err(err)?;

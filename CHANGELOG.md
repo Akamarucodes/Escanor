@@ -13,6 +13,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Changed
 
+- Settings > Activity now marks the calls that an Allow for this chat allowed ("Allowed by a chat grant"). The log gets a new column (database version 2); older rows read as answered on a card, which they were.
 - Each chat now has its own sandbox folder, `~/Projects/escanor-sandbox/chat-<number>`. Writing a file and running tests work only in the folder of the chat that asked, under both sandbox layers, a chat folder that is a symlink is refused, and a finished write is labelled with the folder it went into. Files that older versions wrote into `~/Projects/escanor-sandbox` itself stay where they are, and no chat writes, reads or runs them any more. Deleting a chat leaves its folder on disk.
 - A reply that is cut off by an error is now saved in the chat and marked incomplete, with the tool steps and test results that finished before it; it used to disappear with the next message. The model is told that the reply is incomplete, and it is not read aloud.
 - One message may now take up to 15 model calls (it was 6), so a task that writes, tests, fixes and tests again can finish. Each call counts against your provider's quota.
