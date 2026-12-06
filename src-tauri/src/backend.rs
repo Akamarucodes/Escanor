@@ -82,6 +82,11 @@ impl<'a> RealBackend<'a> {
         self
     }
 
+    /// Says whether the history of this chat holds an attached file or image, so the card says the chat has text the user did not write.
+    pub fn with_attachment_in_history(self, _attached: bool) -> Self {
+        self
+    }
+
     /// True when `call` writes to a path where something exists now.
     fn would_replace(&self, call: &ToolCall) -> bool {
         match call {
@@ -703,7 +708,7 @@ mod forward_event_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
     }
 
     fn analysis_summary() -> Value {
@@ -951,7 +956,7 @@ mod log_action_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
     }
 
     #[test]
@@ -1495,6 +1500,16 @@ mod chat_folder_backend_tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
+    #[test]
+    fn chat_agent_tells_the_backend_whether_the_history_holds_an_attachment() {
+        let source = include_str!("backend.rs");
+        let start = source.find("pub async fn chat_agent").expect("chat_agent");
+        let end = source.find("pub fn approve_tool").expect("approve_tool");
+        let command = &source[start..end];
+        assert!(command.contains("crate::grants::has_attachment(&messages)"), "{command}");
+        assert!(command.contains(".with_attachment_in_history("), "{command}");
+    }
+
     // chat_agent needs a running app, so which folder it gives the tools is read from the source.
     #[test]
     fn chat_agent_gives_the_tools_the_folder_of_the_chat_that_asked() {
@@ -1693,6 +1708,48 @@ mod chat_grant_backend_tests {
         std::fs::write(root.join("chat-1/a.js"), "mine").unwrap();
         assert!(b.run_tool("1", &write("a.js"), &mut |_p: Progress| {}).is_err());
         assert_eq!(std::fs::read_to_string(root.join("chat-1/a.js")).unwrap(), "mine");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_chat_with_an_attachment_in_its_history_has_outside_text() {
+        let root = temp_root("outside-history");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut plain = backend(&approvals, &root, 1, &grants);
+        assert!(!plain.outside_text());
+        let mut attached = backend(&approvals, &root, 2, &grants).with_attachment_in_history(true);
+        assert!(attached.outside_text());
+        let mut not_attached = backend(&approvals, &root, 3, &grants).with_attachment_in_history(false);
+        assert!(!not_attached.outside_text());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn outside_text_that_entered_this_chat_makes_later_cards_say_so_and_only_in_this_chat() {
+        let root = temp_root("outside-entered");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut one = backend(&approvals, &root, 1, &grants);
+        let mut two = backend(&approvals, &root, 2, &grants);
+        assert!(!one.outside_text());
+        one.outside_text_entered();
+        assert!(one.outside_text());
+        assert!(!two.outside_text(), "another chat is not marked");
+        let mut one_later = backend(&approvals, &root, 1, &grants);
+        assert!(one_later.outside_text(), "a later run of the same chat still knows");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_backend_without_chat_grants_has_no_outside_text_unless_the_history_has_one() {
+        let root = temp_root("outside-none");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), root.join("chat-1"));
+        b.outside_text_entered();
+        assert!(!b.outside_text());
+        let mut c = RealBackend::new(&approvals, root.join("analyses"), root.join("chat-1")).with_attachment_in_history(true);
+        assert!(c.outside_text());
         let _ = std::fs::remove_dir_all(&root);
     }
 

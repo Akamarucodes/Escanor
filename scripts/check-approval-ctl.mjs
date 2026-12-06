@@ -195,6 +195,27 @@ await check('two cards are independent: answering one leaves the other untouched
   return find(c2, 'approval-allow').disabled === false && find(c2, 'approval-state').textContent === '' && same(calls, [['approve_tool', { id: 'one', allow: true }]]);
 });
 
+// ---------- the line about outside text (p99) ----------
+await check('a request marked outside shows one warning line between the note and the content, a request without the mark shows none', async () => {
+  const withMark = setup({ ...WRITE_REQ, outside: true }); const without = setup(WRITE_REQ);
+  return same(classes(withMark.card), ['approval-title', 'approval-path', 'approval-note', 'approval-outside', 'approval-content', 'approval-actions'])
+    && same(classes(without.card), ['approval-title', 'approval-path', 'approval-note', 'approval-content', 'approval-actions']);
+});
+await check('the warning line says the chat holds text you did not write, as plain text, and the note stays what it was', async () => {
+  const s = setup({ ...WRITE_REQ, content: '<b>x</b>', outside: true }); const plain = setup({ ...WRITE_REQ, content: '<b>x</b>' });
+  const w = find(s.card, 'approval-outside');
+  return !!w && w.tag === 'div' && /did not write/.test(w.textContent) && find(s.card, 'approval-note').textContent === find(plain.card, 'approval-note').textContent;
+});
+await check('the buttons of a card with the warning work as before: Allow and Deny send their answers', async () => {
+  const s = setup({ ...ANALYZE_REQ, outside: true }); click(s.allow); await settle();
+  const d = setup({ ...ANALYZE_REQ, outside: true }); click(d.deny); await settle();
+  return same(s.calls, [['approve_tool', { id: 'a1', allow: true }]]) && same(d.calls, [['approve_tool', { id: 'a1', allow: false }]]) && s.state.textContent === 'Allowed.' && d.state.textContent === 'Denied.';
+});
+await check('an analyse card with the warning has no content box and the warning comes right after the note', async () => {
+  const s = setup({ ...ANALYZE_REQ, outside: true });
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-outside', 'approval-actions']);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

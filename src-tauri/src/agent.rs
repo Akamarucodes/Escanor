@@ -26,6 +26,9 @@ pub enum AgentEvent {
         /// True when a grant the user gave for this chat allowed the call: no card is shown and nothing is asked.
         #[serde(skip_serializing_if = "is_false")]
         auto: bool,
+        /// True when this chat already holds text that the user did not write (an attached file or image, an analysis or test output), so the card says so.
+        #[serde(skip_serializing_if = "is_false")]
+        outside: bool,
     },
     ToolStart { id: String },
     ToolProgress { id: String, progress: Progress },
@@ -63,6 +66,10 @@ pub trait Backend {
     }
     /// Called when a tool is about to bring text into the chat that the user did not write (an analysis, a test run).
     fn outside_text_entered(&mut self) {}
+    /// True when this chat already holds text that the user did not write: an attached file or image in its history, or outside text that entered earlier.
+    fn outside_text(&mut self) -> bool {
+        false
+    }
     /// True once the user has pressed Stop: nothing new is started after that.
     fn stopped(&self) -> bool {
         false
@@ -172,7 +179,7 @@ fn handle_call(
     if !auto {
         backend.prepare(id);
     }
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto });
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside: false });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -426,6 +433,7 @@ mod tests {
         scopes: Vec<String>,
         granted: bool,
         outside_calls: usize,
+        outside_now: bool,
     }
 
     impl Fake {
@@ -447,6 +455,7 @@ mod tests {
                 scopes: vec![],
                 granted: false,
                 outside_calls: 0,
+                outside_now: false,
             }
         }
     }
@@ -483,6 +492,9 @@ mod tests {
         }
         fn outside_text_entered(&mut self) {
             self.outside_calls += 1;
+        }
+        fn outside_text(&mut self) -> bool {
+            self.outside_now
         }
         fn approve(&mut self, id: &str, _call: &ToolCall) -> bool {
             self.approvals.push(id.to_string());
@@ -562,6 +574,7 @@ mod tests {
                 content: Some("x".into()),
                 scopes: vec!["chat".to_string()],
                 auto: false,
+                outside: false,
             }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()], "the user is still asked");
@@ -583,6 +596,7 @@ mod tests {
                 content: Some("x".into()),
                 scopes: vec![],
                 auto: true,
+                outside: false,
             }
         );
         assert_eq!(events[1], AgentEvent::ToolStart { id: "c1".into() });
@@ -627,14 +641,68 @@ mod tests {
                 content: Some("x".into()),
                 scopes: vec!["chat".to_string()],
                 auto: false,
+                outside: false,
             })
             .unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x", "scopes": ["chat"]})
         );
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: true }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "run_tests", "path": "", "auto": true})
         );
+    }
+
+    fn first_request(events: &[AgentEvent], id: &str) -> AgentEvent {
+        events.iter().find(|e| matches!(e, AgentEvent::ToolRequest { id: i, .. } if i == id)).cloned().unwrap_or_else(|| panic!("no toolRequest for {id} in {events:?}"))
+    }
+
+    #[test]
+    fn a_card_in_a_chat_that_holds_outside_text_is_marked_outside() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.outside_now = true;
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { outside: true, auto: false, .. }), "{events:?}");
+    }
+
+    #[test]
+    fn a_card_in_a_chat_without_outside_text_is_not_marked() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { outside: false, .. }), "{events:?}");
+    }
+
+    #[test]
+    fn a_call_after_an_analysis_in_the_same_answer_is_marked_outside() {
+        let mut f = Fake::new(vec![(vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#), write_call("c2")]), (vec!["ok"], vec![])]);
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { outside: false, .. }), "the analysis itself came before any outside text: {events:?}");
+        assert!(matches!(first_request(&events, "c2"), AgentEvent::ToolRequest { outside: true, .. }), "{events:?}");
+    }
+
+    #[test]
+    fn a_denied_analysis_does_not_mark_the_next_call() {
+        let mut f = Fake::new(vec![(vec![], vec![call("c1", TOOL_NAME, r#"{"path":"/x"}"#), write_call("c2")]), (vec!["ok"], vec![])]);
+        f.approve_answer = false;
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c2"), AgentEvent::ToolRequest { outside: false, .. }), "{events:?}");
+    }
+
+    #[test]
+    fn a_call_that_a_grant_allowed_in_a_chat_with_outside_text_still_says_so() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.granted = true;
+        f.outside_now = true;
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { outside: true, auto: true, .. }), "{events:?}");
+    }
+
+    #[test]
+    fn the_outside_flag_is_in_the_json_only_when_true() {
+        let with = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: true }).unwrap();
+        assert_eq!(with["outside"], json!(true));
+        let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: false }).unwrap();
+        assert!(without.get("outside").is_none(), "{without}");
     }
 
     fn prog() -> Progress {
@@ -653,7 +721,7 @@ mod tests {
     }
 
     fn req(id: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false }
+        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
     }
 
     fn text(t: &str) -> AgentEvent {
@@ -858,6 +926,7 @@ mod tests {
                 content: Some("let a = 1;\n".into()),
                 scopes: vec![],
                 auto: false,
+                outside: false,
             }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
@@ -872,7 +941,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -886,7 +955,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -900,7 +969,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: false, outside: false }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
     }
@@ -921,6 +990,7 @@ mod tests {
                 content: Some("a.test.js (3 bytes)".into()),
                 scopes: vec![],
                 auto: false,
+                outside: false,
             }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
@@ -935,7 +1005,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false, outside: false }
         );
     }
 
@@ -970,6 +1040,7 @@ mod tests {
                 content: Some("x".into()),
                 scopes: vec![],
                 auto: false,
+                outside: false,
             })
             .unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x"})
@@ -979,7 +1050,7 @@ mod tests {
     #[test]
     fn events_have_the_json_shape_the_ui_will_read() {
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None, scopes: vec![], auto: false }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None, scopes: vec![], auto: false, outside: false }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "n", "path": "/x"})
         );
         assert_eq!(
@@ -1235,7 +1306,7 @@ mod analysis_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
     }
 
     fn done(id: &str, name: &str, summary: Value) -> AgentEvent {
@@ -1386,7 +1457,7 @@ mod action_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str, content: Option<&str>) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string), scopes: vec![], auto: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string), scopes: vec![], auto: false, outside: false }
     }
 
     fn done(id: &str, name: &str) -> AgentEvent {
@@ -1407,7 +1478,7 @@ mod action_recorder_tests {
     #[test]
     fn a_call_that_a_chat_grant_allowed_is_logged_as_grant_when_it_ran() {
         let mut r = ActionRecorder::new();
-        let auto = AgentEvent::ToolRequest { id: "c1".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: Some("abc".into()), scopes: vec![], auto: true };
+        let auto = AgentEvent::ToolRequest { id: "c1".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: Some("abc".into()), scopes: vec![], auto: true, outside: false };
         assert_eq!(r.observe(&auto), None);
         let got = r.observe(&done("c1", WRITE_FILE)).unwrap();
         assert_eq!((got.outcome.as_str(), got.decision.as_str()), ("ran", "grant"));
@@ -1416,7 +1487,7 @@ mod action_recorder_tests {
     #[test]
     fn a_granted_call_that_fails_is_logged_as_failed_by_grant() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: RUN_TESTS.into(), path: "".into(), content: None, scopes: vec![], auto: true });
+        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: RUN_TESTS.into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false });
         let got = r.observe(&AgentEvent::ToolFailed { id: "c1".into(), error: "tests timed out".into() }).unwrap();
         assert_eq!((got.outcome.as_str(), got.decision.as_str(), got.error.as_deref()), ("failed", "grant", Some("tests timed out")));
     }
@@ -1424,8 +1495,8 @@ mod action_recorder_tests {
     #[test]
     fn each_call_keeps_its_own_decision() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: None, scopes: vec!["chat".to_string()], auto: false });
-        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true });
+        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: None, scopes: vec!["chat".to_string()], auto: false, outside: false });
+        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true, outside: false });
         assert_eq!(r.observe(&done("b", WRITE_FILE)).unwrap().decision, "grant");
         assert_eq!(r.observe(&done("a", WRITE_FILE)).unwrap().decision, "asked");
         r.observe(&request("c", REMEMBER, "", Some("x")));
