@@ -21,7 +21,16 @@ export function statusFor(name) {
   return "WORKING...";
 }
 
+/* The line an Allow card shows when its chat holds text the user did not write (the app marks the request with outside: true). */
+export const OUTSIDE_NOTE = "This chat contains text that you did not write: an attached file or image, an analysis or a test output. Look at what is asked here before you allow it, because that text can steer what Escanor asks for.";
+
 export function approvalView(req) {
+  var view = approvalBody(req);
+  view.outside = req && req.outside === true ? OUTSIDE_NOTE : "";
+  return view;
+}
+
+function approvalBody(req) {
   var name = req && req.name;
   var path = (req && req.path) || "";
   if (name === ANALYZE) {

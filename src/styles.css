@@ -230,6 +230,7 @@ button { cursor: pointer; }
 .approval-title { font-size: 13px; color: var(--ink); }
 .approval-path { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--ink-dim); word-break: break-all; }
 .approval-note { font-size: 12px; color: var(--ink-dim); }
+.approval-outside { font-size: 12px; color: var(--ink); border-left: 2px solid var(--warn); padding-left: 8px; }
 .approval-actions { display: flex; gap: 8px; align-items: center; }
 .approval-actions button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 6px 14px; font: inherit; font-size: 13px; cursor: pointer; }
 .approval-actions button:hover:not(:disabled) { border-color: var(--glow); }

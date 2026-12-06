@@ -13,6 +13,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Changed
 
+- The Allow card now has a warning line when the chat holds text you did not write (an attached file or image, an analysis or a test output). It comes above the buttons on every card, including those of remember and forget, and also when an attachment sits in an earlier message of the chat. The analysis and test-output case lasts until you quit Escanor.
 - Settings > Activity now marks the calls that an Allow for this chat allowed ("Allowed by a chat grant"). The log gets a new column (database version 2); older rows read as answered on a card, which they were.
 - Each chat now has its own sandbox folder, `~/Projects/escanor-sandbox/chat-<number>`. Writing a file and running tests work only in the folder of the chat that asked, under both sandbox layers, a chat folder that is a symlink is refused, and a finished write is labelled with the folder it went into. Files that older versions wrote into `~/Projects/escanor-sandbox` itself stay where they are, and no chat writes, reads or runs them any more. Deleting a chat leaves its folder on disk.
 - A reply that is cut off by an error is now saved in the chat and marked incomplete, with the tool steps and test results that finished before it; it used to disappear with the next message. The model is told that the reply is incomplete, and it is not read aloud.

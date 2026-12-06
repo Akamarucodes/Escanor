@@ -1,6 +1,7 @@
 /* Allow / Deny card (P71): the card that asks you before Escanor analyses a folder, writes a file, runs tests, remembers or forgets something.
    It was inside main.js; it is here so it can be tested. createApprovalCard({ req, doc, invoke }) returns the card for one request:
-     req       the request the app sent ({ id, name, path, content, scopes }); approvalView() in tools-ui.js decides what the card says.
+     req       the request the app sent ({ id, name, path, content, scopes, outside }); approvalView() in tools-ui.js decides what the card says.
+               outside: true (P99) adds a line under the note: the chat holds text you did not write
                scopes lists the extra decisions the app allows for this call: only "chat" (P97) adds the button Allow for this chat
      doc       the page's createElement owner
      invoke    talks to the app: invoke("approve_tool", { id, allow }) (with scope: "chat" for Allow for this chat) answers with true (the answer was delivered), false (nothing was waiting
@@ -18,6 +19,8 @@ export function createApprovalCard(o) {
   var t = o.doc.createElement("div"); t.className = "approval-title"; t.textContent = view.title;
   var pa = o.doc.createElement("code"); pa.className = "approval-path"; pa.textContent = view.path;
   var n = o.doc.createElement("div"); n.className = "approval-note"; n.textContent = view.note;
+  var out = null;
+  if (view.outside) { out = o.doc.createElement("div"); out.className = "approval-outside"; out.textContent = view.outside; }
   var body = null;
   if (view.content !== null) { body = o.doc.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
   var row = o.doc.createElement("div"); row.className = "approval-actions";
@@ -47,6 +50,6 @@ export function createApprovalCard(o) {
   if (chat) chat.addEventListener("click", function () { answer(true, "chat"); });
   deny.addEventListener("click", function () { answer(false); });
   row.appendChild(allow); if (chat) row.appendChild(chat); row.appendChild(deny); row.appendChild(state);
-  d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (body) d.appendChild(body); d.appendChild(row);
+  d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (out) d.appendChild(out); if (body) d.appendChild(body); d.appendChild(row);
   return d;
 }

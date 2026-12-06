@@ -59,6 +59,8 @@ pub struct RealBackend<'a> {
     provider: &'static Provider,
     /// Set by the Stop button; every wait of this run watches it.
     stop: StopFlag,
+    /// True when the history of this chat holds an attached file or image.
+    attachment_in_history: bool,
 }
 
 /// The message for a key that cannot be read, naming the provider in use.
@@ -73,7 +75,7 @@ pub fn load_provider_key(provider: &Provider, load: &dyn Fn(&str, &str) -> Resul
 
 impl<'a> RealBackend<'a> {
     pub fn new(approvals: &'a Approvals, analyses_dir: PathBuf, sandbox_root: PathBuf) -> Self {
-        RealBackend { approvals, analyses_dir, sandbox_root, private_folder: None, waiting: HashMap::new(), grants: None, auto: std::collections::HashSet::new(), facts: None, provider: default_provider(), stop: StopFlag::new() }
+        RealBackend { approvals, analyses_dir, sandbox_root, private_folder: None, waiting: HashMap::new(), grants: None, auto: std::collections::HashSet::new(), facts: None, provider: default_provider(), stop: StopFlag::new(), attachment_in_history: false }
     }
 
     /// Lets the user's "Allow for this chat" answers for chat `chat` be kept in, and found in, `grants`.
@@ -83,7 +85,8 @@ impl<'a> RealBackend<'a> {
     }
 
     /// Says whether the history of this chat holds an attached file or image, so the card says the chat has text the user did not write.
-    pub fn with_attachment_in_history(self, _attached: bool) -> Self {
+    pub fn with_attachment_in_history(mut self, attached: bool) -> Self {
+        self.attachment_in_history = attached;
         self
     }
 
@@ -213,6 +216,10 @@ impl Backend for RealBackend<'_> {
         if let Some((chat, grants)) = &self.grants {
             grants.revoke_outside_text(*chat);
         }
+    }
+
+    fn outside_text(&mut self) -> bool {
+        self.attachment_in_history || self.grants.as_ref().is_some_and(|(chat, grants)| grants.has_outside_text(*chat))
     }
 
     fn approve(&mut self, id: &str, call: &ToolCall) -> bool {
@@ -481,12 +488,14 @@ pub async fn chat_agent(
     if crate::grants::has_new_attachment(&messages) {
         grants.revoke_outside_text(chat_id);
     }
+    // An attachment from an earlier turn is still in the history the model reads, so the cards of this chat say so.
+    let attached = crate::grants::has_attachment(&messages);
     let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
     let prompt = system_prompt_for(app.state::<Mutex<Store>>().inner());
     let values = crate::chat::prepare_history(&messages, &prompt, crate::chat::HISTORY_BUDGET_BYTES);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app.state::<Mutex<Store>>();
-        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_chat_grants(chat_id, grants).with_private_folder(data_dir).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
+        let mut backend = RealBackend::new(&approvals, analyses_dir, sandbox_root).with_chat_grants(chat_id, grants).with_attachment_in_history(attached).with_private_folder(data_dir).with_store(store.inner()).with_provider(provider).with_stop(run.flag());
         let mut recorder = AnalysisRecorder::new();
         let mut actions = ActionRecorder::new();
         let mut ended_by_stop = false;

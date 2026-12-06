@@ -20,14 +20,11 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
 const ATTACHED_FILE: &str = "[Attached file \"";
 const ATTACHED_IMAGE: &str = "[Attached image \"";
 
-/// True when the newest message of the user brings in a file or an image the user attached (the page writes a marker for each one
-/// into the message, and sends an image as an image part). Earlier turns were seen when they were sent.
-pub fn has_new_attachment(messages: &[ChatMessage]) -> bool {
-    let Some(last) = messages.iter().rev().find(|m| m.role == "user") else {
-        return false;
-    };
+/// True when this message of the user brings in a file or an image the user attached (the page writes a marker for each one
+/// into the message, and sends an image as an image part).
+fn brings_in_attachment(message: &ChatMessage) -> bool {
     let marked = |text: &str| text.contains(ATTACHED_FILE) || text.contains(ATTACHED_IMAGE);
-    match &last.content {
+    match &message.content {
         serde_json::Value::String(text) => marked(text),
         serde_json::Value::Array(parts) => parts.iter().any(|part| {
             part.get("type").and_then(|t| t.as_str()) == Some("image_url") || part.get("text").and_then(|t| t.as_str()).is_some_and(marked)
@@ -36,9 +33,14 @@ pub fn has_new_attachment(messages: &[ChatMessage]) -> bool {
     }
 }
 
+/// True when the newest message of the user brings in a file or an image the user attached. Earlier turns were seen when they were sent.
+pub fn has_new_attachment(messages: &[ChatMessage]) -> bool {
+    messages.iter().rev().find(|m| m.role == "user").is_some_and(brings_in_attachment)
+}
+
 /// True when any message the user sent in this chat brings in an attached file or image. `has_new_attachment` looks only at the newest one.
-pub fn has_attachment(_messages: &[ChatMessage]) -> bool {
-    false
+pub fn has_attachment(messages: &[ChatMessage]) -> bool {
+    messages.iter().filter(|m| m.role == "user").any(brings_in_attachment)
 }
 
 #[derive(Default)]
@@ -47,6 +49,8 @@ struct ChatGrant {
     tests: bool,
     /// Folders the user allowed for analysis, as canonical paths: the same folder, never one inside or around it.
     folders: HashSet<PathBuf>,
+    /// True once text the user did not write has entered the chat (since Escanor started).
+    outside: bool,
 }
 
 /// The identity of a folder to analyse: its canonical path, None when it is not a folder that exists right now.
@@ -98,17 +102,19 @@ impl ChatGrants {
         }
     }
 
-    /// Text that the user did not write has entered `chat`: its write and test grants end. Analysis grants stay.
+    /// Text that the user did not write has entered `chat`: its write and test grants end, and the chat is marked so that its cards say so.
+    /// Analysis grants stay.
     pub fn revoke_outside_text(&self, chat: i64) {
-        if let Some(grant) = self.lock().get_mut(&chat) {
-            grant.write = false;
-            grant.tests = false;
-        }
+        let mut chats = self.lock();
+        let grant = chats.entry(chat).or_default();
+        grant.write = false;
+        grant.tests = false;
+        grant.outside = true;
     }
 
     /// True when text that the user did not write has entered `chat` since Escanor started.
-    pub fn has_outside_text(&self, _chat: i64) -> bool {
-        false
+    pub fn has_outside_text(&self, chat: i64) -> bool {
+        self.lock().get(&chat).is_some_and(|grant| grant.outside)
     }
 
     /// The chat was deleted: all its grants end.

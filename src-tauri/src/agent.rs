@@ -179,7 +179,9 @@ fn handle_call(
     if !auto {
         backend.prepare(id);
     }
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside: false });
+    // The card says so when the chat already holds text the user did not write: from an attachment, an earlier analysis or test run, or one earlier in this answer.
+    let outside = *outside_text || backend.outside_text();
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -723,6 +725,13 @@ mod tests {
     fn req(id: &str, path: &str) -> AgentEvent {
         AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false }
     }
+    /// The request of a call that comes after an analysis in the same answer: its card says the chat holds outside text.
+    fn req_outside(id: &str, path: &str) -> AgentEvent {
+        match req(id, path) {
+            AgentEvent::ToolRequest { id, name, path, content, scopes, auto, .. } => AgentEvent::ToolRequest { id, name, path, content, scopes, auto, outside: true },
+            other => other,
+        }
+    }
 
     fn text(t: &str) -> AgentEvent {
         AgentEvent::Text { text: t.into() }
@@ -885,7 +894,7 @@ mod tests {
                 req("c1", "/a"),
                 AgentEvent::ToolStart { id: "c1".into() },
                 AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: summary.clone() },
-                req("c2", "/b"),
+                req_outside("c2", "/b"),
                 AgentEvent::ToolStart { id: "c2".into() },
                 AgentEvent::ToolDone { id: "c2".into(), name: TOOL_NAME.into(), summary },
                 text("Done"),
