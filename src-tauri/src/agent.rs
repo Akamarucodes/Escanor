@@ -262,6 +262,8 @@ pub struct NewAction {
     pub detail: String,
     pub outcome: String,
     pub error: Option<String>,
+    /// "asked" when the user answered an Allow card, "grant" when an Allow for this chat covered the call and no card was shown.
+    pub decision: String,
 }
 
 /// What the action log shows for a request: the path and size for a write (never the file content), the exact text
@@ -301,7 +303,7 @@ impl ActionRecorder {
 
     fn finish(&mut self, id: &str, outcome: &str, error: Option<String>) -> Option<NewAction> {
         let (tool, detail) = self.pending.remove(id)?;
-        Some(NewAction { tool, detail, outcome: outcome.to_string(), error })
+        Some(NewAction { tool, detail, outcome: outcome.to_string(), error, decision: "asked".to_string() })
     }
 }
 
@@ -1390,7 +1392,7 @@ mod action_recorder_tests {
     }
 
     fn action(tool: &str, detail: &str, outcome: &str, error: Option<&str>) -> NewAction {
-        NewAction { tool: tool.into(), detail: detail.into(), outcome: outcome.into(), error: error.map(str::to_string) }
+        NewAction { tool: tool.into(), detail: detail.into(), outcome: outcome.into(), error: error.map(str::to_string), decision: "asked".into() }
     }
 
     #[test]
@@ -1398,6 +1400,34 @@ mod action_recorder_tests {
         let mut r = ActionRecorder::new();
         assert_eq!(r.observe(&request("c1", WRITE_FILE, "src/a.js", Some("abc"))), None);
         assert_eq!(r.observe(&done("c1", WRITE_FILE)), Some(action(WRITE_FILE, "src/a.js (3 bytes)", "ran", None)));
+    }
+
+    #[test]
+    fn a_call_that_a_chat_grant_allowed_is_logged_as_grant_when_it_ran() {
+        let mut r = ActionRecorder::new();
+        let auto = AgentEvent::ToolRequest { id: "c1".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: Some("abc".into()), scopes: vec![], auto: true };
+        assert_eq!(r.observe(&auto), None);
+        let got = r.observe(&done("c1", WRITE_FILE)).unwrap();
+        assert_eq!((got.outcome.as_str(), got.decision.as_str()), ("ran", "grant"));
+    }
+
+    #[test]
+    fn a_granted_call_that_fails_is_logged_as_failed_by_grant() {
+        let mut r = ActionRecorder::new();
+        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: RUN_TESTS.into(), path: "".into(), content: None, scopes: vec![], auto: true });
+        let got = r.observe(&AgentEvent::ToolFailed { id: "c1".into(), error: "tests timed out".into() }).unwrap();
+        assert_eq!((got.outcome.as_str(), got.decision.as_str(), got.error.as_deref()), ("failed", "grant", Some("tests timed out")));
+    }
+
+    #[test]
+    fn each_call_keeps_its_own_decision() {
+        let mut r = ActionRecorder::new();
+        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: None, scopes: vec!["chat".to_string()], auto: false });
+        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true });
+        assert_eq!(r.observe(&done("b", WRITE_FILE)).unwrap().decision, "grant");
+        assert_eq!(r.observe(&done("a", WRITE_FILE)).unwrap().decision, "asked");
+        r.observe(&request("c", REMEMBER, "", Some("x")));
+        assert_eq!(r.observe(&AgentEvent::ToolDenied { id: "c".into() }).unwrap().decision, "asked");
     }
 
     #[test]

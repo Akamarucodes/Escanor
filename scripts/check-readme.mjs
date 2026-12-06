@@ -100,6 +100,7 @@ const checks = [
   ['What leaves your Mac says Escanor has no analytics or telemetry code of its own and that dependencies were not audited', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); return !!m && /no (analytics|telemetry)/i.test(m[1]) && /dependencies[^.]*not (been )?audited/i.test(m[1]); })()],
   ['the README no longer says the display font is loaded from Google Fonts', !/loaded from Google Fonts/i.test(readme)],
   ['the README says the Allow card has an Allow for this chat button, kept in memory only, and no longer says every call waits for Allow with nothing else', has('Allow for this chat') && /in memory/i.test(readme) && !has('Every tool call waits for your Allow') && !/\| Safety \| Every tool call waits/.test(readme)],
+  ['the README says Activity marks the calls an Allow for this chat allowed, and no longer says it does not', /Activity[^.]*marks[^.]*(grant|Allow for this chat)/i.test(readme) && !/not yet marked/i.test(readme)],
 ];
 
 let failed = 0;

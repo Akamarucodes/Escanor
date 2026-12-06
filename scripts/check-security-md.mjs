@@ -31,7 +31,7 @@ const checks = [
   ['it says a chat grant for writing never replaces a file, and remembering or forgetting is always asked', has(/never replaces? a file|never replace a file|only creates? new files/i) && has(/remember[^.]*forget[^.]*(every time|each time|always|only once)/i)],
   ['it says an analysis grant is for that exact folder only', has(/exact folder/i)],
   ['it says an analysis, a test run or an attachment cancels the write and test grants of the chat', has(/attach/i) && has(/cancel|end|revoke/i) && has(/analysis[^.]*test run|test run[^.]*analysis/i)],
-  ['it says Activity does not yet show which calls a grant allowed', has(/not yet (say|show|mark)[^.]*grant/i)],
+  ['it says Settings > Activity marks the calls an Allow for this chat allowed, and no longer says it does not', has(/Activity[^.]*marks[^.]*grant/i) && !/not yet (say|show|mark)/i.test(text)],
   ['it says keys are kept in a private file in the app data folder (com.vivekkumar.escanor), readable only by your macOS user', has(/private file/) && has(/com\.vivekkumar\.escanor/) && has(/only (by )?your macOS user|only your macOS user/i)],
   ['limit: the key file is not encrypted and the app does not use the macOS Keychain', has(/not encrypted/i) && has(/does not use the macOS Keychain/i)],
   ['it no longer says keys live in the macOS Keychain or are never written to a file', !/live in the macOS Keychain/i.test(text) && !/never written to a file/i.test(text)],

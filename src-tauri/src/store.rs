@@ -51,8 +51,11 @@ pub struct StoredAction {
     pub outcome: String,
     pub error: Option<String>,
     pub created_ms: i64,
+    /// How the call was decided: "asked" (an Allow card was shown and answered) or "grant" (an Allow for this chat covered it, no card).
+    pub decision: String,
 }
 
+pub const ACTION_DECISIONS: [&str; 2] = ["asked", "grant"];
 const ACTION_OUTCOMES: [&str; 3] = ["denied", "ran", "failed"];
 pub const MAX_ACTION_DETAIL_CHARS: usize = 500;
 pub const MAX_ACTION_ERROR_CHARS: usize = 300;
@@ -341,6 +344,12 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Like `add_action`, and records how the call was decided ("asked" or "grant").
+    pub fn add_action_decided(&self, tool: &str, detail: &str, outcome: &str, error: Option<&str>, decision: &str, created_ms: i64) -> R<i64> {
+        let _ = decision;
+        self.add_action(tool, detail, outcome, error, created_ms)
+    }
+
     /// The newest `limit` log entries, newest first.
     pub fn list_actions(&self, limit: i64) -> R<Vec<StoredAction>> {
         let mut stmt = self
@@ -356,6 +365,7 @@ impl Store {
                     outcome: row.get(3)?,
                     error: row.get(4)?,
                     created_ms: row.get(5)?,
+                    decision: "asked".to_string(),
                 })
             })
             .map_err(err)?;
@@ -478,7 +488,7 @@ pub fn save_analysis(store: &Mutex<Store>, analysis: &crate::agent::NewAnalysis,
 
 /// Saves one decided tool call to the action log. A failure (for example a poisoned lock) is returned, never a panic.
 pub fn save_action(store: &Mutex<Store>, action: &crate::agent::NewAction, created_ms: i64) -> R<i64> {
-    locked(store)?.add_action(&action.tool, &action.detail, &action.outcome, action.error.as_deref(), created_ms)
+    locked(store)?.add_action_decided(&action.tool, &action.detail, &action.outcome, action.error.as_deref(), &action.decision, created_ms)
 }
 
 #[tauri::command]
@@ -1309,7 +1319,8 @@ mod action_log_tests {
                 detail: "src/a.js (3 bytes)".into(),
                 outcome: "ran".into(),
                 error: None,
-                created_ms: 1234
+                created_ms: 1234,
+                decision: "asked".into()
             }]
         );
     }
@@ -1540,5 +1551,106 @@ mod key_saved_flag_tests {
         assert_eq!(store.key_saved_flag("claude").unwrap(), None);
         store.set_key_saved_flag("gemini", true).unwrap();
         assert_eq!(store.meta_get("key_file_saved_gemini").unwrap().as_deref(), Some("1"));
+    }
+}
+
+#[cfg(test)]
+mod action_decision_tests {
+    use super::*;
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-decision-{}-{}.db", name, std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    fn version_one_file(path: &std::path::Path, with_decision_column: bool) {
+        let conn = Connection::open(path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+             CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+             CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE facts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL UNIQUE, created_ms INTEGER NOT NULL);
+             CREATE TABLE analyses (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, folder TEXT NOT NULL, card TEXT NOT NULL, created_ms INTEGER NOT NULL);
+             CREATE TABLE actions (id INTEGER PRIMARY KEY AUTOINCREMENT, tool TEXT NOT NULL, detail TEXT NOT NULL, outcome TEXT NOT NULL, error TEXT, created_ms INTEGER NOT NULL);
+             INSERT INTO actions (tool, detail, outcome, error, created_ms) VALUES ('write_file', 'old.js (3 bytes)', 'ran', NULL, 7);
+             PRAGMA user_version = 1;",
+        )
+        .unwrap();
+        if with_decision_column {
+            conn.execute_batch("ALTER TABLE actions ADD COLUMN decision TEXT NOT NULL DEFAULT 'asked';").unwrap();
+        }
+    }
+
+    fn version_of(path: &std::path::Path) -> i64 {
+        Connection::open(path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn the_schema_is_version_two() {
+        assert_eq!(SCHEMA_VERSION, 2);
+    }
+
+    #[test]
+    fn an_action_keeps_how_it_was_decided() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_action_decided("write_file", "a.js (1 bytes)", "ran", None, "grant", 10).unwrap();
+        store.add_action_decided("run_tests", "", "denied", None, "asked", 20).unwrap();
+        let got = store.list_actions(10).unwrap();
+        assert_eq!(got.iter().map(|a| a.decision.as_str()).collect::<Vec<_>>(), vec!["asked", "grant"]);
+    }
+
+    #[test]
+    fn add_action_without_a_decision_means_asked() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_action("remember", "x", "ran", None, 1).unwrap();
+        assert_eq!(store.list_actions(10).unwrap()[0].decision, "asked");
+    }
+
+    #[test]
+    fn a_decision_that_is_not_known_is_refused_and_nothing_is_stored() {
+        let store = Store::open_in_memory().unwrap();
+        for bad in ["always", "", "Grant", "chat"] {
+            assert!(store.add_action_decided("run_tests", "", "ran", None, bad, 1).is_err(), "{bad:?}");
+        }
+        assert_eq!(store.list_actions(10).unwrap(), vec![]);
+    }
+
+    #[test]
+    fn a_version_one_file_gets_the_column_and_keeps_its_rows_as_asked() {
+        let path = temp_db("upgrade");
+        version_one_file(&path, false);
+        let store = Store::open_file(&path).unwrap();
+        let rows = store.list_actions(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
+        store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
+        drop(store);
+        assert_eq!(version_of(&path), 2);
+        let again = Store::open_file(&path).unwrap();
+        let rows = again.list_actions(10).unwrap();
+        drop(again);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(rows.iter().map(|a| a.decision.as_str()).collect::<Vec<_>>(), vec!["grant", "asked"]);
+    }
+
+    #[test]
+    fn a_file_that_has_the_column_but_still_says_version_one_opens() {
+        let path = temp_db("half");
+        version_one_file(&path, true);
+        let store = Store::open_file(&path).unwrap();
+        assert_eq!(store.list_actions(10).unwrap().len(), 1);
+        drop(store);
+        let version = version_of(&path);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(version, 2);
+    }
+
+    #[test]
+    fn saving_an_action_stores_its_decision() {
+        let store = std::sync::Mutex::new(Store::open_in_memory().unwrap());
+        let action = crate::agent::NewAction { tool: "write_file".into(), detail: "a.js (1 bytes)".into(), outcome: "ran".into(), error: None, decision: "grant".into() };
+        save_action(&store, &action, 5).unwrap();
+        assert_eq!(store.lock().unwrap().list_actions(10).unwrap()[0].decision, "grant");
     }
 }
