@@ -88,7 +88,10 @@
     "verify:rea-pin": "node scripts/check-rea-pin-online.mjs",
     "check:gate": "node scripts/check-gate.mjs",
     "check:ci": "node scripts/check-ci.mjs",
-    "check:universal": "node scripts/check-universal.mjs"
+    "check:universal": "node scripts/check-universal.mjs",
+    "check:perm-ui": "node scripts/check-perm-ui.mjs",
+    "check:perm-ctl": "node scripts/check-perm-ctl.mjs",
+    "check:perm-wiring": "node scripts/check-perm-wiring.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

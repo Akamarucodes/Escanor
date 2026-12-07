@@ -391,6 +391,11 @@ pub enum ToolCall {
     Forget { text: String },
 }
 
+/// The tool name the model uses for `call`.
+pub fn tool_name_of(_call: &ToolCall) -> &'static str {
+    ""
+}
+
 /// Turns the tool name and the raw JSON arguments from the model into a typed call, or a readable error.
 pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> {
     match name {
@@ -777,6 +782,21 @@ mod tests {
         assert_eq!(with["always"], json!(true));
         let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/x".into(), content: None, scopes: vec![], auto: true, outside: false, always: false }).unwrap();
         assert!(without.get("always").is_none(), "{without}");
+    }
+
+    #[test]
+    fn every_call_knows_its_tool_name_and_the_name_parses_back_to_the_same_kind_of_call() {
+        let calls = [
+            (ToolCall::Analyze { path: "/x".into() }, TOOL_NAME, r#"{"path":"/x"}"#),
+            (ToolCall::WriteFile { path: "a.js".into(), content: "x".into() }, WRITE_FILE, r#"{"path":"a.js","content":"x"}"#),
+            (ToolCall::RunTests, RUN_TESTS, "{}"),
+            (ToolCall::Remember { text: "t".into() }, REMEMBER, r#"{"text":"t"}"#),
+            (ToolCall::Forget { text: "t".into() }, FORGET, r#"{"text":"t"}"#),
+        ];
+        for (call, name, args) in calls {
+            assert_eq!(tool_name_of(&call), name);
+            assert_eq!(parse_tool_call(name, args), Ok(call));
+        }
     }
 
     fn prog() -> Progress {

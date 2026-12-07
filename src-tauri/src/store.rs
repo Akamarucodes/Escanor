@@ -85,6 +85,29 @@ pub struct AlwaysGrant {
 pub const ALWAYS_TOOLS: [&str; 1] = ["analyze_javascript_application"];
 pub const MAX_ALWAYS_FOLDER_CHARS: usize = 1000;
 
+/// Every tool, in the order Settings > Permissions lists them. Any of them can be set to Blocked.
+pub const BLOCKABLE_TOOLS: [&str; 5] = [
+    crate::agent::TOOL_NAME,
+    crate::agent::WRITE_FILE,
+    crate::agent::RUN_TESTS,
+    crate::agent::REMEMBER,
+    crate::agent::FORGET,
+];
+
+/// One row of Settings > Permissions: a tool and whether it is Blocked (refused before any card is shown).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ToolPermission {
+    pub tool: String,
+    pub blocked: bool,
+}
+
+/// What Settings > Permissions shows: the folders allowed for good and the state of every tool.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Permissions {
+    pub grants: Vec<AlwaysGrant>,
+    pub tools: Vec<ToolPermission>,
+}
+
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
 pub const SCHEMA_VERSION: i64 = 3;
 
@@ -437,6 +460,21 @@ impl Store {
         Ok(n > 0)
     }
 
+    /// Sets a tool to Blocked (true) or back to asking (false). Only the tools in `BLOCKABLE_TOOLS` are accepted.
+    pub fn set_tool_blocked(&self, _tool: &str, _blocked: bool) -> R<()> {
+        Err("blocking is not built yet".to_string())
+    }
+
+    /// True when the tool is set to Blocked.
+    pub fn is_tool_blocked(&self, _tool: &str) -> R<bool> {
+        Ok(false)
+    }
+
+    /// Everything Settings > Permissions shows.
+    pub fn permissions(&self) -> R<Permissions> {
+        Ok(Permissions { grants: vec![], tools: vec![] })
+    }
+
     /// The newest `limit` log entries, newest first.
     pub fn list_actions(&self, limit: i64) -> R<Vec<StoredAction>> {
         let mut stmt = self
@@ -576,6 +614,21 @@ pub fn save_analysis(store: &Mutex<Store>, analysis: &crate::agent::NewAnalysis,
 /// Saves one decided tool call to the action log. A failure (for example a poisoned lock) is returned, never a panic.
 pub fn save_action(store: &Mutex<Store>, action: &crate::agent::NewAction, created_ms: i64) -> R<i64> {
     locked(store)?.add_action_decided(&action.tool, &action.detail, &action.outcome, action.error.as_deref(), &action.decision, created_ms)
+}
+
+#[tauri::command]
+pub fn load_permissions(store: tauri::State<'_, Mutex<Store>>) -> R<Permissions> {
+    locked(&store)?.permissions()
+}
+
+#[tauri::command]
+pub fn revoke_always_grant(store: tauri::State<'_, Mutex<Store>>, id: i64) -> R<bool> {
+    locked(&store)?.remove_always_grant(id)
+}
+
+#[tauri::command]
+pub fn set_tool_blocked(store: tauri::State<'_, Mutex<Store>>, tool: String, blocked: bool) -> R<()> {
+    locked(&store)?.set_tool_blocked(&tool, blocked)
 }
 
 #[tauri::command]
@@ -1674,8 +1727,8 @@ mod action_decision_tests {
     }
 
     #[test]
-    fn the_schema_is_version_three() {
-        assert_eq!(SCHEMA_VERSION, 3);
+    fn the_schema_is_version_four() {
+        assert_eq!(SCHEMA_VERSION, 4);
     }
 
     #[test]
@@ -1713,7 +1766,7 @@ mod action_decision_tests {
         assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
         store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
         drop(store);
-        assert_eq!(version_of(&path), 3);
+        assert_eq!(version_of(&path), 4);
         let again = Store::open_file(&path).unwrap();
         let rows = again.list_actions(10).unwrap();
         drop(again);
@@ -1730,7 +1783,7 @@ mod action_decision_tests {
         drop(store);
         let version = version_of(&path);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
     }
 
     #[test]
@@ -1863,7 +1916,7 @@ mod always_grant_tests {
         let _ = std::fs::remove_file(&path);
         assert!(found);
         assert_eq!(rows.iter().map(|g| g.id).collect::<Vec<_>>(), vec![id]);
-        assert_eq!(version, 3);
+        assert_eq!(version, 4);
     }
 
     #[test]
@@ -1879,5 +1932,123 @@ mod always_grant_tests {
         drop(store);
         let _ = std::fs::remove_file(&path);
         assert!(found, "the grant is kept");
+    }
+}
+
+#[cfg(test)]
+mod tool_permission_tests {
+    use super::*;
+
+    const ANALYZE: &str = "analyze_javascript_application";
+
+    fn temp_db(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-perm-{}-{}.db", name, std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    #[test]
+    fn a_tool_can_be_blocked_and_asked_again() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(!store.is_tool_blocked("run_tests").unwrap());
+        store.set_tool_blocked("run_tests", true).unwrap();
+        assert!(store.is_tool_blocked("run_tests").unwrap());
+        assert!(!store.is_tool_blocked("write_file").unwrap(), "another tool is not blocked");
+        store.set_tool_blocked("run_tests", false).unwrap();
+        assert!(!store.is_tool_blocked("run_tests").unwrap());
+    }
+
+    #[test]
+    fn blocking_twice_and_unblocking_a_tool_that_is_not_blocked_are_both_fine() {
+        let store = Store::open_in_memory().unwrap();
+        store.set_tool_blocked("remember", true).unwrap();
+        store.set_tool_blocked("remember", true).unwrap();
+        assert!(store.is_tool_blocked("remember").unwrap());
+        store.set_tool_blocked("forget", false).unwrap();
+        assert!(!store.is_tool_blocked("forget").unwrap());
+    }
+
+    #[test]
+    fn a_name_that_is_not_a_tool_cannot_be_blocked_and_is_never_reported_blocked() {
+        let store = Store::open_in_memory().unwrap();
+        for bad in ["", "Run_Tests", " run_tests", "delete_everything", "run_tests\n"] {
+            assert!(store.set_tool_blocked(bad, true).is_err(), "{bad:?}");
+            assert!(!store.is_tool_blocked(bad).unwrap(), "{bad:?}");
+        }
+        assert_eq!(store.permissions().unwrap().tools.iter().filter(|t| t.blocked).count(), 0);
+    }
+
+    #[test]
+    fn the_permissions_list_every_tool_in_a_fixed_order_with_its_state_and_every_saved_grant() {
+        let store = Store::open_in_memory().unwrap();
+        let id = store.add_always_grant(ANALYZE, "/work/app", 7).unwrap();
+        store.set_tool_blocked("run_tests", true).unwrap();
+        let p = store.permissions().unwrap();
+        assert_eq!(
+            p.tools.iter().map(|t| (t.tool.as_str(), t.blocked)).collect::<Vec<_>>(),
+            vec![(ANALYZE, false), ("write_file", false), ("run_tests", true), ("remember", false), ("forget", false)]
+        );
+        assert_eq!(p.grants, vec![AlwaysGrant { id, tool: ANALYZE.into(), folder: "/work/app".into(), created_ms: 7 }]);
+    }
+
+    #[test]
+    fn the_permissions_have_the_shape_the_settings_page_reads() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_always_grant(ANALYZE, "/work/app", 7).unwrap();
+        let v = serde_json::to_value(store.permissions().unwrap()).unwrap();
+        assert_eq!(v["grants"][0]["folder"], serde_json::json!("/work/app"));
+        assert_eq!(v["grants"][0]["tool"], serde_json::json!(ANALYZE));
+        assert_eq!(v["grants"][0]["created_ms"], serde_json::json!(7));
+        assert!(v["grants"][0]["id"].is_i64());
+        assert_eq!(v["tools"].as_array().unwrap().len(), 5);
+        assert_eq!(v["tools"][0], serde_json::json!({"tool": ANALYZE, "blocked": false}));
+    }
+
+    #[test]
+    fn a_version_three_file_gets_the_table_and_keeps_its_grants() {
+        let path = temp_db("v3");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.add_always_grant(ANALYZE, "/work/app", 4).unwrap();
+        }
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch("DROP TABLE tool_modes; PRAGMA user_version = 3;").unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        assert!(!store.is_tool_blocked("run_tests").unwrap());
+        store.set_tool_blocked("run_tests", true).unwrap();
+        drop(store);
+        let again = Store::open_file(&path).unwrap();
+        let blocked = again.is_tool_blocked("run_tests").unwrap();
+        let grants = again.list_always_grants().unwrap().len();
+        drop(again);
+        let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert!(blocked);
+        assert_eq!(grants, 1);
+        assert_eq!(version, 4);
+    }
+
+    #[test]
+    fn a_block_survives_closing_and_opening_the_file() {
+        let path = temp_db("persist");
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.set_tool_blocked("write_file", true).unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        let blocked = store.is_tool_blocked("write_file").unwrap();
+        drop(store);
+        let _ = std::fs::remove_file(&path);
+        assert!(blocked);
+    }
+
+    #[test]
+    fn the_commands_of_the_settings_page_are_registered() {
+        let lib = include_str!("lib.rs");
+        for name in ["store::load_permissions", "store::revoke_always_grant", "store::set_tool_blocked"] {
+            assert!(lib.contains(name), "{name}");
+        }
     }
 }

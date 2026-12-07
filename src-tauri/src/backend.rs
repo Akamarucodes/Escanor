@@ -1976,6 +1976,86 @@ mod chat_grant_backend_tests {
     }
 
     #[test]
+    fn a_blocked_tool_is_refused_before_anything_else_and_says_where_to_change_it() {
+        let root = temp_root("blocked-check");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        let calls = [
+            (analyze_dir(&folder), "analyze_javascript_application"),
+            (write("a.js"), "write_file"),
+            (ToolCall::RunTests, "run_tests"),
+            (ToolCall::Remember { text: "t".into() }, "remember"),
+            (ToolCall::Forget { text: "t".into() }, "forget"),
+        ];
+        for (call, name) in &calls {
+            store.lock().unwrap().set_tool_blocked(name, true).unwrap();
+            let refused = b.check(call);
+            assert!(refused.as_ref().is_err_and(|e| e.contains("blocked in Settings > Permissions") && e.contains(name)), "{name}: {refused:?}");
+            store.lock().unwrap().set_tool_blocked(name, false).unwrap();
+            assert!(!b.check(call).as_ref().is_err_and(|e| e.contains("blocked in Settings > Permissions")), "{name} is asked again once unblocked");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn blocking_one_tool_does_not_block_another() {
+        let root = temp_root("blocked-other");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        store.lock().unwrap().set_tool_blocked("run_tests", true).unwrap();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(!b.check(&ToolCall::Remember { text: "t".into() }).as_ref().is_err_and(|e| e.contains("blocked in Settings")));
+        assert!(!b.check(&write("a.js")).as_ref().is_err_and(|e| e.contains("blocked in Settings")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn an_analysis_of_a_folder_allowed_for_good_is_still_refused_when_analysis_is_blocked() {
+        let root = temp_root("blocked-always");
+        let folder = root.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        store.lock().unwrap().add_always_grant(ANALYZE_TOOL, &canon(&folder), 1).unwrap();
+        store.lock().unwrap().set_tool_blocked(ANALYZE_TOOL, true).unwrap();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        assert!(b.check(&analyze_dir(&folder)).is_err(), "the grant is kept but not used while blocked");
+        store.lock().unwrap().set_tool_blocked(ANALYZE_TOOL, false).unwrap();
+        assert!(b.granted("1", &analyze_dir(&folder)), "and it works again when unblocked");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_tool_blocked_while_its_card_waits_is_not_run_when_allow_is_pressed() {
+        let root = temp_root("blocked-waiting");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = store_in_memory();
+        let mut b = backend(&approvals, &root, 1, &grants).with_store(&store);
+        b.prepare("1");
+        store.lock().unwrap().set_tool_blocked("run_tests", true).unwrap();
+        approvals.resolve("1", Decision::Once);
+        assert!(!b.approve("1", &ToolCall::RunTests));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn without_a_store_nothing_is_blocked() {
+        let root = temp_root("blocked-nostore");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let mut b = backend(&approvals, &root, 1, &grants);
+        assert!(!b.check(&ToolCall::Remember { text: "t".into() }).as_ref().is_err_and(|e| e.contains("blocked in Settings")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn outside_text_ends_the_write_and_test_grants_of_the_chat() {
         let root = temp_root("outside");
         let approvals = Approvals::new();
