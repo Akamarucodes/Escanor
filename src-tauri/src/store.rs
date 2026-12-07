@@ -71,6 +71,8 @@ pub struct StoredFact {
 pub const MAX_FACT_CHARS: usize = 300;
 
 /// A folder the user allowed for good ("Always allow"): the tool and the folder's canonical path. Only that exact folder, never one inside or around it.
+// Read by Settings > Permissions (p101); until then only the tests build one.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlwaysGrant {
     pub id: i64,
@@ -412,6 +414,7 @@ impl Store {
     }
 
     /// Every saved grant, newest first.
+    #[cfg_attr(not(test), allow(dead_code))] // Settings > Permissions (p101) lists them
     pub fn list_always_grants(&self) -> R<Vec<AlwaysGrant>> {
         let mut stmt = self
             .conn
@@ -428,6 +431,7 @@ impl Store {
     }
 
     /// Takes one saved grant back. False when no grant has this id.
+    #[cfg_attr(not(test), allow(dead_code))] // Settings > Permissions (p101) takes them back
     pub fn remove_always_grant(&self, id: i64) -> R<bool> {
         let n = self.conn.execute("DELETE FROM always_grants WHERE id = ?1", params![id]).map_err(err)?;
         Ok(n > 0)
