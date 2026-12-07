@@ -392,8 +392,14 @@ pub enum ToolCall {
 }
 
 /// The tool name the model uses for `call`.
-pub fn tool_name_of(_call: &ToolCall) -> &'static str {
-    ""
+pub fn tool_name_of(call: &ToolCall) -> &'static str {
+    match call {
+        ToolCall::Analyze { .. } => TOOL_NAME,
+        ToolCall::WriteFile { .. } => WRITE_FILE,
+        ToolCall::RunTests => RUN_TESTS,
+        ToolCall::Remember { .. } => REMEMBER,
+        ToolCall::Forget { .. } => FORGET,
+    }
 }
 
 /// Turns the tool name and the raw JSON arguments from the model into a typed call, or a readable error.

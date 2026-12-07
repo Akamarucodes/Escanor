@@ -24,6 +24,8 @@ import { createModal } from "./modal.js";
 import { createMap } from "./map-ctl.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createActionLog } from "./actions-ctl.js";
+import { permissionView, renderPermissions } from "./perm-ui.js";
+import { createPermissions } from "./perm-ctl.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
 
@@ -510,6 +512,12 @@ import { createMicController } from "./mic-ctl.js";
     log: function (m, e) { console.error(m, e); }
   });
   function loadActions() { return actionsCtl.load(); }
+  /* Settings > Permissions: saved Always allow folders (Revoke) and a Blocked switch per tool; the logic is in perm-ctl.js. */
+  var permCtl = createPermissions({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    render: function (data) { renderPermissions($("permBox"), permissionView(data), { revoke: function (id) { return permCtl.revoke(id); }, block: function (tool, on) { return permCtl.setBlocked(tool, on); } }, document); },
+    log: function (m, e) { console.error(m, e); }
+  });
   var personaCtl = createPersona({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     box: { get: function () { return $("personaMaster").checked; }, set: function (on) { $("personaMaster").checked = on; } },
@@ -519,7 +527,7 @@ import { createMicController } from "./mic-ctl.js";
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget });
-  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); }
+  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); permCtl.load(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });

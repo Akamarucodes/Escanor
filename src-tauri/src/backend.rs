@@ -102,6 +102,25 @@ impl<'a> RealBackend<'a> {
         store.lock().ok().and_then(|s| s.has_always_grant(crate::agent::TOOL_NAME, &folder).ok()).unwrap_or(false)
     }
 
+    /// Err when the user set this call's tool to Blocked in Settings > Permissions. Without a store nothing is blocked.
+    /// When the setting cannot be read the call is refused too: a block must never be skipped by accident.
+    fn check_not_blocked(&self, call: &ToolCall) -> Result<(), String> {
+        let Some(store) = self.facts else {
+            return Ok(());
+        };
+        let tool = crate::agent::tool_name_of(call);
+        let blocked = store
+            .lock()
+            .map_err(|e| e.to_string())
+            .and_then(|s| s.is_tool_blocked(tool))
+            .map_err(|e| format!("could not read Settings > Permissions, so {tool} was not run: {e}"))?;
+        if blocked {
+            Err(format!("{tool} is blocked in Settings > Permissions. Untick Blocked there to let Escanor ask for it again."))
+        } else {
+            Ok(())
+        }
+    }
+
     /// True when an Allow for this chat covers the call.
     fn chat_covers(&self, call: &ToolCall) -> bool {
         self.grants.as_ref().is_some_and(|(chat, grants)| grants.covers(*chat, call))
@@ -163,6 +182,7 @@ impl Backend for RealBackend<'_> {
     }
 
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
+        self.check_not_blocked(call)?;
         match call {
             ToolCall::Analyze { path } => self.check_target(path),
             ToolCall::RunTests => {
@@ -229,6 +249,9 @@ impl Backend for RealBackend<'_> {
     }
 
     fn granted(&mut self, id: &str, call: &ToolCall) -> bool {
+        if self.check_not_blocked(call).is_err() {
+            return false;
+        }
         if self.always_covers(call) {
             return true;
         }
@@ -259,7 +282,12 @@ impl Backend for RealBackend<'_> {
         let Some(rx) = self.waiting.remove(id) else {
             return false;
         };
-        match wait_for_answer(&rx, &self.stop, APPROVAL_WAIT) {
+        let decision = wait_for_answer(&rx, &self.stop, APPROVAL_WAIT);
+        // Looked at again now: the tool may have been blocked while the card waited, and then nothing the card answers counts.
+        if self.check_not_blocked(call).is_err() {
+            return false;
+        }
+        match decision {
             Decision::Once => true,
             Decision::Deny => false,
             Decision::Always => {

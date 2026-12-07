@@ -10,7 +10,7 @@ const checks = [
   ['main.js imports createModal from ./modal.js', /import \{ createModal \} from "\.\/modal\.js";/.test(main)],
   ['main.js: the Settings modal is made from #settings, #app (the page behind), the Close button and a return target chosen at close time', /var settingsModal = createModal\(\{ dialog: \$\("settings"\), background: \$\("app"\), firstFocus: \$\("settingsClose"\), returnFocus: settingsReturnTarget \}\);/.test(main)],
   ['main.js: focus goes back to the Settings button, or to the sidebar toggle when the sidebar is off-screen (narrow window, toggle shown)', /function settingsReturnTarget\(\) \{ return getComputedStyle\(\$\("railToggle"\)\)\.display !== "none" \? \$\("railToggle"\) : \$\("navSettings"\); \}/.test(main) && main.indexOf('function settingsReturnTarget') < main.indexOf('var settingsModal')],
-  ['main.js: openSettings opens the modal and still loads the panels', /function openSettings\(\) \{ settingsModal\.open\(\); loadActions\(\); loadSetup\(\); keyCtl\.load\(\); personaCtl\.load\(\); \}/.test(main)],
+  ['main.js: openSettings opens the modal and still loads the panels', /function openSettings\(\) \{ settingsModal\.open\(\); loadActions\(\); loadSetup\(\); keyCtl\.load\(\); personaCtl\.load\(\); permCtl\.load\(\); \}/.test(main)],
   ['main.js: closeSettings closes the modal and does nothing else', /function closeSettings\(\) \{ settingsModal\.close\(\); \}/.test(main)],
   ['main.js: Escape closes only when the dialog is open (asks the modal)', /ev\.key === "Escape" && settingsModal\.isOpen\(\)/.test(main)],
   ['main.js: nothing else sets the dialog hidden any more', !/\$\("settings"\)\.hidden\s*=/.test(main)],

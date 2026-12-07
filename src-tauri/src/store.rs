@@ -71,8 +71,6 @@ pub struct StoredFact {
 pub const MAX_FACT_CHARS: usize = 300;
 
 /// A folder the user allowed for good ("Always allow"): the tool and the folder's canonical path. Only that exact folder, never one inside or around it.
-// Read by Settings > Permissions (p101); until then only the tests build one.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AlwaysGrant {
     pub id: i64,
@@ -109,7 +107,7 @@ pub struct Permissions {
 }
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 3;
+pub const SCHEMA_VERSION: i64 = 4;
 
 pub struct Store {
     conn: Connection,
@@ -196,6 +194,15 @@ impl Store {
                  folder TEXT NOT NULL,
                  created_ms INTEGER NOT NULL,
                  UNIQUE (tool, folder)
+             );",
+        )
+        .map_err(err)?;
+        // Step 4 (p101): tools the user set to Blocked in Settings > Permissions. Only blocked tools have a row, so a tool without one asks as before.
+        // The table is created only if missing, so a file that has it but still says version 3 opens.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tool_modes (
+                 tool TEXT PRIMARY KEY,
+                 mode TEXT NOT NULL
              );",
         )
         .map_err(err)?;
@@ -437,7 +444,6 @@ impl Store {
     }
 
     /// Every saved grant, newest first.
-    #[cfg_attr(not(test), allow(dead_code))] // Settings > Permissions (p101) lists them
     pub fn list_always_grants(&self) -> R<Vec<AlwaysGrant>> {
         let mut stmt = self
             .conn
@@ -454,25 +460,40 @@ impl Store {
     }
 
     /// Takes one saved grant back. False when no grant has this id.
-    #[cfg_attr(not(test), allow(dead_code))] // Settings > Permissions (p101) takes them back
     pub fn remove_always_grant(&self, id: i64) -> R<bool> {
         let n = self.conn.execute("DELETE FROM always_grants WHERE id = ?1", params![id]).map_err(err)?;
         Ok(n > 0)
     }
 
     /// Sets a tool to Blocked (true) or back to asking (false). Only the tools in `BLOCKABLE_TOOLS` are accepted.
-    pub fn set_tool_blocked(&self, _tool: &str, _blocked: bool) -> R<()> {
-        Err("blocking is not built yet".to_string())
+    pub fn set_tool_blocked(&self, tool: &str, blocked: bool) -> R<()> {
+        if !BLOCKABLE_TOOLS.contains(&tool) {
+            return Err(format!("{tool:?} is not a tool Escanor has"));
+        }
+        if blocked {
+            self.conn.execute("INSERT OR REPLACE INTO tool_modes (tool, mode) VALUES (?1, 'blocked')", params![tool]).map_err(err)?;
+        } else {
+            self.conn.execute("DELETE FROM tool_modes WHERE tool = ?1", params![tool]).map_err(err)?;
+        }
+        Ok(())
     }
 
     /// True when the tool is set to Blocked.
-    pub fn is_tool_blocked(&self, _tool: &str) -> R<bool> {
-        Ok(false)
+    pub fn is_tool_blocked(&self, tool: &str) -> R<bool> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM tool_modes WHERE tool = ?1 AND mode = 'blocked'", params![tool], |r| r.get(0))
+            .map_err(err)?;
+        Ok(n > 0)
     }
 
     /// Everything Settings > Permissions shows.
     pub fn permissions(&self) -> R<Permissions> {
-        Ok(Permissions { grants: vec![], tools: vec![] })
+        let mut tools = Vec::new();
+        for tool in BLOCKABLE_TOOLS {
+            tools.push(ToolPermission { tool: tool.to_string(), blocked: self.is_tool_blocked(tool)? });
+        }
+        Ok(Permissions { grants: self.list_always_grants()?, tools })
     }
 
     /// The newest `limit` log entries, newest first.
