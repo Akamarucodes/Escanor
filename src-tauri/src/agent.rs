@@ -188,7 +188,8 @@ fn handle_call(
     }
     // The card says so when the chat already holds text the user did not write: from an attachment, an earlier analysis or test run, or one earlier in this answer.
     let outside = *outside_text || backend.outside_text();
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always: false });
+    let always = auto && backend.allowed_always(&call);
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -308,8 +309,14 @@ impl ActionRecorder {
 
     pub fn observe(&mut self, event: &AgentEvent) -> Option<NewAction> {
         match event {
-            AgentEvent::ToolRequest { id, name, path, content, auto, .. } => {
-                let decision = if *auto { "grant" } else { "asked" };
+            AgentEvent::ToolRequest { id, name, path, content, auto, always, .. } => {
+                let decision = if *always {
+                    "always"
+                } else if *auto {
+                    "grant"
+                } else {
+                    "asked"
+                };
                 self.pending.insert(id.clone(), (name.clone(), action_detail(name, path, content), decision));
                 None
             }

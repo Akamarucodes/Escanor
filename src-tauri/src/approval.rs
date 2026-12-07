@@ -30,6 +30,7 @@ impl Decision {
         match scope {
             None | Some("once") => Decision::Once,
             Some("chat") => Decision::Chat,
+            Some("always") => Decision::Always,
             Some(_) => Decision::Deny,
         }
     }

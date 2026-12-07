@@ -51,11 +51,11 @@ pub struct StoredAction {
     pub outcome: String,
     pub error: Option<String>,
     pub created_ms: i64,
-    /// How the call was decided: "asked" (an Allow card was shown and answered) or "grant" (an Allow for this chat covered it, no card).
+    /// How the call was decided: "asked" (an Allow card was shown and answered), "grant" (an Allow for this chat covered it, no card) or "always" (a folder allowed for good covered it, no card).
     pub decision: String,
 }
 
-pub const ACTION_DECISIONS: [&str; 2] = ["asked", "grant"];
+pub const ACTION_DECISIONS: [&str; 3] = ["asked", "grant", "always"];
 const ACTION_OUTCOMES: [&str; 3] = ["denied", "ran", "failed"];
 pub const MAX_ACTION_DETAIL_CHARS: usize = 500;
 pub const MAX_ACTION_ERROR_CHARS: usize = 300;
@@ -84,7 +84,7 @@ pub const ALWAYS_TOOLS: [&str; 1] = ["analyze_javascript_application"];
 pub const MAX_ALWAYS_FOLDER_CHARS: usize = 1000;
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 2;
+pub const SCHEMA_VERSION: i64 = 3;
 
 pub struct Store {
     conn: Connection,
@@ -163,6 +163,17 @@ impl Store {
         if has_decision == 0 {
             conn.execute_batch("ALTER TABLE actions ADD COLUMN decision TEXT NOT NULL DEFAULT 'asked';").map_err(err)?;
         }
+        // Step 3 (p100): folders the user allowed for good. The table is created only if missing, so a file that has it but still says version 2 opens.
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS always_grants (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 tool TEXT NOT NULL,
+                 folder TEXT NOT NULL,
+                 created_ms INTEGER NOT NULL,
+                 UNIQUE (tool, folder)
+             );",
+        )
+        .map_err(err)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).map_err(err)?;
         Ok(Store { conn })
     }
@@ -376,23 +387,50 @@ impl Store {
 
     /// Saves a folder the user allowed for good. Only a tool in `ALWAYS_TOOLS` and a plain absolute path are accepted; allowing the same folder
     /// twice keeps one row and returns its id.
-    pub fn add_always_grant(&self, _tool: &str, _folder: &str, _created_ms: i64) -> R<i64> {
-        Err("always grants are not built yet".to_string())
+    pub fn add_always_grant(&self, tool: &str, folder: &str, created_ms: i64) -> R<i64> {
+        if !ALWAYS_TOOLS.contains(&tool) {
+            return Err(format!("{tool} cannot be allowed for good"));
+        }
+        if !folder.starts_with('/') || folder.chars().count() > MAX_ALWAYS_FOLDER_CHARS || folder.chars().any(|c| c.is_control()) {
+            return Err("only the full path of a folder can be allowed for good".to_string());
+        }
+        self.conn
+            .execute("INSERT OR IGNORE INTO always_grants (tool, folder, created_ms) VALUES (?1, ?2, ?3)", params![tool, folder, created_ms])
+            .map_err(err)?;
+        self.conn
+            .query_row("SELECT id FROM always_grants WHERE tool = ?1 AND folder = ?2", params![tool, folder], |r| r.get(0))
+            .map_err(err)
     }
 
     /// True when exactly this folder (the canonical path the app passes) was allowed for good for `tool`.
-    pub fn has_always_grant(&self, _tool: &str, _folder: &str) -> R<bool> {
-        Ok(false)
+    pub fn has_always_grant(&self, tool: &str, folder: &str) -> R<bool> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM always_grants WHERE tool = ?1 AND folder = ?2", params![tool, folder], |r| r.get(0))
+            .map_err(err)?;
+        Ok(n > 0)
     }
 
     /// Every saved grant, newest first.
     pub fn list_always_grants(&self) -> R<Vec<AlwaysGrant>> {
-        Ok(vec![])
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, tool, folder, created_ms FROM always_grants ORDER BY created_ms DESC, id DESC")
+            .map_err(err)?;
+        let rows = stmt
+            .query_map([], |r| Ok(AlwaysGrant { id: r.get(0)?, tool: r.get(1)?, folder: r.get(2)?, created_ms: r.get(3)? }))
+            .map_err(err)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(err)?);
+        }
+        Ok(out)
     }
 
     /// Takes one saved grant back. False when no grant has this id.
-    pub fn remove_always_grant(&self, _id: i64) -> R<bool> {
-        Ok(false)
+    pub fn remove_always_grant(&self, id: i64) -> R<bool> {
+        let n = self.conn.execute("DELETE FROM always_grants WHERE id = ?1", params![id]).map_err(err)?;
+        Ok(n > 0)
     }
 
     /// The newest `limit` log entries, newest first.

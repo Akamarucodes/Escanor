@@ -33,7 +33,7 @@ export function actionRows(list) {
       tool: Object.prototype.hasOwnProperty.call(TOOL_LABELS, a.tool) ? TOOL_LABELS[a.tool] : a.tool.slice(0, MAX_TOOL),
       outcome: OUTCOME_LABELS[a.outcome],
       kind: a.outcome,
-      how: a.decision === "grant" ? "Allowed by a chat grant" : "",
+      how: a.decision === "grant" ? "Allowed by a chat grant" : a.decision === "always" ? "Allowed by Always allow" : "",
       detail: typeof a.detail === "string" ? a.detail : "",
       error: typeof a.error === "string" ? a.error : ""
     });

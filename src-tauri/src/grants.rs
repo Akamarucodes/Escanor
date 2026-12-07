@@ -18,8 +18,8 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
 }
 
 /// True when the card for `call` may offer "Always allow": only analysing a folder, and then only that exact folder.
-pub fn offers_always(_call: &ToolCall) -> bool {
-    false
+pub fn offers_always(call: &ToolCall) -> bool {
+    matches!(call, ToolCall::Analyze { .. })
 }
 
 const ATTACHED_FILE: &str = "[Attached file \"";
@@ -59,7 +59,7 @@ struct ChatGrant {
 }
 
 /// The identity of a folder to analyse: its canonical path, None when it is not a folder that exists right now.
-fn folder_key(path: &str) -> Option<PathBuf> {
+pub fn folder_key(path: &str) -> Option<PathBuf> {
     std::fs::canonicalize(path).ok().filter(|p| p.is_dir())
 }
 

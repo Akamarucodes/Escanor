@@ -1,6 +1,6 @@
 use crate::agent::{Backend, ToolCall};
 use crate::approval::{Approvals, Decision};
-use crate::grants::{offers_chat, ChatGrants};
+use crate::grants::{folder_key, offers_always, offers_chat, ChatGrants};
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
@@ -85,6 +85,28 @@ impl<'a> RealBackend<'a> {
     }
 
     /// Says whether the history of this chat holds an attached file or image, so the card says the chat has text the user did not write.
+    /// The canonical path of the folder an analysis call names, as text: None for any other call, for a folder that does not exist now,
+    /// and for a path that is not valid text.
+    fn always_folder(&self, call: &ToolCall) -> Option<String> {
+        let ToolCall::Analyze { path } = call else {
+            return None;
+        };
+        folder_key(path)?.to_str().map(|s| s.to_string())
+    }
+
+    /// True when a folder the user allowed for good is exactly the folder this call names.
+    fn always_covers(&self, call: &ToolCall) -> bool {
+        let (Some(store), Some(folder)) = (self.facts, self.always_folder(call)) else {
+            return false;
+        };
+        store.lock().ok().and_then(|s| s.has_always_grant(crate::agent::TOOL_NAME, &folder).ok()).unwrap_or(false)
+    }
+
+    /// True when an Allow for this chat covers the call.
+    fn chat_covers(&self, call: &ToolCall) -> bool {
+        self.grants.as_ref().is_some_and(|(chat, grants)| grants.covers(*chat, call))
+    }
+
     pub fn with_attachment_in_history(mut self, attached: bool) -> Self {
         self.attachment_in_history = attached;
         self
@@ -191,14 +213,25 @@ impl Backend for RealBackend<'_> {
     }
 
     fn scopes(&mut self, call: &ToolCall) -> Vec<String> {
+        let mut scopes = Vec::new();
         if self.grants.is_some() && offers_chat(call, self.would_replace(call)) {
-            vec!["chat".to_string()]
-        } else {
-            Vec::new()
+            scopes.push("chat".to_string());
         }
+        // Always allow needs somewhere to save it and a folder that exists right now.
+        if self.facts.is_some() && offers_always(call) && self.always_folder(call).is_some() {
+            scopes.push("always".to_string());
+        }
+        scopes
+    }
+
+    fn allowed_always(&mut self, call: &ToolCall) -> bool {
+        self.always_covers(call) && !self.chat_covers(call)
     }
 
     fn granted(&mut self, id: &str, call: &ToolCall) -> bool {
+        if self.always_covers(call) {
+            return true;
+        }
         let Some((chat, grants)) = self.grants.clone() else {
             return false;
         };
@@ -229,7 +262,21 @@ impl Backend for RealBackend<'_> {
         match wait_for_answer(&rx, &self.stop, APPROVAL_WAIT) {
             Decision::Once => true,
             Decision::Deny => false,
-            Decision::Always => false,
+            Decision::Always => {
+                // Only a decision the card offered counts, looked at again now: the folder must still exist.
+                if !self.scopes(call).contains(&"always".to_string()) {
+                    return false;
+                }
+                // The user said yes either way; when saving fails the call still runs and the next one asks again.
+                if let (Some(folder), Some(store)) = (self.always_folder(call), self.facts) {
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+                    let saved = store.lock().map_err(|e| e.to_string()).and_then(|s| s.add_always_grant(crate::agent::TOOL_NAME, &folder, now));
+                    if let Err(e) = saved {
+                        eprintln!("could not save the Always allow: {e}");
+                    }
+                }
+                true
+            }
             Decision::Chat => {
                 // Only a decision the card offered counts, looked at again now: a file may have appeared while the card waited.
                 if self.scopes(call).is_empty() {
