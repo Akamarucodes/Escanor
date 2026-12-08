@@ -422,6 +422,8 @@ mod evidence_tests {
         let second = evidence_page(&a, 7, 40_001, Some("ipc-ping")).unwrap();
         assert_eq!(second.found_at, Some(70_008));
         assert!(second.page.unwrap().offset >= 40_001, "a later search never goes back before where it was asked to start");
+        let near = evidence_page(&a, 7, 69_900, Some("ipc-ping")).unwrap();
+        assert_eq!((near.found_at, near.page.unwrap().offset), (Some(70_008), 69_900), "the lead before the word stops at the start offset");
         let _ = std::fs::remove_dir_all(d);
     }
 
