@@ -137,6 +137,13 @@ const checks = [
   })],
   ['read_file: done label says read', m.doneLabel('read_file', 'a.js', sum({ text: 'x' })) === 'read_file · a.js · read'],
   ['the outside-text note also names a file that was read', /a file Escanor read/.test(m.OUTSIDE_NOTE)],
+  ['read_evidence: the tool name constant is exported', m.READ_EVIDENCE === 'read_evidence'],
+  ['read_evidence: the label names the analysis and the status says it is reading', m.toolLabel('read_evidence', 'analysis 5') === 'read_evidence · analysis 5' && m.statusFor('read_evidence') === 'READING EVIDENCE...'],
+  ['read_evidence: the card shows the analysis and what the app knows about it, says the text goes to the model and that nothing is read before Allow', t(() => {
+    const v = m.approvalView({ name: 'read_evidence', path: 'analysis 5', content: 'Analysed folder: /w' });
+    return v.path === 'analysis 5' && v.content === 'Analysed folder: /w' && /saved evidence/i.test(v.title) && /sent to the model/.test(v.note) && /until you allow/.test(v.note);
+  })],
+  ['read_evidence: done label says read, or not found', m.doneLabel('read_evidence', 'analysis 5', sum({ text: 'x' })) === 'read_evidence · analysis 5 · read' && m.doneLabel('read_evidence', 'analysis 5', sum({ found: false })) === 'read_evidence · analysis 5 · not found'],
 ];
 
 let failed = 0;

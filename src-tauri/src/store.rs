@@ -2008,7 +2008,7 @@ mod tool_permission_tests {
         let p = store.permissions().unwrap();
         assert_eq!(
             p.tools.iter().map(|t| (t.tool.as_str(), t.blocked)).collect::<Vec<_>>(),
-            vec![(ANALYZE, false), ("write_file", false), ("read_file", false), ("run_tests", true), ("remember", false), ("forget", false)]
+            vec![(ANALYZE, false), ("write_file", false), ("read_file", false), ("read_evidence", false), ("run_tests", true), ("remember", false), ("forget", false)]
         );
         assert_eq!(p.grants, vec![AlwaysGrant { id, tool: ANALYZE.into(), folder: "/work/app".into(), created_ms: 7 }]);
     }
@@ -2022,7 +2022,7 @@ mod tool_permission_tests {
         assert_eq!(v["grants"][0]["tool"], serde_json::json!(ANALYZE));
         assert_eq!(v["grants"][0]["created_ms"], serde_json::json!(7));
         assert!(v["grants"][0]["id"].is_i64());
-        assert_eq!(v["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(v["tools"].as_array().unwrap().len(), 7);
         assert_eq!(v["tools"][0], serde_json::json!({"tool": ANALYZE, "blocked": false}));
     }
 

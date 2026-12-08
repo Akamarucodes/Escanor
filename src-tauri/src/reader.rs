@@ -73,6 +73,32 @@ fn page_of(mut file: std::fs::File, total: u64, offset: u64, name: &str) -> Resu
     Ok(Page { offset: start, next_offset: (end > 0 && next < total).then_some(next), total_bytes: total, text })
 }
 
+/// How many bytes before a found word its page starts, so the word is shown with what leads up to it.
+pub const FIND_LEAD_BYTES: u64 = 500;
+
+/// One answer about a saved analysis: the page (None when the word looked for is not there) and where the word was found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EvidencePage {
+    pub total_bytes: u64,
+    pub found_at: Option<u64>,
+    pub page: Option<Page>,
+}
+
+/// The size of the saved Evidence of analysis number `analysis` in `analyses_dir`.
+pub fn evidence_size(_analyses_dir: &Path, _analysis: u64) -> Result<u64, String> {
+    Err("not implemented".to_string())
+}
+
+/// Reads one page of the saved Evidence of an analysis, from `offset`, or around the next `find` at or after `offset`.
+pub fn evidence_page(_analyses_dir: &Path, _analysis: u64, _offset: u64, _find: Option<&str>) -> Result<EvidencePage, String> {
+    Err("not implemented".to_string())
+}
+
+/// Tool definition the model sees for reading the saved Evidence of an analysis.
+pub fn read_evidence_tool_definition() -> serde_json::Value {
+    serde_json::json!({})
+}
+
 /// Tool definition the model sees for reading a file of this chat's folder.
 pub fn read_file_tool_definition() -> serde_json::Value {
     serde_json::json!({
@@ -247,5 +273,102 @@ mod tests {
         assert_eq!(d["function"]["name"], "read_file");
         assert_eq!(d["function"]["parameters"]["required"], serde_json::json!(["path"]));
         assert_eq!(d["function"]["parameters"]["properties"]["offset"]["type"], "integer");
+    }
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escanor-evidence-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("analyses")).unwrap();
+        d
+    }
+    fn save(d: &Path, number: u64, text: &str) {
+        std::fs::write(d.join("analyses").join(format!("analysis-{number}.json")), text).unwrap();
+    }
+
+    #[test]
+    fn the_evidence_of_a_numbered_analysis_comes_back_in_pages() {
+        let d = dir("pages");
+        let text = "x".repeat(READ_PAGE_BYTES + 10);
+        save(&d, 5, &text);
+        let a = d.join("analyses");
+        assert_eq!(evidence_size(&a, 5), Ok(text.len() as u64));
+        let first = evidence_page(&a, 5, 0, None).unwrap();
+        assert_eq!(first.total_bytes, text.len() as u64);
+        assert_eq!(first.found_at, None);
+        let page = first.page.unwrap();
+        assert_eq!((page.offset, page.next_offset, page.text.len()), (0, Some(READ_PAGE_BYTES as u64), READ_PAGE_BYTES));
+        let rest = evidence_page(&a, 5, READ_PAGE_BYTES as u64, None).unwrap().page.unwrap();
+        assert_eq!((rest.next_offset, rest.text.len()), (None, 10));
+        assert!(evidence_page(&a, 5, 999_999, None).unwrap_err().contains("past the end"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_number_with_no_saved_analysis_is_refused() {
+        let d = dir("none");
+        std::fs::write(d.join("analyses/analysis-9.stdout.json"), "{}").unwrap();
+        assert!(evidence_size(&d.join("analyses"), 9).unwrap_err().contains("no saved analysis 9"));
+        assert!(evidence_page(&d.join("analyses"), 9, 0, None).unwrap_err().contains("no saved analysis 9"));
+        assert!(evidence_size(&d.join("missing"), 9).unwrap_err().contains("no saved analysis 9"));
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn a_link_or_a_hard_link_in_the_analyses_folder_is_not_read() {
+        let d = dir("links");
+        std::fs::write(d.join("secret"), "SECRET").unwrap();
+        std::os::unix::fs::symlink(d.join("secret"), d.join("analyses/analysis-1.json")).unwrap();
+        std::fs::hard_link(d.join("secret"), d.join("analyses/analysis-2.json")).unwrap();
+        for number in [1, 2] {
+            let error = evidence_page(&d.join("analyses"), number, 0, None).unwrap_err();
+            assert!(error.contains("link") || error.contains("not a file"), "{number}: {error}");
+        }
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn find_jumps_to_the_word_and_shows_what_leads_up_to_it() {
+        let d = dir("find");
+        let text = format!("{}ipc-ping{}ipc-ping{}", "a".repeat(40_000), "b".repeat(30_000), "c".repeat(100));
+        save(&d, 7, &text);
+        let a = d.join("analyses");
+        let first = evidence_page(&a, 7, 0, Some("ipc-ping")).unwrap();
+        assert_eq!(first.found_at, Some(40_000));
+        let page = first.page.unwrap();
+        assert_eq!(page.offset, 40_000 - FIND_LEAD_BYTES);
+        assert!(page.text[FIND_LEAD_BYTES as usize..].starts_with("ipc-ping"));
+        let second = evidence_page(&a, 7, 40_001, Some("ipc-ping")).unwrap();
+        assert_eq!(second.found_at, Some(70_008));
+        assert!(second.page.unwrap().offset >= 40_001, "a later search never goes back before where it was asked to start");
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn find_sees_a_word_that_lies_across_two_reads_and_says_when_there_is_none() {
+        let d = dir("border");
+        for before in [65_536 - 3, 65_536, 65_537, 131_072 - 1] {
+            save(&d, 8, &format!("{}needle{}", "a".repeat(before), "z".repeat(10)));
+            assert_eq!(evidence_page(&d.join("analyses"), 8, 0, Some("needle")).unwrap().found_at, Some(before as u64), "{before}");
+        }
+        let none = evidence_page(&d.join("analyses"), 8, 0, Some("haystack")).unwrap();
+        assert_eq!((none.found_at, none.page), (None, None));
+        assert!(none.total_bytes > 0);
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn the_model_is_told_what_read_evidence_takes() {
+        let d = read_evidence_tool_definition();
+        assert_eq!(d["function"]["name"], "read_evidence");
+        assert_eq!(d["function"]["parameters"]["required"], serde_json::json!(["analysis_id"]));
+        assert_eq!(d["function"]["parameters"]["properties"]["analysis_id"]["type"], "integer");
+        assert_eq!(d["function"]["parameters"]["properties"]["find"]["type"], "string");
+        assert!(d["function"]["parameters"]["properties"].get("path").is_none(), "a path is never taken");
     }
 }

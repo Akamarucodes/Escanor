@@ -16,6 +16,7 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
         ToolCall::WriteFile { .. } => !file_exists,
         ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
         ToolCall::ReadFile { .. } => true,
+        ToolCall::ReadEvidence { .. } => false,
     }
 }
 
@@ -95,6 +96,7 @@ impl ChatGrants {
             }
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => {}
             ToolCall::ReadFile { .. } => chats.entry(chat).or_default().read = true,
+            ToolCall::ReadEvidence { .. } => {}
         }
     }
 
@@ -110,6 +112,7 @@ impl ChatGrants {
             ToolCall::Analyze { path } => folder_key(path).is_some_and(|key| grant.folders.contains(&key)),
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
             ToolCall::ReadFile { .. } => grant.read,
+            ToolCall::ReadEvidence { .. } => false,
         }
     }
 
@@ -393,5 +396,30 @@ mod read_grant_tests {
         g.revoke_outside_text(1);
         assert!(g.covers(1, &read("a")), "reading again changes nothing on disk");
         assert!(!g.covers(1, &ToolCall::RunTests));
+    }
+}
+
+#[cfg(test)]
+mod evidence_grant_tests {
+    use super::*;
+
+    fn evidence(analysis: u64) -> ToolCall {
+        ToolCall::ReadEvidence { analysis, offset: 0, find: None }
+    }
+
+    #[test]
+    fn evidence_can_be_allowed_for_the_chat_one_analysis_at_a_time_and_never_for_good() {
+        assert!(offers_chat(&evidence(5), false));
+        assert!(!offers_always(&evidence(5)));
+        let g = ChatGrants::new();
+        g.grant(1, &evidence(5));
+        assert!(g.covers(1, &ToolCall::ReadEvidence { analysis: 5, offset: 32000, find: Some("x".into()) }));
+        assert!(!g.covers(1, &evidence(6)), "another analysis asks again");
+        assert!(!g.covers(2, &evidence(5)));
+        assert!(!g.covers(1, &ToolCall::ReadFile { path: "a".into(), offset: 0 }));
+        g.revoke_outside_text(1);
+        assert!(g.covers(1, &evidence(5)));
+        g.forget_chat(1);
+        assert!(!g.covers(1, &evidence(5)));
     }
 }

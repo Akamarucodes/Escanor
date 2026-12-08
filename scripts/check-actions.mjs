@@ -47,7 +47,7 @@ const LIST = [
 const checks = [
   ['rows keep the order and use readable tool and outcome labels', t(() => { const r = m.actionRows(LIST); return same(r.map((x) => x.tool), ['Write file', 'Forget', 'Run tests']) && same(r.map((x) => x.outcome), ['Allowed, ran', 'Denied', 'Allowed, failed']) && same(r.map((x) => x.kind), ['ran', 'denied', 'failed']); })],
   ['the time is local, as YYYY-MM-DD HH:MM', t(() => m.actionRows(LIST)[0].time === '2026-11-03 12:05')],
-  ['every tool Escanor has gets a label, an unknown tool shows its own name', t(() => same(['analyze_javascript_application', 'read_file', 'remember', 'mystery_tool'].map((n) => m.actionRows([{ tool: n, outcome: 'ran', created_ms: T0 }])[0].tool), ['Analyze app', 'Read file', 'Remember', 'mystery_tool']))],
+  ['every tool Escanor has gets a label, an unknown tool shows its own name', t(() => same(['analyze_javascript_application', 'read_file', 'read_evidence', 'remember', 'mystery_tool'].map((n) => m.actionRows([{ tool: n, outcome: 'ran', created_ms: T0 }])[0].tool), ['Analyze app', 'Read file', 'Read evidence', 'Remember', 'mystery_tool']))],
   ['entries that are not objects, have no tool or an unknown outcome are skipped', t(() => m.actionRows([null, 5, { outcome: 'ran' }, { tool: 'run_tests', outcome: 'maybe' }, LIST[0]]).length === 1)],
   ['anything that is not an array gives no rows', t(() => m.actionRows(undefined).length === 0 && m.actionRows({}).length === 0 && m.actionRows('x').length === 0)],
   ['an empty log says nothing has run and no longer claims that every tool asks first', t(() => { const b = render([]); return find(b, 'al-empty').length === 1 && /Nothing has run yet/.test(b.textContent) && !/every tool/i.test(b.textContent) && b.className === 'actionlog'; })],

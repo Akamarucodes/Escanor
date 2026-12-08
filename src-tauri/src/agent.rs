@@ -179,6 +179,7 @@ fn handle_call(
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::ReadFile { path, .. } => (path.clone(), None),
+        ToolCall::ReadEvidence { .. } => (String::new(), None),
     };
     let content = content.or_else(|| backend.details(&call));
     // A grant the user gave for this chat allows the call on its own: it is announced (so the log and the page see it) but nobody is asked.
@@ -339,6 +340,7 @@ pub const RUN_TESTS: &str = "run_tests";
 pub const REMEMBER: &str = "remember";
 pub const FORGET: &str = "forget";
 pub const READ_FILE: &str = "read_file";
+pub const READ_EVIDENCE: &str = "read_evidence";
 
 /// Tool definition the model sees for saving something the user asked it to remember.
 pub fn remember_tool_definition() -> serde_json::Value {
@@ -392,6 +394,7 @@ pub enum ToolCall {
     Remember { text: String },
     Forget { text: String },
     ReadFile { path: String, offset: u64 },
+    ReadEvidence { analysis: u64, offset: u64, find: Option<String> },
 }
 
 /// The tool name the model uses for `call`.
@@ -403,6 +406,7 @@ pub fn tool_name_of(call: &ToolCall) -> &'static str {
         ToolCall::Remember { .. } => REMEMBER,
         ToolCall::Forget { .. } => FORGET,
         ToolCall::ReadFile { .. } => READ_FILE,
+        ToolCall::ReadEvidence { .. } => "",
     }
 }
 
@@ -558,6 +562,7 @@ mod tests {
                 ToolCall::Remember { text } => text.clone(),
                 ToolCall::Forget { text } => text.clone(),
                 ToolCall::ReadFile { path, .. } => path.clone(),
+                ToolCall::ReadEvidence { analysis, .. } => analysis.to_string(),
             };
             self.ran.push(label);
             for p in self.progress.clone() {
@@ -681,6 +686,23 @@ mod tests {
         assert_eq!(fake.outside_calls, 1);
         assert_eq!(fake.ran, vec!["notes.txt".to_string()]);
         assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolFailed { id, error } if id == "2" && error == MEMORY_AFTER_TOOL_ERROR)), "{events:?}");
+    }
+
+    #[test]
+    fn reading_evidence_brings_in_outside_text_and_the_card_and_log_name_the_analysis() {
+        let mut fake = Fake::new(vec![
+            (vec![], vec![call("1", "read_evidence", r#"{"analysis_id":5}"#), call("2", "forget", r#"{"text":"x"}"#)]),
+            (vec!["done"], vec![]),
+        ]);
+        let (result, events) = run(&mut fake, 3);
+        assert!(result.is_ok());
+        assert_eq!(fake.outside_calls, 1);
+        assert_eq!(fake.ran, vec!["5".to_string()]);
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolFailed { id, error } if id == "2" && error == MEMORY_AFTER_TOOL_ERROR)), "{events:?}");
+        assert!(matches!(first_request(&events, "1"), AgentEvent::ToolRequest { name, path, .. } if name == "read_evidence" && path == "analysis 5"));
+        let mut recorder = ActionRecorder::new();
+        let actions: Vec<NewAction> = events.iter().filter_map(|e| recorder.observe(e)).collect();
+        assert_eq!((actions[0].tool.as_str(), actions[0].detail.as_str()), ("read_evidence", "analysis 5"));
     }
 
     #[test]
@@ -1918,5 +1940,37 @@ mod read_file_agent_tests {
     #[test]
     fn read_file_has_its_tool_name() {
         assert_eq!(tool_name_of(&read("a", 0)), "read_file");
+    }
+}
+
+#[cfg(test)]
+mod read_evidence_agent_tests {
+    use super::*;
+
+    fn evidence(analysis: u64, offset: u64, find: Option<&str>) -> ToolCall {
+        ToolCall::ReadEvidence { analysis, offset, find: find.map(String::from) }
+    }
+
+    #[test]
+    fn a_read_evidence_call_takes_a_number_and_optionally_where_to_start_and_what_to_find() {
+        assert_eq!(parse_tool_call("read_evidence", r#"{"analysis_id":1793170831000}"#), Ok(evidence(1793170831000, 0, None)));
+        assert_eq!(parse_tool_call("read_evidence", r#"{"analysis_id":5,"offset":16000,"find":"ipcMain"}"#), Ok(evidence(5, 16000, Some("ipcMain"))));
+        assert_eq!(parse_tool_call("read_evidence", r#"{"analysis_id":5,"offset":null,"find":null}"#), Ok(evidence(5, 0, None)));
+        assert_eq!(parse_tool_call("read_evidence", r#"{"analysis_id":5,"find":""}"#), Ok(evidence(5, 0, None)));
+    }
+
+    #[test]
+    fn a_read_evidence_call_never_takes_a_path_or_a_text_that_would_hide_on_the_card() {
+        let long = format!(r#"{{"analysis_id":5,"find":"{}"}}"#, "x".repeat(201));
+        for bad in [r#"{}"#, r#"{"analysis_id":"5"}"#, r#"{"analysis_id":"../keys"}"#, r#"{"path":"/etc/hosts"}"#, r#"{"analysis_id":-1}"#,
+                    r#"{"analysis_id":5,"find":7}"#, r#"{"analysis_id":5,"find":"a\nb"}"#, "{\"analysis_id\":5,\"find\":\"a\u{202E}b\"}", long.as_str()] {
+            let error = parse_tool_call("read_evidence", bad).unwrap_err();
+            assert!(!error.contains("unknown tool"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn read_evidence_has_its_tool_name() {
+        assert_eq!(tool_name_of(&evidence(5, 0, None)), "read_evidence");
     }
 }
