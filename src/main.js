@@ -3,6 +3,7 @@ import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
 import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { renderMarkdown } from "./markdown.js";
+import { createLinkCopy } from "./link-ctl.js";
 import { renderOverlay } from "./overlay.js";
 import { renderVoicePanel } from "./voice-ui.js";
 import { createVoiceController } from "./voice-ctl.js";
@@ -364,9 +365,15 @@ import { createMicController } from "./mic-ctl.js";
       .catch(function (err) { run.fail(err); });
   }
 
+  /* links never open here; the Copy button next to one puts its address on the clipboard (link-ctl.js) */
+  var copyLink = createLinkCopy({
+    clipboard: navigator.clipboard,
+    setTimeout: function (fn, ms) { return setTimeout(fn, ms); }, clearTimeout: function (id) { clearTimeout(id); }
+  });
   $("msgs").addEventListener("click", function (e) {
     var a = e.target && e.target.closest ? e.target.closest("a") : null;
     if (a) e.preventDefault();
+    copyLink(e.target);
   });
 
   /* a new message or a mic take starts from a clean orb: no tool diamond and no status text */

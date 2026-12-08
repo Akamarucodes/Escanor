@@ -19,6 +19,38 @@ function findItalicEnd(s, i) {
   return -1;
 }
 
+// How far a link label and a link address are scanned. Like ITALIC_REACH, this keeps unfinished links cheap while streaming.
+var LABEL_REACH = 1000;
+var ADDRESS_REACH = 2048;
+
+// The label may hold brackets only in pairs, so "see [1] and [docs](...)" makes a link of "docs" alone.
+function pairedBrackets(label) {
+  var depth = 0;
+  for (var j = 0; j < label.length; j++) {
+    if (label[j] === "[") depth++;
+    else if (label[j] === "]" && --depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+// The address ends at the first ")" that does not close a "(" of its own, so Wikipedia style addresses stay whole.
+function findAddressEnd(s, from) {
+  var depth = 0;
+  var limit = Math.min(s.length, from + ADDRESS_REACH);
+  for (var j = from; j < limit; j++) {
+    if (s[j] === "(") depth++;
+    else if (s[j] === ")") { if (depth === 0) return j; depth--; }
+    else if (isSpace(s[j])) return -1;
+  }
+  return -1;
+}
+
+// The address as the browser reads it: a look-alike host becomes punycode and hidden direction characters become %XX.
+// This is what is shown and copied. null when the browser cannot read it.
+function realAddress(href) {
+  try { return new URL(href).href; } catch (e) { return null; }
+}
+
 export function parseInline(s) {
   var out = [];
   var buf = "";
@@ -40,11 +72,11 @@ export function parseInline(s) {
       if (e > 0) { flush(); out.push({ t: "i", kids: parseInline(s.slice(i + 1, e)) }); i = e + 1; continue; }
     } else if (ch === "[") {
       var close = s.indexOf("](", i + 1);
-      if (close > i + 1) {
-        var end = s.indexOf(")", close + 2);
+      if (close > i + 1 && close - i <= LABEL_REACH && pairedBrackets(s.slice(i + 1, close))) {
+        var end = findAddressEnd(s, close + 2);
         if (end > close + 2) {
           var href = s.slice(close + 2, end);
-          if (/^https?:\/\/\S+$/i.test(href)) {
+          if (/^https?:\/\/\S+$/i.test(href) && realAddress(href)) {
             flush();
             out.push({ t: "a", v: s.slice(i + 1, close), href: href });
             i = end + 1;
@@ -126,6 +158,25 @@ function textWithBreaks(parent, s, d) {
   });
 }
 
+// Links never open inside Escanor, so the address is written out (unless the label is exactly that) with a button to copy it.
+// The click is handled once for the whole chat (link-ctl.js), because a streamed reply is redrawn on every chunk.
+function addressInto(parent, n, d) {
+  var address = realAddress(n.href);
+  if (n.v !== address && n.v + "/" !== address) {
+    var shown = d.createElement("span");
+    shown.className = "md-url";
+    shown.textContent = address;
+    parent.appendChild(shown);
+  }
+  var copy = d.createElement("button");
+  copy.className = "md-copy";
+  copy.setAttribute("type", "button");
+  copy.setAttribute("data-url", address);
+  copy.setAttribute("aria-label", "Copy link address: " + address);
+  copy.textContent = "Copy";
+  parent.appendChild(copy);
+}
+
 function inlineInto(parent, nodes, d) {
   nodes.forEach(function (n) {
     if (n.t === "b") { var b = d.createElement("strong"); inlineInto(b, n.kids, d); parent.appendChild(b); }
@@ -137,6 +188,7 @@ function inlineInto(parent, nodes, d) {
       a.setAttribute("rel", "noopener noreferrer");
       a.textContent = n.v;
       parent.appendChild(a);
+      addressInto(parent, n, d);
     } else textWithBreaks(parent, n.v, d);
   });
 }

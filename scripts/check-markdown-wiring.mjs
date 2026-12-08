@@ -20,7 +20,7 @@ const checks = [
   ['styles.css: links (.md a)', css.includes('.md a {')],
   ['styles.css: horizontal rules (.md hr)', css.includes('.md hr {')],
   ['styles.css: the old .msg.bot p margin rule is gone', !css.includes('.msg.bot p { margin: 0; }')],
-  ['main.js: builds the copy handler from src/link-ctl.js with the real clipboard and timers', /import\s*\{\s*createLinkCopy\s*\}\s*from\s*"\.\/link-ctl\.js"/.test(main) && /createLinkCopy\(\{\s*clipboard:\s*navigator\.clipboard,[^}]*setTimeout[^}]*clearTimeout/.test(main)],
+  ['main.js: builds the copy handler from src/link-ctl.js with the real clipboard and timers', /import\s*\{\s*createLinkCopy\s*\}\s*from\s*"\.\/link-ctl\.js"/.test(main) && /createLinkCopy\(\{\s*clipboard:\s*navigator\.clipboard,\s*setTimeout:[\s\S]{0,120}clearTimeout:/.test(main)],
   ['main.js: a click inside #msgs is handed to the copy handler', /\$\("msgs"\)\.addEventListener\("click"[\s\S]{0,300}copyLink\(e\.target\)/.test(main)],
   ['styles.css: the shown address is styled and read left to right on its own', /\.md \.md-url \{[^}]*direction: ltr;[^}]*unicode-bidi: isolate;/.test(css)],
   ['styles.css: a link label cannot reorder the address after it', /\.md a \{[^}]*unicode-bidi: isolate;/.test(css)],

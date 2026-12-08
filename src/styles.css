@@ -132,7 +132,10 @@ button { cursor: pointer; }
 .md :not(pre) > code { background: var(--void); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
 .md pre code { white-space: pre; }
 .md hr { border: 0; border-top: 1px solid var(--line); height: 0; }
-.md a { color: var(--glow); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
+.md a { color: var(--glow); text-decoration: underline; text-underline-offset: 2px; cursor: default; unicode-bidi: isolate; }
+.md .md-url { margin-left: 6px; font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-dim); overflow-wrap: anywhere; direction: ltr; unicode-bidi: isolate; }
+.md .md-copy { margin-left: 6px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 0 7px; vertical-align: baseline; user-select: none; -webkit-user-select: none; }
+.md .md-copy:hover { border-color: var(--glow-soft); color: var(--glow); }
 .tool { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start; max-width: 100%; font-family: var(--font-mono); font-size: 12px; color: var(--ink-dim); background: var(--void); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
 .tool .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--glow); flex: 0 0 auto; animation: blink 1s infinite; }
 .tool.done .dot { background: var(--ok); animation: none; }
