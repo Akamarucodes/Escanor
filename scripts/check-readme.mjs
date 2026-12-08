@@ -105,6 +105,7 @@ const checks = [
   ['the README says the analyse card also offers Always allow this folder, which is saved on your Mac for that exact folder, and that it is only for analyses', /Always allow this folder/.test(readme) && /Always allow this folder[^.]*(exact folder|that folder)/i.test(readme) && /(saved|kept)[^.]*(database|on your Mac)/i.test(readme.slice(readme.indexOf('Always allow this folder')))],
   ['the README says reading a file needs the Allow card, reaches only this chat\'s folder, and that Permissions can block it', /Read a file/.test(readme) && /read[^.]*only[^.]*this chat's (sandbox )?folder/i.test(readme) && /Write file, Read file, Read evidence, Run tests/.test(readme)],
   ['the README says the model can read the saved evidence of an analysis by its number, never by a path, behind the Allow card', /saved evidence of an analysis[^.]*by (its )?number/i.test(readme) && /never (by )?a path/i.test(readme)],
+  ['the README says a link in a reply never opens, shows its real address and has a Copy button', /\| Links \|[^\n]*never open[^\n]*real address[^\n]*Copy/i.test(readme)],
 ];
 
 let failed = 0;

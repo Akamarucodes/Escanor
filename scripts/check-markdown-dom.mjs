@@ -53,6 +53,14 @@ const checks = [
   ['a javascript: link makes no a element and stays visible as text', t(() => { const s = '[a](javascript:alert(1))'; const b = R(s); return !all(b).some((n) => n.tag === 'a') && b.textContent === s; })],
   ['rendering twice replaces the old content', t(() => { const doc = makeDoc(); const box = doc.createElement('div'); m.renderMarkdown(box, 'first', doc); m.renderMarkdown(box, 'second', doc); return box.children.length === 1 && box.textContent === 'second'; })],
   ['markdown.js never uses innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(src)],
+  ['a link shows its real address after the label', t(() => { const p = R('[docs](https://x.com/a)').children[0]; const u = p.children.find((n) => n.className === 'md-url'); return p.children[0].tag === 'a' && p.children[0].textContent === 'docs' && !!u && u.textContent === 'https://x.com/a' && p.children.indexOf(u) === 1; })],
+  ['a link gets a Copy button that holds the address', t(() => { const b = all(R('[docs](https://x.com/a)')).find((n) => n.tag === 'button'); return !!b && b.className === 'md-copy' && b.attrs.type === 'button' && b.attrs['data-url'] === 'https://x.com/a' && b.textContent === 'Copy' && /https:\/\/x\.com\/a/.test(b.attrs['aria-label'] || ''); })],
+  ['a label that pretends to be another address still shows where the link goes', t(() => all(R('[https://apple.com](https://evil.example/)')).some((n) => n.className === 'md-url' && n.textContent === 'https://evil.example/'))],
+  ['a look-alike host is shown and copied in its punycode form', t(() => { const n = all(R('[a](https://аpple.com)')); return n.some((x) => x.className === 'md-url' && x.textContent === 'https://xn--pple-43d.com/') && n.some((x) => x.tag === 'button' && x.attrs['data-url'] === 'https://xn--pple-43d.com/'); })],
+  ['a look-alike address used as its own label still shows the punycode form', t(() => all(R('[https://аpple.com](https://аpple.com)')).some((x) => x.className === 'md-url' && x.textContent === 'https://xn--pple-43d.com/'))],
+  ['direction-override characters in an address are shown encoded', t(() => { const u = all(R('[a](https://x.com/‮gpj.exe)')).find((x) => x.className === 'md-url'); return !!u && u.textContent === 'https://x.com/%E2%80%AEgpj.exe'; })],
+  ['a label that is already the address is not repeated, and still has Copy', t(() => ['[https://x.com/a](https://x.com/a)', '[https://x.com](https://x.com)'].every((s) => { const n = all(R(s)); return !n.some((x) => x.className === 'md-url') && n.filter((x) => x.tag === 'button').length === 1; }))],
+  ['a javascript: link gets no Copy button', t(() => !all(R('[a](javascript:alert(1))')).some((n) => n.tag === 'button'))],
 ];
 
 let failed = 0;

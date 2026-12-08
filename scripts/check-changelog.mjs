@@ -67,6 +67,8 @@ const checks = [
   ['the 0.2.2 section cites the commits of the three changes (c2a9627, 628f3a4, 3134e9b)', (() => { const u = section('0.2.2'); return ['c2a9627', '628f3a4', '3134e9b'].every((h) => u.includes(h)); })()],
   ['it contains no email address', !/[\w.+-]+@[\w-]+\.[\w.-]+/.test(text)],
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
+  ['the Unreleased section records under Added that a link in a reply shows its real address with a Copy button', (() => { const a = unreleasedText.slice(unreleasedText.indexOf('### Added')).split('\n### ')[0]; return a.split('\n').some((l) => /link/i.test(l) && /real address/i.test(l) && /Copy button/.test(l)); })()],
+  ['the Unreleased section records under Fixed that a link address with parentheses is no longer cut off, and that a [1] before a link is no longer swallowed by it', (() => { const f = (unreleasedText.split('### Fixed')[1] || '').split('\n### ')[0]; return /parenthes[ei]s/i.test(f) && /\[1\]/.test(f); })()],
   ['package.json lists this check as check:changelog', /"check:changelog":\s*"node scripts\/check-changelog\.mjs"/.test(pkg)],
 ];
 

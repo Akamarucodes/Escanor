@@ -47,6 +47,15 @@ const checks = [
   ['raw html stays plain text', t(() => same(P('<script>alert(1)</script>')[0].inline, [tx('<script>alert(1)</script>')]))],
   ['an https link becomes a link', t(() => same(P('[a](https://x.com)')[0].inline, [{ t: 'a', v: 'a', href: 'https://x.com' }]))],
   ['a javascript: link stays plain text', t(() => { const i = P('[a](javascript:alert(1))')[0].inline; return i.every((n) => n.t === 'text') && i.map((n) => n.v).join('') === '[a](javascript:alert(1))'; })],
+  ['a link address with parentheses keeps its closing one (Wikipedia style)', t(() => same(P('[w](https://en.wikipedia.org/wiki/Rust_(language))')[0].inline, [{ t: 'a', v: 'w', href: 'https://en.wikipedia.org/wiki/Rust_(language)' }]))],
+  ['nested parentheses in a link address are kept', t(() => P('[a](https://x.com/a_(b_(c)))')[0].inline[0].href === 'https://x.com/a_(b_(c))')],
+  ['a link inside brackets of a sentence does not swallow the sentence bracket', t(() => same(P('(see [a](https://x.com))')[0].inline, [tx('(see '), { t: 'a', v: 'a', href: 'https://x.com' }, tx(')')]))],
+  ['an address whose parenthesis never closes stays plain text', t(() => same(P('[a](https://x.com/a(b)')[0].inline, [tx('[a](https://x.com/a(b)')]))],
+  ['a citation like [1] before a link stays text and is not part of the link label', t(() => same(P('see [1] and [docs](https://x.com)')[0].inline, [tx('see [1] and '), { t: 'a', v: 'docs', href: 'https://x.com' }]))],
+  ['brackets that pair up inside a link label stay in the label', t(() => same(P('[arr[0] docs](https://x.com)')[0].inline, [{ t: 'a', v: 'arr[0] docs', href: 'https://x.com' }]))],
+  ['a stray [ before a link stays text', t(() => same(P('a [b [c](https://x.com)')[0].inline, [tx('a [b '), { t: 'a', v: 'c', href: 'https://x.com' }]))],
+  ['an address the browser cannot read stays plain text', t(() => same(P('[a](https://[)')[0].inline, [tx('[a](https://[)')]))],
+  ['a long run of unfinished links parses in under 1.5 seconds', t(() => { const t0 = Date.now(); P('[a]('.repeat(20000)); P('['.repeat(60000) + '](https://x.com)'); P('[a](https://x.com/' + '('.repeat(60000)); return Date.now() - t0 < 1500; })],
 ];
 
 let failed = 0;
