@@ -3,10 +3,11 @@ export const WRITE_FILE = "write_file";
 export const RUN_TESTS = "run_tests";
 export const REMEMBER = "remember";
 export const FORGET = "forget";
+export const READ_FILE = "read_file";
 
 export function toolLabel(name, path) {
   if (name === RUN_TESTS) return RUN_TESTS;
-  if (name === WRITE_FILE) return WRITE_FILE + " · " + String(path || "");
+  if (name === WRITE_FILE || name === READ_FILE) return name + " · " + String(path || "");
   var parts = String(path || "").split("/").filter(Boolean);
   var last = parts.length ? parts[parts.length - 1] : "";
   return last ? name + " · " + last : String(name || "");
@@ -15,6 +16,7 @@ export function toolLabel(name, path) {
 export function statusFor(name) {
   if (name === ANALYZE) return "ANALYZING...";
   if (name === WRITE_FILE) return "WRITING FILE...";
+  if (name === READ_FILE) return "READING FILE...";
   if (name === RUN_TESTS) return "RUNNING TESTS...";
   if (name === REMEMBER) return "SAVING TO MEMORY...";
   if (name === FORGET) return "REMOVING FROM MEMORY...";
@@ -22,7 +24,7 @@ export function statusFor(name) {
 }
 
 /* The line an Allow card shows when its chat holds text the user did not write (the app marks the request with outside: true). */
-export const OUTSIDE_NOTE = "This chat contains text that you did not write: an attached file or image, an analysis or a test output. Look at what is asked here before you allow it, because that text can steer what Escanor asks for.";
+export const OUTSIDE_NOTE = "This chat contains text that you did not write: an attached file or image, an analysis, a test output or a file Escanor read. Look at what is asked here before you allow it, because that text can steer what Escanor asks for.";
 
 export function approvalView(req) {
   var view = approvalBody(req);
@@ -41,6 +43,11 @@ function approvalBody(req) {
     return { title: "Escanor wants to write this file in this chat's sandbox folder", path: path,
       content: typeof req.content === "string" ? req.content : "",
       note: "If a file already exists at this path it will be replaced. The full content is shown below; nothing is written until you allow it." };
+  }
+  if (name === READ_FILE) {
+    return { title: "Escanor wants to read this file in this chat's sandbox folder", path: path,
+      content: req && typeof req.content === "string" && req.content ? req.content : null,
+      note: "The text of the file is sent to the model so it can use it. Only files in this chat's folder can be read. Nothing is read until you allow it." };
   }
   if (name === RUN_TESTS) {
     return { title: "Escanor wants to run the tests in this chat's sandbox folder", path: "",
@@ -69,6 +76,7 @@ function inFolder(folder) {
 export function doneLabel(name, path, summary) {
   var base = toolLabel(name, path);
   if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created") + inFolder(summary.folder);
+  if (name === READ_FILE && summary && typeof summary.text === "string") return base + " · read";
   if (name === RUN_TESTS && summary && typeof summary.passed === "boolean") return base + (summary.passed ? " · passed" : " · failed");
   if (name === REMEMBER && summary && summary.saved === true) return base + " · saved";
   if (name === FORGET && summary && typeof summary.forgotten === "boolean") return base + (summary.forgotten ? " · forgotten" : " · not found");

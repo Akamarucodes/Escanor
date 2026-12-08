@@ -1,5 +1,6 @@
 //! What the user allowed "for this chat" (p97). Grants are kept in memory only, so quitting Escanor ends them, and deleting a chat
-//! ends that chat's grants. A grant covers one tool in one chat: writing new files, running the tests, or analysing one exact folder.
+//! ends that chat's grants. A grant covers one tool in one chat: writing new files, reading the chat's files, running the tests,
+//! or analysing one exact folder.
 //! Remembering and forgetting a fact can only be allowed once, and replacing a file that exists can only be allowed once.
 
 use crate::agent::ToolCall;
@@ -14,7 +15,7 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
         ToolCall::Analyze { .. } | ToolCall::RunTests => true,
         ToolCall::WriteFile { .. } => !file_exists,
         ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
-        ToolCall::ReadFile { .. } => false,
+        ToolCall::ReadFile { .. } => true,
     }
 }
 
@@ -53,6 +54,8 @@ pub fn has_attachment(messages: &[ChatMessage]) -> bool {
 struct ChatGrant {
     write: bool,
     tests: bool,
+    /// Reading the files of this chat's folder. Outside text does not end it: reading changes nothing.
+    read: bool,
     /// Folders the user allowed for analysis, as canonical paths: the same folder, never one inside or around it.
     folders: HashSet<PathBuf>,
     /// True once text the user did not write has entered the chat (since Escanor started).
@@ -91,7 +94,7 @@ impl ChatGrants {
                 }
             }
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => {}
-            ToolCall::ReadFile { .. } => {}
+            ToolCall::ReadFile { .. } => chats.entry(chat).or_default().read = true,
         }
     }
 
@@ -106,7 +109,7 @@ impl ChatGrants {
             ToolCall::RunTests => grant.tests,
             ToolCall::Analyze { path } => folder_key(path).is_some_and(|key| grant.folders.contains(&key)),
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
-            ToolCall::ReadFile { .. } => false,
+            ToolCall::ReadFile { .. } => grant.read,
         }
     }
 

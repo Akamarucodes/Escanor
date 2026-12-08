@@ -147,7 +147,7 @@ fn end_stopped(emit: &mut dyn FnMut(AgentEvent)) -> Result<(), String> {
 }
 
 /// What the model is told when it asks to remember or forget something after another tool ran in the same answer.
-/// An analysis or a test run brings in text the user did not write, and saved facts are read back in every later chat,
+/// An analysis, a test run or a file read brings in text the user did not write, and saved facts are read back in every later chat,
 /// so the memory tools wait for the user's next message.
 pub const MEMORY_AFTER_TOOL_ERROR: &str = "remember and forget are not available after another tool has run in the same answer, because that tool brought in text the user did not write; ask the user to say it in a new message";
 
@@ -178,7 +178,7 @@ fn handle_call(
         ToolCall::RunTests => (String::new(), None),
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
-        ToolCall::ReadFile { .. } => (String::new(), None),
+        ToolCall::ReadFile { path, .. } => (path.clone(), None),
     };
     let content = content.or_else(|| backend.details(&call));
     // A grant the user gave for this chat allows the call on its own: it is announced (so the log and the page see it) but nobody is asked.
@@ -196,7 +196,7 @@ fn handle_call(
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
     }
-    if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests) {
+    if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests | ToolCall::ReadFile { .. }) {
         *outside_text = true;
         backend.outside_text_entered();
     }
@@ -402,7 +402,7 @@ pub fn tool_name_of(call: &ToolCall) -> &'static str {
         ToolCall::RunTests => RUN_TESTS,
         ToolCall::Remember { .. } => REMEMBER,
         ToolCall::Forget { .. } => FORGET,
-        ToolCall::ReadFile { .. } => "",
+        ToolCall::ReadFile { .. } => READ_FILE,
     }
 }
 
@@ -441,6 +441,19 @@ pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> 
                 .and_then(Value::as_str)
                 .ok_or_else(|| "tool arguments need a string \"text\"".to_string())?;
             Ok(ToolCall::Forget { text: text.to_string() })
+        }
+        READ_FILE => {
+            let v: Value = serde_json::from_str(arguments)
+                .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+            let path = v
+                .get("path")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "tool arguments need a string \"path\"".to_string())?;
+            let offset = match v.get("offset") {
+                None | Some(Value::Null) => 0,
+                Some(n) => n.as_u64().ok_or_else(|| "\"offset\" must be a whole number of 0 or more".to_string())?,
+            };
+            Ok(ToolCall::ReadFile { path: path.to_string(), offset })
         }
         other => Err(format!("unknown tool {other}")),
     }

@@ -1,5 +1,8 @@
 //! Reading text for the model, one page at a time. `read_file` can read only a file in this chat's sandbox folder.
 
+use crate::sandbox::{check_chat_folder, resolve_in_sandbox};
+use std::io::{Read, Seek, SeekFrom};
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
 /// The most bytes of text one call hands to the model.
@@ -15,13 +18,84 @@ pub struct Page {
 }
 
 /// Reads one page of the file `relative` in the chat folder `root`, starting at byte `offset`.
-pub fn read_file_page(_root: &Path, _relative: &str, _offset: u64) -> Result<Page, String> {
-    Err("not implemented".to_string())
+/// The same path rules as for writing apply (`resolve_in_sandbox`): nothing outside the folder, no hidden names, no links.
+/// A file with a second name on disk (a hard link) is refused too, because that name can be anywhere.
+pub fn read_file_page(root: &Path, relative: &str, offset: u64) -> Result<Page, String> {
+    check_chat_folder(root)?;
+    let missing = || format!("there is no file {relative:?} in this chat's sandbox folder; files written in other chats are in their own folders");
+    if std::fs::symlink_metadata(root).is_err() {
+        return Err(missing());
+    }
+    let path = resolve_in_sandbox(root, relative)?;
+    let before = std::fs::symlink_metadata(&path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { format!("cannot read {relative}: {e}") })?;
+    if !before.is_file() {
+        return Err(format!("{relative} is not a file"));
+    }
+    if before.nlink() != 1 {
+        return Err(format!("{relative} has a second name on disk (a hard link), so it is not read"));
+    }
+    let file = std::fs::File::open(&path).map_err(|e| format!("cannot open {relative}: {e}"))?;
+    let after = file.metadata().map_err(|e| format!("cannot read {relative}: {e}"))?;
+    // What was opened must be the file that was just checked, not something put in its place in between.
+    if (after.dev(), after.ino()) != (before.dev(), before.ino()) {
+        return Err(format!("{relative} changed while it was being opened, so it was not read"));
+    }
+    page_of(file, after.len(), offset, relative)
+}
+
+/// One page of at most `READ_PAGE_BYTES` bytes of UTF-8 text. A page starts and ends between characters.
+fn page_of(mut file: std::fs::File, total: u64, offset: u64, name: &str) -> Result<Page, String> {
+    if offset > 0 && offset >= total {
+        return Err(format!("offset {offset} is past the end of {name} ({total} bytes)"));
+    }
+    let fail = |e: std::io::Error| format!("cannot read {name}: {e}");
+    file.seek(SeekFrom::Start(offset)).map_err(fail)?;
+    // Room for the page, up to 3 bytes of a character the offset fell into, and one byte to see where the next one starts.
+    let mut bytes = Vec::new();
+    file.take(READ_PAGE_BYTES as u64 + 4).read_to_end(&mut bytes).map_err(fail)?;
+    let inside = |b: &u8| b & 0xC0 == 0x80;
+    let skipped = if offset == 0 { 0 } else { bytes.iter().take(3).take_while(|b| inside(b)).count() };
+    let rest = &bytes[skipped..];
+    let mut end = rest.len().min(READ_PAGE_BYTES);
+    if end < rest.len() {
+        while end > 0 && inside(&rest[end]) {
+            end -= 1;
+        }
+    }
+    let chunk = &rest[..end];
+    let not_text = || format!("{name} is not a UTF-8 text file, so it is not read");
+    if chunk.contains(&0) {
+        return Err(not_text());
+    }
+    let text = std::str::from_utf8(chunk).map_err(|_| not_text())?.to_string();
+    let start = offset + skipped as u64;
+    let next = start + end as u64;
+    Ok(Page { offset: start, next_offset: (end > 0 && next < total).then_some(next), total_bytes: total, text })
 }
 
 /// Tool definition the model sees for reading a file of this chat's folder.
 pub fn read_file_tool_definition() -> serde_json::Value {
-    serde_json::json!({})
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "read_file",
+            "description": "Read a text file inside this chat's sandbox folder, for example one you wrote earlier. The path is relative to the sandbox, like the paths of write_file. At most 16000 bytes come back per call; when next_offset is not null, call again with it as offset. Files of other chats and files anywhere else on the computer cannot be read. The user must approve the read.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Path relative to the sandbox folder, for example src/add.js"
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "The byte to start at; leave it out to start at the beginning"
+                    }
+                },
+                "required": ["path"]
+            }
+        }
+    })
 }
 
 #[cfg(test)]
