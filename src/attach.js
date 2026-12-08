@@ -206,6 +206,14 @@ function hideImages(t) {
 /* what the model is told after a saved reply that was cut off (P92), so it does not take half an answer for a whole one */
 var CUT_MARK = "[This reply is incomplete: it was cut off before it finished.]";
 
+/* The one line the model is told about the analysis a reply holds, so that a later message can still read its evidence ("" when there is none).
+   Only the digits of the saved file's name are used: nothing from the analysed software gets into the history this way. */
+function analysisMark(ev) {
+  var path = ev && ev.bundle && typeof ev.bundle.path === "string" ? ev.bundle.path : "";
+  var found = /(?:^|\/)analysis-(\d{1,16})\.json$/.exec(path);
+  return found ? "[Saved analysis " + found[1] + ": read_evidence can read its details.]" : "";
+}
+
 export function buildHistory(msgs, budget) {
   var limit = typeof budget === "number" ? budget : HISTORY_ATTACH_BUDGET;
   var out = new Array(msgs.length), used = 0, newestKept = false, imageAt = -1, i;
@@ -215,6 +223,8 @@ export function buildHistory(msgs, budget) {
   for (i = msgs.length - 1; i >= 0; i--) {
     var m = msgs[i], content = m.t;
     if (m.r !== "u" && m.ev && m.ev.cut) content = (m.t ? m.t + "\n\n" : "") + CUT_MARK;
+    var mark = m.r !== "u" ? analysisMark(m.ev) : "";
+    if (mark) content = (content ? content + "\n\n" : "") + mark;
     if (m.r === "u") {
       var files = splitMessage(m.t).files;
       if (files.length) {

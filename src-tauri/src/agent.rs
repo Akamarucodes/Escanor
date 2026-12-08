@@ -179,7 +179,7 @@ fn handle_call(
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::ReadFile { path, .. } => (path.clone(), None),
-        ToolCall::ReadEvidence { .. } => (String::new(), None),
+        ToolCall::ReadEvidence { analysis, .. } => (format!("analysis {analysis}"), None),
     };
     let content = content.or_else(|| backend.details(&call));
     // A grant the user gave for this chat allows the call on its own: it is announced (so the log and the page see it) but nobody is asked.
@@ -197,7 +197,7 @@ fn handle_call(
         emit(AgentEvent::ToolDenied { id: id.to_string() });
         return "The user denied permission to run this tool.".to_string();
     }
-    if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests | ToolCall::ReadFile { .. }) {
+    if matches!(call, ToolCall::Analyze { .. } | ToolCall::RunTests | ToolCall::ReadFile { .. } | ToolCall::ReadEvidence { .. }) {
         *outside_text = true;
         backend.outside_text_entered();
     }
@@ -406,7 +406,18 @@ pub fn tool_name_of(call: &ToolCall) -> &'static str {
         ToolCall::Remember { .. } => REMEMBER,
         ToolCall::Forget { .. } => FORGET,
         ToolCall::ReadFile { .. } => READ_FILE,
-        ToolCall::ReadEvidence { .. } => "",
+        ToolCall::ReadEvidence { .. } => READ_EVIDENCE,
+    }
+}
+
+/// The most characters `read_evidence` may look for.
+const MAX_FIND_CHARS: usize = 200;
+
+/// The optional `offset` argument of the read tools: 0 when it is left out.
+fn optional_offset(arguments: &Value) -> Result<u64, String> {
+    match arguments.get("offset") {
+        None | Some(Value::Null) => Ok(0),
+        Some(n) => n.as_u64().ok_or_else(|| "\"offset\" must be a whole number of 0 or more".to_string()),
     }
 }
 
@@ -453,11 +464,29 @@ pub fn parse_tool_call(name: &str, arguments: &str) -> Result<ToolCall, String> 
                 .get("path")
                 .and_then(Value::as_str)
                 .ok_or_else(|| "tool arguments need a string \"path\"".to_string())?;
-            let offset = match v.get("offset") {
-                None | Some(Value::Null) => 0,
-                Some(n) => n.as_u64().ok_or_else(|| "\"offset\" must be a whole number of 0 or more".to_string())?,
-            };
+            let offset = optional_offset(&v)?;
             Ok(ToolCall::ReadFile { path: path.to_string(), offset })
+        }
+        READ_EVIDENCE => {
+            let v: Value = serde_json::from_str(arguments)
+                .map_err(|e| format!("tool arguments are not valid JSON: {e}"))?;
+            let analysis = v
+                .get("analysis_id")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| "tool arguments need \"analysis_id\", the number of a saved analysis".to_string())?;
+            let offset = optional_offset(&v)?;
+            let find = match v.get("find") {
+                None | Some(Value::Null) => None,
+                Some(text) => {
+                    let text = text.as_str().ok_or_else(|| "\"find\" must be text".to_string())?;
+                    // The word is shown on the Allow card, so nothing in it may hide or reorder what the card says.
+                    if text.chars().count() > MAX_FIND_CHARS || text.chars().any(|c| c.is_control() || crate::sandbox::is_invisible_or_direction(c)) {
+                        return Err(format!("\"find\" must be at most {MAX_FIND_CHARS} visible characters on one line"));
+                    }
+                    (!text.is_empty()).then(|| text.to_string())
+                }
+            };
+            Ok(ToolCall::ReadEvidence { analysis, offset, find })
         }
         other => Err(format!("unknown tool {other}")),
     }

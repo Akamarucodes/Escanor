@@ -84,10 +84,11 @@ pub const ALWAYS_TOOLS: [&str; 1] = ["analyze_javascript_application"];
 pub const MAX_ALWAYS_FOLDER_CHARS: usize = 1000;
 
 /// Every tool, in the order Settings > Permissions lists them. Any of them can be set to Blocked.
-pub const BLOCKABLE_TOOLS: [&str; 6] = [
+pub const BLOCKABLE_TOOLS: [&str; 7] = [
     crate::agent::TOOL_NAME,
     crate::agent::WRITE_FILE,
     crate::agent::READ_FILE,
+    crate::agent::READ_EVIDENCE,
     crate::agent::RUN_TESTS,
     crate::agent::REMEMBER,
     crate::agent::FORGET,

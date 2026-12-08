@@ -7,6 +7,7 @@ var TOOL_LABELS = {
   analyze_javascript_application: "Analyze app",
   write_file: "Write file",
   read_file: "Read file",
+  read_evidence: "Read evidence",
   run_tests: "Run tests",
   remember: "Remember",
   forget: "Forget"

@@ -1,6 +1,6 @@
 //! What the user allowed "for this chat" (p97). Grants are kept in memory only, so quitting Escanor ends them, and deleting a chat
 //! ends that chat's grants. A grant covers one tool in one chat: writing new files, reading the chat's files, running the tests,
-//! or analysing one exact folder.
+//! analysing one exact folder, or reading the evidence of one saved analysis.
 //! Remembering and forgetting a fact can only be allowed once, and replacing a file that exists can only be allowed once.
 
 use crate::agent::ToolCall;
@@ -16,7 +16,7 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
         ToolCall::WriteFile { .. } => !file_exists,
         ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
         ToolCall::ReadFile { .. } => true,
-        ToolCall::ReadEvidence { .. } => false,
+        ToolCall::ReadEvidence { .. } => true,
     }
 }
 
@@ -57,6 +57,8 @@ struct ChatGrant {
     tests: bool,
     /// Reading the files of this chat's folder. Outside text does not end it: reading changes nothing.
     read: bool,
+    /// The saved analyses whose Evidence may be read, by number: one grant per analysis.
+    evidence: HashSet<u64>,
     /// Folders the user allowed for analysis, as canonical paths: the same folder, never one inside or around it.
     folders: HashSet<PathBuf>,
     /// True once text the user did not write has entered the chat (since Escanor started).
@@ -96,7 +98,9 @@ impl ChatGrants {
             }
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => {}
             ToolCall::ReadFile { .. } => chats.entry(chat).or_default().read = true,
-            ToolCall::ReadEvidence { .. } => {}
+            ToolCall::ReadEvidence { analysis, .. } => {
+                chats.entry(chat).or_default().evidence.insert(*analysis);
+            }
         }
     }
 
@@ -112,7 +116,7 @@ impl ChatGrants {
             ToolCall::Analyze { path } => folder_key(path).is_some_and(|key| grant.folders.contains(&key)),
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
             ToolCall::ReadFile { .. } => grant.read,
-            ToolCall::ReadEvidence { .. } => false,
+            ToolCall::ReadEvidence { analysis, .. } => grant.evidence.contains(analysis),
         }
     }
 

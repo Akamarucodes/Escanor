@@ -4,6 +4,7 @@ export const RUN_TESTS = "run_tests";
 export const REMEMBER = "remember";
 export const FORGET = "forget";
 export const READ_FILE = "read_file";
+export const READ_EVIDENCE = "read_evidence";
 
 export function toolLabel(name, path) {
   if (name === RUN_TESTS) return RUN_TESTS;
@@ -17,6 +18,7 @@ export function statusFor(name) {
   if (name === ANALYZE) return "ANALYZING...";
   if (name === WRITE_FILE) return "WRITING FILE...";
   if (name === READ_FILE) return "READING FILE...";
+  if (name === READ_EVIDENCE) return "READING EVIDENCE...";
   if (name === RUN_TESTS) return "RUNNING TESTS...";
   if (name === REMEMBER) return "SAVING TO MEMORY...";
   if (name === FORGET) return "REMOVING FROM MEMORY...";
@@ -49,6 +51,11 @@ function approvalBody(req) {
       content: req && typeof req.content === "string" && req.content ? req.content : null,
       note: "The text of the file is sent to the model so it can use it. Only files in this chat's folder can be read. Nothing is read until you allow it." };
   }
+  if (name === READ_EVIDENCE) {
+    return { title: "Escanor wants to read the saved evidence of an analysis", path: path,
+      content: req && typeof req.content === "string" && req.content ? req.content : null,
+      note: "Part of the evidence REA saved is sent to the model so it can use it. It can come from an analysis made in another chat, so look at the folder below. Nothing is read until you allow it." };
+  }
   if (name === RUN_TESTS) {
     return { title: "Escanor wants to run the tests in this chat's sandbox folder", path: "",
       content: req && typeof req.content === "string" && req.content ? req.content : null,
@@ -76,7 +83,8 @@ function inFolder(folder) {
 export function doneLabel(name, path, summary) {
   var base = toolLabel(name, path);
   if (name === WRITE_FILE && summary && typeof summary.overwrote === "boolean") return base + (summary.overwrote ? " · overwrote" : " · created") + inFolder(summary.folder);
-  if (name === READ_FILE && summary && typeof summary.text === "string") return base + " · read";
+  if (name === READ_EVIDENCE && summary && summary.found === false) return base + " · not found";
+  if ((name === READ_FILE || name === READ_EVIDENCE) && summary && typeof summary.text === "string") return base + " · read";
   if (name === RUN_TESTS && summary && typeof summary.passed === "boolean") return base + (summary.passed ? " · passed" : " · failed");
   if (name === REMEMBER && summary && summary.saved === true) return base + " · saved";
   if (name === FORGET && summary && typeof summary.forgotten === "boolean") return base + (summary.forgotten ? " · forgotten" : " · not found");

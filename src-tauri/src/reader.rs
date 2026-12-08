@@ -1,4 +1,5 @@
-//! Reading text for the model, one page at a time. `read_file` can read only a file in this chat's sandbox folder.
+//! Reading text for the model, one page at a time. Two things can be read: a text file in this chat's sandbox folder (`read_file`),
+//! and the saved Evidence of an analysis, named by its number and never by a path (`read_evidence`).
 
 use crate::sandbox::{check_chat_folder, resolve_in_sandbox};
 use std::io::{Read, Seek, SeekFrom};
@@ -27,20 +28,26 @@ pub fn read_file_page(root: &Path, relative: &str, offset: u64) -> Result<Page, 
         return Err(missing());
     }
     let path = resolve_in_sandbox(root, relative)?;
-    let before = std::fs::symlink_metadata(&path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { format!("cannot read {relative}: {e}") })?;
+    let (file, total) = open_checked(&path, relative, &missing)?;
+    page_of(file, total, offset, relative)
+}
+
+/// Opens a file that is really a file (not a link, not a folder, no second name) and answers it with its size.
+fn open_checked(path: &Path, relative: &str, missing: &dyn Fn() -> String) -> Result<(std::fs::File, u64), String> {
+    let before = std::fs::symlink_metadata(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { format!("cannot read {relative}: {e}") })?;
     if !before.is_file() {
         return Err(format!("{relative} is not a file"));
     }
     if before.nlink() != 1 {
         return Err(format!("{relative} has a second name on disk (a hard link), so it is not read"));
     }
-    let file = std::fs::File::open(&path).map_err(|e| format!("cannot open {relative}: {e}"))?;
+    let file = std::fs::File::open(path).map_err(|e| format!("cannot open {relative}: {e}"))?;
     let after = file.metadata().map_err(|e| format!("cannot read {relative}: {e}"))?;
     // What was opened must be the file that was just checked, not something put in its place in between.
     if (after.dev(), after.ino()) != (before.dev(), before.ino()) {
         return Err(format!("{relative} changed while it was being opened, so it was not read"));
     }
-    page_of(file, after.len(), offset, relative)
+    Ok((file, after.len()))
 }
 
 /// One page of at most `READ_PAGE_BYTES` bytes of UTF-8 text. A page starts and ends between characters.
@@ -85,18 +92,87 @@ pub struct EvidencePage {
 }
 
 /// The size of the saved Evidence of analysis number `analysis` in `analyses_dir`.
-pub fn evidence_size(_analyses_dir: &Path, _analysis: u64) -> Result<u64, String> {
-    Err("not implemented".to_string())
+pub fn evidence_size(analyses_dir: &Path, analysis: u64) -> Result<u64, String> {
+    open_evidence(analyses_dir, analysis).map(|(_, total)| total)
+}
+
+/// The only file a number can name: `analysis-<number>.json` in the app's own analyses folder, which is what an analysis saves.
+fn open_evidence(analyses_dir: &Path, analysis: u64) -> Result<(std::fs::File, u64), String> {
+    let name = format!("analysis-{analysis}.json");
+    open_checked(&analyses_dir.join(&name), &name, &|| format!("there is no saved analysis {analysis}"))
 }
 
 /// Reads one page of the saved Evidence of an analysis, from `offset`, or around the next `find` at or after `offset`.
-pub fn evidence_page(_analyses_dir: &Path, _analysis: u64, _offset: u64, _find: Option<&str>) -> Result<EvidencePage, String> {
-    Err("not implemented".to_string())
+pub fn evidence_page(analyses_dir: &Path, analysis: u64, offset: u64, find: Option<&str>) -> Result<EvidencePage, String> {
+    let (mut file, total) = open_evidence(analyses_dir, analysis)?;
+    let name = format!("analysis {analysis}");
+    let Some(word) = find else {
+        let page = page_of(file, total, offset, &name)?;
+        return Ok(EvidencePage { total_bytes: total, found_at: None, page: Some(page) });
+    };
+    if offset > 0 && offset >= total {
+        return Err(format!("offset {offset} is past the end of {name} ({total} bytes)"));
+    }
+    let found_at = position_of(&mut file, word.as_bytes(), offset).map_err(|e| format!("cannot read {name}: {e}"))?;
+    let page = match found_at {
+        Some(at) => Some(page_of(file, total, at.saturating_sub(FIND_LEAD_BYTES).max(offset), &name)?),
+        None => None,
+    };
+    Ok(EvidencePage { total_bytes: total, found_at, page })
+}
+
+/// Where `word` starts first at or after byte `from`. The file is read a piece at a time, because Evidence can be very large;
+/// the end of each piece is kept, so a word that lies across two pieces is still seen.
+fn position_of(file: &mut std::fs::File, word: &[u8], from: u64) -> std::io::Result<Option<u64>> {
+    const PIECE: u64 = 65_536;
+    if word.is_empty() {
+        return Ok(None);
+    }
+    file.seek(SeekFrom::Start(from))?;
+    let mut kept: Vec<u8> = Vec::new();
+    // The position in the file of the first byte of `kept`.
+    let mut base = from;
+    loop {
+        let read = (&mut *file).take(PIECE).read_to_end(&mut kept)?;
+        if let Some(i) = kept.windows(word.len()).position(|w| w == word) {
+            return Ok(Some(base + i as u64));
+        }
+        if read == 0 {
+            return Ok(None);
+        }
+        let drop = kept.len().saturating_sub(word.len() - 1);
+        kept.drain(..drop);
+        base += drop as u64;
+    }
 }
 
 /// Tool definition the model sees for reading the saved Evidence of an analysis.
 pub fn read_evidence_tool_definition() -> serde_json::Value {
-    serde_json::json!({})
+    serde_json::json!({
+        "type": "function",
+        "function": {
+            "name": "read_evidence",
+            "description": "Read the complete saved Evidence of a finished analysis, to answer questions its summary does not cover. Give analysis_id, the number from the analysis result or from a [Saved analysis <number>] line. The Evidence is large JSON: use find with an exact word (a file name, a channel name, ipcMain) to jump to it; found_at says where it was, and calling again with offset one past found_at looks for the next one. At most 16000 bytes come back per call. The user must approve the read.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "analysis_id": {
+                        "type": "integer",
+                        "description": "The number of the saved analysis"
+                    },
+                    "find": {
+                        "type": "string",
+                        "description": "Exact text to look for, at most 200 characters; the page then starts just before it"
+                    },
+                    "offset": {
+                        "type": "integer",
+                        "description": "The byte to start at; leave it out to start at the beginning"
+                    }
+                },
+                "required": ["analysis_id"]
+            }
+        }
+    })
 }
 
 /// Tool definition the model sees for reading a file of this chat's folder.
