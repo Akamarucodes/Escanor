@@ -3,6 +3,7 @@ mod launch;
 mod api_key;
 mod api_key_cmd;
 mod rea;
+mod reader;
 mod agent;
 mod approval;
 mod backend;

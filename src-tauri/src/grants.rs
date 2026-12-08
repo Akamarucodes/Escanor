@@ -14,6 +14,7 @@ pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
         ToolCall::Analyze { .. } | ToolCall::RunTests => true,
         ToolCall::WriteFile { .. } => !file_exists,
         ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
+        ToolCall::ReadFile { .. } => false,
     }
 }
 
@@ -90,6 +91,7 @@ impl ChatGrants {
                 }
             }
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => {}
+            ToolCall::ReadFile { .. } => {}
         }
     }
 
@@ -104,6 +106,7 @@ impl ChatGrants {
             ToolCall::RunTests => grant.tests,
             ToolCall::Analyze { path } => folder_key(path).is_some_and(|key| grant.folders.contains(&key)),
             ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
+            ToolCall::ReadFile { .. } => false,
         }
     }
 
@@ -349,5 +352,43 @@ mod tests {
         assert!(!has_attachment(&[msg("user", json!("hello")), msg("assistant", json!("hi")), msg("user", json!([{"type": "text", "text": "hello"}]))]));
         let quoted = "[Attached file \"notes.txt\" (5 characters)]";
         assert!(!has_attachment(&[msg("user", json!("hello")), msg("assistant", json!(quoted))]), "a reply of the assistant is not an attachment of the user");
+    }
+}
+
+#[cfg(test)]
+mod read_grant_tests {
+    use super::*;
+
+    fn read(path: &str) -> ToolCall {
+        ToolCall::ReadFile { path: path.into(), offset: 0 }
+    }
+
+    #[test]
+    fn reading_a_file_can_be_allowed_for_the_chat_but_never_for_good() {
+        assert!(offers_chat(&read("a"), false));
+        assert!(!offers_always(&read("a")));
+    }
+
+    #[test]
+    fn a_read_grant_covers_reads_of_that_chat_only() {
+        let g = ChatGrants::new();
+        assert!(!g.covers(1, &read("a")));
+        g.grant(1, &read("a"));
+        assert!(g.covers(1, &read("b/c")));
+        assert!(!g.covers(2, &read("a")));
+        assert!(!g.covers(1, &ToolCall::RunTests));
+        assert!(!g.covers(1, &ToolCall::WriteFile { path: "a".into(), content: "x".into() }));
+        g.forget_chat(1);
+        assert!(!g.covers(1, &read("a")));
+    }
+
+    #[test]
+    fn outside_text_ends_write_and_test_grants_but_not_the_read_grant() {
+        let g = ChatGrants::new();
+        g.grant(1, &read("a"));
+        g.grant(1, &ToolCall::RunTests);
+        g.revoke_outside_text(1);
+        assert!(g.covers(1, &read("a")), "reading again changes nothing on disk");
+        assert!(!g.covers(1, &ToolCall::RunTests));
     }
 }

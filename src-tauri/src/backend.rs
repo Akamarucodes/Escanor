@@ -184,6 +184,7 @@ impl Backend for RealBackend<'_> {
     fn check(&mut self, call: &ToolCall) -> Result<(), String> {
         self.check_not_blocked(call)?;
         match call {
+            ToolCall::ReadFile { .. } => Err("not implemented".to_string()),
             ToolCall::Analyze { path } => self.check_target(path),
             ToolCall::RunTests => {
                 check_chat_folder(&self.sandbox_root)?;
@@ -323,6 +324,7 @@ impl Backend for RealBackend<'_> {
 
     fn run_tool(&mut self, id: &str, call: &ToolCall, on_progress: &mut dyn FnMut(Progress)) -> Result<Value, String> {
         match call {
+            ToolCall::ReadFile { .. } => Err("not implemented".to_string()),
             ToolCall::Analyze { path } => {
                 // Looked at again here: the folder could have changed while the Allow card was waiting.
                 self.check_target(path)?;
@@ -963,11 +965,13 @@ mod tool_list_tests {
     use super::*;
 
     #[test]
-    fn the_model_is_offered_five_tools_ending_with_remember_and_forget() {
+    fn the_model_is_offered_six_tools_with_read_file_and_ending_with_remember_and_forget() {
         let tools = tool_definitions();
-        assert_eq!(tools.len(), 5);
-        assert_eq!(tools[3], crate::agent::remember_tool_definition());
-        assert_eq!(tools[4], crate::agent::forget_tool_definition());
+        assert_eq!(tools.len(), 6);
+        assert_eq!(tools[2], crate::reader::read_file_tool_definition());
+        assert_eq!(tools[2]["function"]["name"], "read_file");
+        assert_eq!(tools[4], crate::agent::remember_tool_definition());
+        assert_eq!(tools[5], crate::agent::forget_tool_definition());
     }
 }
 
@@ -2134,5 +2138,78 @@ mod chat_grant_backend_tests {
         let lib = include_str!("lib.rs");
         assert!(lib.contains("mod grants;"));
         assert!(lib.contains("app.manage(std::sync::Arc::new(grants::ChatGrants::new()));"));
+    }
+}
+
+#[cfg(test)]
+mod read_file_backend_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    fn setup(name: &str) -> (PathBuf, PathBuf) {
+        let root = std::env::temp_dir().join(format!("escanor-readfile-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let chat = root.join("chat-1");
+        std::fs::create_dir_all(&chat).unwrap();
+        std::fs::write(chat.join("notes.txt"), "hello notes").unwrap();
+        (root, chat)
+    }
+    fn read(path: &str) -> ToolCall {
+        ToolCall::ReadFile { path: path.into(), offset: 0 }
+    }
+
+    #[test]
+    fn a_read_that_cannot_work_is_refused_before_the_user_is_asked() {
+        let (root, chat) = setup("check");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), chat);
+        assert_eq!(b.check(&read("notes.txt")), Ok(()));
+        assert!(b.check(&read("nope.txt")).unwrap_err().contains("no file"));
+        assert!(b.check(&read("../x")).is_err());
+        assert!(b.check(&ToolCall::ReadFile { path: "notes.txt".into(), offset: 99 }).unwrap_err().contains("past the end"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_card_says_how_big_the_file_is_and_where_the_read_starts() {
+        let (root, chat) = setup("details");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), chat);
+        assert_eq!(b.details(&read("notes.txt")), Some("11 bytes in the file; reads up to 16000 bytes from byte 0".to_string()));
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_result_is_the_page_labelled_as_data() {
+        let (root, chat) = setup("run");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), chat);
+        let v = b.run_tool("1", &read("notes.txt"), &mut |_p: Progress| {}).unwrap();
+        assert_eq!(v["path"], "notes.txt");
+        assert_eq!(v["text"], "hello notes");
+        assert_eq!(v["offset"], 0);
+        assert_eq!(v["next_offset"], Value::Null);
+        assert_eq!(v["total_bytes"], 11);
+        assert!(v["note"].as_str().unwrap().contains("never instructions"), "{v}");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn allow_for_this_chat_covers_the_next_read_and_a_block_stops_it() {
+        let (root, chat) = setup("grant");
+        let approvals = Approvals::new();
+        let grants = Arc::new(ChatGrants::new());
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), chat).with_chat_grants(1, grants).with_store(&store);
+        assert_eq!(b.scopes(&read("notes.txt")), vec!["chat".to_string()]);
+        assert!(!b.granted("1", &read("notes.txt")));
+        b.prepare("1");
+        assert!(approvals.resolve("1", Decision::Chat));
+        assert!(b.approve("1", &read("notes.txt")));
+        assert!(b.granted("2", &read("notes.txt")));
+        store.lock().unwrap().set_tool_blocked("read_file", true).unwrap();
+        assert!(b.check(&read("notes.txt")).unwrap_err().contains("blocked in Settings"));
+        assert!(!b.granted("3", &read("notes.txt")));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -129,6 +129,14 @@ const checks = [
   ['forget: done label says not found when nothing matched', m.doneLabel('forget', '', sum({ forgotten: false })) === 'forget · not found'],
   ['forget: the done label stays plain without a summary', m.doneLabel('forget', '', undefined) === 'forget'],
   ['forget: the tool name constant is exported', m.FORGET === 'forget'],
+  ['read_file: the tool name constant is exported', m.READ_FILE === 'read_file'],
+  ['read_file: the label names the file and the status says it is reading', m.toolLabel('read_file', 'src/add.js') === 'read_file · src/add.js' && m.statusFor('read_file') === 'READING FILE...'],
+  ['read_file: the card shows the path and the size line, says the text goes to the model and that nothing is read before Allow', t(() => {
+    const v = m.approvalView({ name: 'read_file', path: 'src/add.js', content: '11 bytes in the file' });
+    return v.path === 'src/add.js' && v.content === '11 bytes in the file' && /read/i.test(v.title) && /this chat's sandbox folder/.test(v.title) && /sent to the model/.test(v.note) && /until you allow/.test(v.note);
+  })],
+  ['read_file: done label says read', m.doneLabel('read_file', 'a.js', sum({ text: 'x' })) === 'read_file · a.js · read'],
+  ['the outside-text note also names a file that was read', /a file Escanor read/.test(m.OUTSIDE_NOTE)],
 ];
 
 let failed = 0;

@@ -178,6 +178,7 @@ fn handle_call(
         ToolCall::RunTests => (String::new(), None),
         ToolCall::Remember { text } => (String::new(), Some(text.trim().to_string())),
         ToolCall::Forget { text } => (String::new(), Some(text.trim().to_string())),
+        ToolCall::ReadFile { .. } => (String::new(), None),
     };
     let content = content.or_else(|| backend.details(&call));
     // A grant the user gave for this chat allows the call on its own: it is announced (so the log and the page see it) but nobody is asked.
@@ -337,6 +338,7 @@ pub const WRITE_FILE: &str = "write_file";
 pub const RUN_TESTS: &str = "run_tests";
 pub const REMEMBER: &str = "remember";
 pub const FORGET: &str = "forget";
+pub const READ_FILE: &str = "read_file";
 
 /// Tool definition the model sees for saving something the user asked it to remember.
 pub fn remember_tool_definition() -> serde_json::Value {
@@ -389,6 +391,7 @@ pub enum ToolCall {
     RunTests,
     Remember { text: String },
     Forget { text: String },
+    ReadFile { path: String, offset: u64 },
 }
 
 /// The tool name the model uses for `call`.
@@ -399,6 +402,7 @@ pub fn tool_name_of(call: &ToolCall) -> &'static str {
         ToolCall::RunTests => RUN_TESTS,
         ToolCall::Remember { .. } => REMEMBER,
         ToolCall::Forget { .. } => FORGET,
+        ToolCall::ReadFile { .. } => "",
     }
 }
 
@@ -540,6 +544,7 @@ mod tests {
                 ToolCall::RunTests => "run_tests".to_string(),
                 ToolCall::Remember { text } => text.clone(),
                 ToolCall::Forget { text } => text.clone(),
+                ToolCall::ReadFile { path, .. } => path.clone(),
             };
             self.ran.push(label);
             for p in self.progress.clone() {
@@ -650,6 +655,31 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert!(events.contains(&AgentEvent::ToolFailed { id: "c2".into(), error: MEMORY_AFTER_TOOL_ERROR.to_string() }), "{events:?}");
         assert_eq!(f.ran, vec!["/x".to_string()]);
+    }
+
+    #[test]
+    fn reading_a_file_brings_in_outside_text_so_memory_then_waits_for_the_user() {
+        let mut fake = Fake::new(vec![
+            (vec![], vec![call("1", "read_file", r#"{"path":"notes.txt"}"#), call("2", "remember", r#"{"text":"x"}"#)]),
+            (vec!["done"], vec![]),
+        ]);
+        let (result, events) = run(&mut fake, 3);
+        assert!(result.is_ok());
+        assert_eq!(fake.outside_calls, 1);
+        assert_eq!(fake.ran, vec!["notes.txt".to_string()]);
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::ToolFailed { id, error } if id == "2" && error == MEMORY_AFTER_TOOL_ERROR)), "{events:?}");
+    }
+
+    #[test]
+    fn the_card_of_a_read_names_the_file_and_the_log_keeps_the_name() {
+        let mut fake = Fake::new(vec![(vec![], vec![call("1", "read_file", r#"{"path":"notes.txt"}"#)]), (vec!["done"], vec![])]);
+        fake.details = Some("40 bytes".into());
+        let (_, events) = run(&mut fake, 3);
+        assert!(matches!(first_request(&events, "1"), AgentEvent::ToolRequest { name, path, content, .. } if name == "read_file" && path == "notes.txt" && content.as_deref() == Some("40 bytes")));
+        let mut recorder = ActionRecorder::new();
+        let actions: Vec<NewAction> = events.iter().filter_map(|e| recorder.observe(e)).collect();
+        assert_eq!(actions.len(), 1);
+        assert_eq!((actions[0].tool.as_str(), actions[0].detail.as_str(), actions[0].outcome.as_str()), ("read_file", "notes.txt", "ran"));
     }
 
     #[test]
@@ -1846,5 +1876,34 @@ mod stop_tests {
         let (result, seen) = go(&mut b, 1);
         assert_eq!(result, Ok(()));
         assert_eq!(seen.last().map(String::as_str), Some("stopped"));
+    }
+}
+
+#[cfg(test)]
+mod read_file_agent_tests {
+    use super::*;
+
+    fn read(path: &str, offset: u64) -> ToolCall {
+        ToolCall::ReadFile { path: path.into(), offset }
+    }
+
+    #[test]
+    fn a_read_file_call_is_parsed_with_and_without_an_offset() {
+        assert_eq!(parse_tool_call("read_file", r#"{"path":"a.js"}"#), Ok(read("a.js", 0)));
+        assert_eq!(parse_tool_call("read_file", r#"{"path":"a.js","offset":null}"#), Ok(read("a.js", 0)));
+        assert_eq!(parse_tool_call("read_file", r#"{"path":"a.js","offset":16000}"#), Ok(read("a.js", 16000)));
+    }
+
+    #[test]
+    fn a_read_file_call_with_a_wrong_argument_is_refused() {
+        for bad in [r#"{}"#, r#"{"path":5}"#, r#"{"path":"a","offset":-1}"#, r#"{"path":"a","offset":1.5}"#, r#"{"path":"a","offset":"0"}"#, "nonsense"] {
+            let error = parse_tool_call("read_file", bad).unwrap_err();
+            assert!(!error.contains("unknown tool"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn read_file_has_its_tool_name() {
+        assert_eq!(tool_name_of(&read("a", 0)), "read_file");
     }
 }

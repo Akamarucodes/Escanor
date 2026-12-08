@@ -62,6 +62,7 @@ const checks = [
   ['limit: test code can still read system files outside /Users and /Volumes, and sandbox-exec is marked deprecated by Apple', has(/system (files|folders)/i) && has(/deprecated/i)],
   ['limit: on Google\'s unpaid Gemini tier Google may use what is sent to improve its products and human reviewers may read it, and a key with a billing-enabled project is a paid service', (() => { const k = (text.split(/^## Known limits\s*$/m)[1] || ''); return /unpaid/i.test(k) && /Gemini/.test(k) && /human reviewers/i.test(k) && /improve/i.test(k) && /billing/i.test(k); })()],
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
+  ['protected: read_file waits for the Allow card, reads only a file in the folder of the chat, refuses links, hard links and non-text files, hands over at most 16,000 bytes a time and counts as text you did not write', (() => { const p = (text.split(/^## What is protected\s*$/m)[1] || '').split(/^## /m)[0]; const l = p.split('\n').find((x) => /\*\*Reading a file/.test(x)) || ''; return /Allow card/.test(l) && /folder of the chat/i.test(l) && /hard links?/i.test(l) && /symlinks?|links/i.test(l) && /16,000 bytes/.test(l) && /did not write/i.test(l); })()],
 ];
 
 let failed = 0;
