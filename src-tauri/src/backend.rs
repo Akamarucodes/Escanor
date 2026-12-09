@@ -1354,9 +1354,29 @@ mod persona_system_prompt_tests {
     use std::sync::Mutex;
 
     #[test]
-    fn by_default_the_prompt_is_the_plain_prompt() {
+    fn by_default_the_prompt_does_not_say_master() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
+        let p = system_prompt_for(&store);
+        assert_eq!(p, crate::chat::prompt_for_persona(SYSTEM_PROMPT, false));
+        assert!(!p.to_lowercase().contains("master"), "{p}");
+        assert!(p.contains("Do not use any title for the user"), "{p}");
+    }
+
+    #[test]
+    fn with_the_switch_on_the_prompt_is_the_plain_prompt() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().set_call_master(true).unwrap();
         assert_eq!(system_prompt_for(&store), SYSTEM_PROMPT);
+    }
+
+    #[test]
+    fn a_store_that_cannot_be_locked_gives_a_prompt_without_master() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        let _ = std::thread::scope(|s| s.spawn(|| -> () { let _guard = store.lock().unwrap(); panic!("poison the lock on purpose") }).join());
+        assert!(store.is_poisoned());
+        let p = system_prompt_for(&store);
+        assert!(!p.to_lowercase().contains("master"), "{p}");
+        assert!(p.contains("Do not use any title for the user"), "{p}");
     }
 
     #[test]

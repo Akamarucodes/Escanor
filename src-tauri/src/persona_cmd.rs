@@ -32,24 +32,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_switch_is_on_by_default() {
+    fn the_switch_is_off_by_default() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
-        assert!(read_call_master(&store));
+        assert!(!read_call_master(&store));
     }
 
     #[test]
-    fn a_saved_off_is_read_back_as_off_and_on_again() {
+    fn a_store_that_cannot_be_locked_reads_as_off() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
-        write_call_master(&store, false).unwrap();
+        let _ = std::thread::scope(|s| s.spawn(|| -> () { let _guard = store.lock().unwrap(); panic!("poison the lock on purpose") }).join());
+        assert!(store.is_poisoned());
         assert!(!read_call_master(&store));
+    }
+
+    #[test]
+    fn a_saved_on_is_read_back_as_on_and_off_again() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
         write_call_master(&store, true).unwrap();
         assert!(read_call_master(&store));
+        write_call_master(&store, false).unwrap();
+        assert!(!read_call_master(&store));
     }
 
     #[test]
     fn the_switch_is_stored_where_the_prompt_reads_it() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
-        write_call_master(&store, false).unwrap();
-        assert!(!store.lock().unwrap().call_master().unwrap());
+        write_call_master(&store, true).unwrap();
+        assert!(store.lock().unwrap().call_master().unwrap());
     }
 }

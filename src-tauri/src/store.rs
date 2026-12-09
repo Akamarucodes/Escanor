@@ -1595,9 +1595,9 @@ mod persona_choice_tests {
     use super::*;
 
     #[test]
-    fn a_new_store_calls_the_user_master() {
+    fn a_new_store_does_not_call_the_user_master() {
         let store = Store::open_in_memory().unwrap();
-        assert!(store.call_master().unwrap());
+        assert!(!store.call_master().unwrap());
     }
 
     #[test]
@@ -1616,10 +1616,31 @@ mod persona_choice_tests {
     }
 
     #[test]
-    fn only_a_saved_zero_means_off() {
+    fn only_a_saved_one_means_on() {
         let store = Store::open_in_memory().unwrap();
-        store.meta_set("call_master", "banana").unwrap();
+        for unclear in ["banana", "", "true", "01", "2", "0"] {
+            store.meta_set("call_master", unclear).unwrap();
+            assert!(!store.call_master().unwrap(), "{unclear:?} must not mean on");
+        }
+        store.meta_set("call_master", "1").unwrap();
         assert!(store.call_master().unwrap());
+    }
+
+    #[test]
+    fn a_choice_saved_before_the_default_changed_is_kept() {
+        // Before the default changed the app saved "1" when the user ticked the box and "0" when they unticked it; both still read the same.
+        let path = std::env::temp_dir().join(format!("escanor-persona-kept-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let store = Store::open_file(&path).unwrap();
+            store.meta_set("call_master", "1").unwrap();
+        }
+        let ticked = Store::open_file(&path).unwrap();
+        assert!(ticked.call_master().unwrap());
+        ticked.meta_set("call_master", "0").unwrap();
+        drop(ticked);
+        assert!(!Store::open_file(&path).unwrap().call_master().unwrap());
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]
