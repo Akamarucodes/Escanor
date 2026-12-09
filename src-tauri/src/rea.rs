@@ -324,8 +324,32 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
 /// Deletes the output files that earlier analyses left in `analyses_dir`: REA's stdout copy of each run, named
 /// `analysis-<digits>.stdout.json`. Only regular files with exactly that name are removed (never a link, a folder or
 /// an evidence file `analysis-<digits>.json`). Returns how many were removed; a missing folder is not an error.
-pub fn remove_leftover_stdout_files(_analyses_dir: &std::path::Path) -> usize {
-    0
+pub fn remove_leftover_stdout_files(analyses_dir: &std::path::Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(analyses_dir) else {
+        return 0;
+    };
+    let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        // DirEntry::file_type does not follow links: a link is never a regular file here.
+        let regular = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
+        if regular && name.to_str().is_some_and(is_stdout_file_name) && std::fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// `analysis-<digits>.stdout.json`, exactly.
+fn is_stdout_file_name(name: &str) -> bool {
+    name.strip_prefix("analysis-")
+        .and_then(|rest| rest.strip_suffix(".stdout.json"))
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Where REA's stdout for the run that saves its evidence at `evidence_out` goes (`analysis-<n>.json` gives `analysis-<n>.stdout.json`).
+fn stdout_path_for(evidence_out: &std::path::Path) -> std::path::PathBuf {
+    evidence_out.with_extension("stdout.json")
 }
 
 /// A fresh file name for each analysis's complete Evidence (REA never overwrites an existing file).
@@ -478,7 +502,8 @@ pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
 }
 
 /// Runs REA on `path` in summary mode and returns the condensed result.
-/// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json).
+/// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json) that is deleted when the run ends.
+/// A run that fails, is stopped or times out leaves no files: the evidence file is deleted too, unless it was already there before the run.
 /// `on_progress` receives every `rea_progress` event as it arrives. After `timeout`, or when Stop is pressed, the whole process group is killed.
 pub fn run_analysis(
     path: &str,
@@ -499,6 +524,26 @@ fn run_analysis_with(
     app_path: &str,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Value, String> {
+    // A file that is already there is not this run's to delete.
+    let evidence_existed = std::fs::symlink_metadata(evidence_out).is_ok();
+    let result = analysis_run(path, evidence_out, timeout, stop, app_path, on_progress);
+    // REA's stdout copy is only needed to build the result above; the card keeps what matters.
+    let _ = std::fs::remove_file(stdout_path_for(evidence_out));
+    if result.is_err() && !evidence_existed {
+        let _ = std::fs::remove_file(evidence_out);
+    }
+    result
+}
+
+/// The run itself, without the clean-up of `run_analysis_with`.
+fn analysis_run(
+    path: &str,
+    evidence_out: &std::path::Path,
+    timeout: std::time::Duration,
+    stop: &StopFlag,
+    app_path: &str,
+    on_progress: &mut dyn FnMut(Progress),
+) -> Result<Value, String> {
     use std::collections::VecDeque;
     use std::io::{BufRead, BufReader};
     use std::os::unix::process::CommandExt;
@@ -511,7 +556,7 @@ fn run_analysis_with(
     if let Some(dir) = evidence_out.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
     }
-    let stdout_path = evidence_out.with_extension("stdout.json");
+    let stdout_path = stdout_path_for(evidence_out);
     let stdout_file = std::fs::File::create(&stdout_path)
         .map_err(|e| format!("cannot create {}: {e}", stdout_path.display()))?;
     let out_str = evidence_out

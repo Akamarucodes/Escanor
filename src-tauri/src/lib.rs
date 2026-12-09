@@ -37,6 +37,10 @@ pub fn run() {
             let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             keystore::use_key_folder(dir.join("keys"));
+            let leftovers = rea::remove_leftover_stdout_files(&dir.join("analyses"));
+            if leftovers > 0 {
+                eprintln!("escanor: removed {leftovers} leftover REA output file(s) from the analyses folder");
+            }
             let db_path = dir.join("escanor.db");
             let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
             app.manage(std::sync::Mutex::new(store));
