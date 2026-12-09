@@ -1364,6 +1364,22 @@ mod persona_system_prompt_tests {
     }
 
     #[test]
+    fn a_switch_that_cannot_be_read_counts_as_off() {
+        // The store is open and its lock works, but the saved choice cannot be read (its table is gone): no title is added.
+        let path = std::env::temp_dir().join(format!("escanor-prompt-unreadable-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Mutex::new(Store::open_file(&path).unwrap());
+        store.lock().unwrap().set_call_master(true).unwrap();
+        assert_eq!(system_prompt_for(&store), SYSTEM_PROMPT, "the saved on must be read while the table is there");
+        rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE meta").unwrap();
+        assert!(store.lock().unwrap().call_master().is_err(), "the test setup must make the switch unreadable");
+        let p = system_prompt_for(&store);
+        let _ = std::fs::remove_file(&path);
+        assert!(!p.to_lowercase().contains("master"), "{p}");
+        assert!(p.contains("Do not use any title for the user"), "{p}");
+    }
+
+    #[test]
     fn with_the_switch_on_the_prompt_is_the_plain_prompt() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
         store.lock().unwrap().set_call_master(true).unwrap();

@@ -46,6 +46,20 @@ mod tests {
     }
 
     #[test]
+    fn a_switch_that_cannot_be_read_reads_as_off() {
+        let path = std::env::temp_dir().join(format!("escanor-persona-unreadable-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let store = Mutex::new(Store::open_file(&path).unwrap());
+        write_call_master(&store, true).unwrap();
+        assert!(read_call_master(&store), "the saved on must be read while the table is there");
+        rusqlite::Connection::open(&path).unwrap().execute_batch("DROP TABLE meta").unwrap();
+        assert!(store.lock().unwrap().call_master().is_err(), "the test setup must make the switch unreadable");
+        let read = read_call_master(&store);
+        let _ = std::fs::remove_file(&path);
+        assert!(!read);
+    }
+
+    #[test]
     fn a_saved_on_is_read_back_as_on_and_off_again() {
         let store = Mutex::new(Store::open_in_memory().unwrap());
         write_call_master(&store, true).unwrap();
