@@ -4,9 +4,9 @@
 use crate::store::Store;
 use std::sync::Mutex;
 
-/// Is the switch on? On when nothing is saved or the store cannot be read, so a database problem never changes the behaviour.
+/// Is the switch on? Off when nothing is saved or the store cannot be read, so a database problem never adds a title the user did not ask for.
 pub fn read_call_master(store: &Mutex<Store>) -> bool {
-    store.lock().ok().and_then(|guard| guard.call_master().ok()).unwrap_or(true)
+    store.lock().ok().and_then(|guard| guard.call_master().ok()).unwrap_or(false)
 }
 
 /// Saves the switch.

@@ -1,6 +1,6 @@
 /* "Address me as master" switch (P73): the checkbox in Settings and what the app has stored for it. It was inside main.js; it is here so it can be tested.
    createPersona({ invoke, box, log }):
-     invoke(command, args)  talks to the app: get_call_master answers true or false (anything but false counts as on), set_call_master({ on }) stores it
+     invoke(command, args)  talks to the app: get_call_master answers true or false (anything but true counts as off), set_call_master({ on }) stores it
      box { get(), set(on) } the checkbox: get() reads it, set(on) ticks or unticks it
      log(message, error)    reports a failure
    What it hands back: load() (asks the app what is stored and shows it), change(want) (the user clicked the box), master() (what the app has stored, used for the greeting).
@@ -10,7 +10,7 @@
    so the box could show "on" while the app had stored "off". */
 
 export function createPersona(o) {
-  var stored = true; /* what the app has stored; master() */
+  var stored = false; /* what the app has stored; master(). Off until the app says it is on (the default since P106) */
   var wish = null; /* the newest value the user asked for that is not sent yet (null: none) */
   var saving = false;
   var clicks = 0; /* counts clicks, so a load that started before a click can be told from one that started after */
@@ -20,7 +20,7 @@ export function createPersona(o) {
     var mine = ++loads, seen = clicks;
     return new Promise(function (resolve) { resolve(o.invoke("get_call_master")); }).then(function (on) {
       if (mine !== loads || seen !== clicks) return;
-      stored = on !== false; o.box.set(stored);
+      stored = on === true; o.box.set(stored);
     }, function (e) { o.log("get_call_master failed", e); });
   }
 

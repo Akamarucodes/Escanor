@@ -594,11 +594,11 @@ pub fn log_action(recorder: &mut ActionRecorder, store: &Mutex<Store>, event: &A
 }
 
 /// The system prompt for one chat turn: the base prompt plus the user's remembered facts.
-/// If the facts cannot be read, the plain prompt is used so a database problem never breaks the chat.
+/// If the facts cannot be read, the prompt without them is used so a database problem never breaks the chat; if the switch cannot be read it counts as off.
 pub fn system_prompt_for(store: &Mutex<Store>) -> String {
     let (call_master, facts) = match store.lock() {
-        Ok(guard) => (guard.call_master().unwrap_or(true), guard.list_facts()),
-        Err(_) => return crate::chat::SYSTEM_PROMPT.to_string(),
+        Ok(guard) => (guard.call_master().unwrap_or(false), guard.list_facts()),
+        Err(_) => return crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, false),
     };
     let base = crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, call_master);
     match facts {
@@ -944,9 +944,10 @@ mod system_prompt_for_tests {
     use crate::store::Store;
 
     #[test]
-    fn with_no_facts_the_prompt_is_the_plain_system_prompt() {
+    fn with_no_facts_the_prompt_is_the_system_prompt_without_master() {
+        // Changed on purpose in p106: a new store has the "master" switch off, so the base prompt is the one with no title.
         let store = std::sync::Mutex::new(Store::open_in_memory().unwrap());
-        assert_eq!(system_prompt_for(&store), crate::chat::SYSTEM_PROMPT);
+        assert_eq!(system_prompt_for(&store), crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, false));
     }
 
     #[test]
@@ -958,13 +959,13 @@ mod system_prompt_for_tests {
             guard.add_fact("prefers short answers", 2).unwrap();
         }
         let out = system_prompt_for(&store);
-        assert!(out.starts_with(crate::chat::SYSTEM_PROMPT));
+        assert!(out.starts_with(&crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, false)));
         assert!(out.contains("- likes tea"), "first fact missing: {out}");
         assert!(out.contains("- prefers short answers"), "second fact missing: {out}");
     }
 
     #[test]
-    fn a_poisoned_store_lock_falls_back_to_the_plain_system_prompt() {
+    fn a_poisoned_store_lock_falls_back_to_the_system_prompt_without_master() {
         let store = std::sync::Arc::new(std::sync::Mutex::new(Store::open_in_memory().unwrap()));
         let other = store.clone();
         let _ = std::thread::spawn(move || {
@@ -973,7 +974,7 @@ mod system_prompt_for_tests {
         })
         .join();
         assert!(store.is_poisoned(), "the test setup did not poison the lock");
-        assert_eq!(system_prompt_for(&store), crate::chat::SYSTEM_PROMPT);
+        assert_eq!(system_prompt_for(&store), crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, false));
     }
 }
 

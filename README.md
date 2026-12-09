@@ -19,7 +19,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 ## Screenshots
 
-These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out. In the Settings screenshot the "Address me as master" switch is unticked; it is ticked by default.
+These are real screenshots of the app, taken on a Mac. The chat history on the left, the open tabs and the Activity list (it shows file paths) are cropped out. In the Settings screenshot the "Address me as master" switch is unticked, which is also how it starts (it is off by default).
 
 ![The Escanor chat screen: the orb, the welcome text, three suggestions and the message box](docs/screenshots/chat.png)
 

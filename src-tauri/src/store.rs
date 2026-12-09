@@ -344,9 +344,9 @@ impl Store {
         self.meta_set("anthropic_workspace_id", id.as_deref().unwrap_or(""))
     }
 
-    /// Whether Escanor addresses the user as "master" (Settings switch). On unless the user switched it off.
+    /// Whether Escanor addresses the user as "master" (Settings switch). Off unless the user switched it on: only a saved "1" means on.
     pub fn call_master(&self) -> R<bool> {
-        Ok(self.meta_get("call_master")?.as_deref() != Some("0"))
+        Ok(self.meta_get("call_master")?.as_deref() == Some("1"))
     }
 
     /// Saves the "master" switch.
