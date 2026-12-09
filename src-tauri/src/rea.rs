@@ -321,6 +321,13 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     serde_json::from_value(v.get("rea_progress")?.clone()).ok()
 }
 
+/// Deletes the output files that earlier analyses left in `analyses_dir`: REA's stdout copy of each run, named
+/// `analysis-<digits>.stdout.json`. Only regular files with exactly that name are removed (never a link, a folder or
+/// an evidence file `analysis-<digits>.json`). Returns how many were removed; a missing folder is not an error.
+pub fn remove_leftover_stdout_files(_analyses_dir: &std::path::Path) -> usize {
+    0
+}
+
 /// A fresh file name for each analysis's complete Evidence (REA never overwrites an existing file).
 pub fn evidence_path(analyses_dir: &std::path::Path, unix_millis: u128) -> std::path::PathBuf {
     analyses_dir.join(format!("analysis-{unix_millis}.json"))
@@ -873,6 +880,165 @@ mod stop_tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Err(STOPPED.to_string()));
         assert!(!started, "npx must not be started");
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::{Path, PathBuf};
+    use std::time::Duration;
+
+    const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rea_summary_media_preview.json");
+
+    /// A scratch folder with an `npx` that first finds the --evidence_output path in its arguments (as `out`), then runs `script`.
+    fn fake_npx(name: &str, script: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-rea-clean-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let npx = dir.join("npx");
+        let find_out = "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"--evidence_output\" ]; then out=\"$2\"; fi; shift; done\n";
+        std::fs::write(&npx, format!("#!/bin/sh\n{find_out}{script}\n")).unwrap();
+        std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    fn path_with(dir: &Path) -> String {
+        format!("{}:/usr/bin:/bin", dir.display())
+    }
+
+    /// The names in `dir`, sorted.
+    fn names(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = match std::fs::read_dir(dir) {
+            Ok(entries) => entries.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect(),
+            Err(_) => vec![],
+        };
+        out.sort();
+        out
+    }
+
+    fn run(dir: &Path, timeout: Duration, flag: &StopFlag) -> (Result<Value, String>, PathBuf) {
+        let analyses = dir.join("analyses");
+        let out = evidence_path(&analyses, 1);
+        let result = run_analysis_with("/tmp", &out, timeout, flag, &path_with(dir), &mut |_| {});
+        (result, analyses)
+    }
+
+    #[test]
+    fn a_finished_analysis_keeps_its_evidence_and_removes_rea_s_output_file() {
+        let dir = fake_npx("ok", &format!("echo '{{\"bundle\":\"x\"}}' > \"$out\"\ncat '{FIXTURE}'"));
+        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let found = names(&analyses);
+        let evidence = std::fs::read_to_string(analyses.join("analysis-1.json")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result.expect("the run must succeed")["subject"]["name"], "media-preview");
+        assert_eq!(found, vec!["analysis-1.json".to_string()]);
+        assert!(evidence.contains("bundle"), "{evidence}");
+    }
+
+    #[test]
+    fn a_run_that_ends_in_a_rea_error_leaves_no_files() {
+        let error = r#"{"error":"failed","code":"provider_timeout","category":"timeout","message":"deadline hit","retryable":true}"#;
+        let dir = fake_npx("error", &format!("echo '{error}'\nexit 1"));
+        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.unwrap_err().contains("provider_timeout"));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_failed_run_removes_the_partial_evidence_it_wrote() {
+        let error = r#"{"error":"failed","code":"internal","category":"internal","message":"broke","retryable":false}"#;
+        let dir = fake_npx("partial", &format!("echo '{{\"half\":' > \"$out\"\necho '{error}'\nexit 1"));
+        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.is_err());
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_stopped_run_leaves_no_files() {
+        let dir = fake_npx("stopped", "echo '{\"half\":' > \"$out\"\nsleep 8 &\nwait");
+        let flag = StopFlag::new();
+        let later = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            later.stop();
+        });
+        let (result, analyses) = run(&dir, Duration::from_secs(30), &flag);
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Err(STOPPED.to_string()));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_run_that_times_out_leaves_no_files() {
+        let dir = fake_npx("timeout", "echo '{\"half\":' > \"$out\"\nsleep 8 &\nwait");
+        let (result, analyses) = run(&dir, Duration::from_secs(1), &StopFlag::new());
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.unwrap_err().contains("timed out"));
+        assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_failed_run_never_deletes_an_evidence_file_that_was_already_there() {
+        let error = r#"{"error":"failed","code":"internal","category":"internal","message":"exists","retryable":false}"#;
+        let dir = fake_npx("existing", &format!("echo '{error}'\nexit 1"));
+        let analyses = dir.join("analyses");
+        std::fs::create_dir_all(&analyses).unwrap();
+        std::fs::write(analyses.join("analysis-1.json"), "mine").unwrap();
+        let (result, _) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let found = names(&analyses);
+        let kept = std::fs::read_to_string(analyses.join("analysis-1.json")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(result.is_err());
+        assert_eq!(found, vec!["analysis-1.json".to_string()]);
+        assert_eq!(kept, "mine");
+    }
+
+    fn sweep_folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("escanor-sweep-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_sweep_removes_only_regular_stdout_files_of_analyses() {
+        let dir = sweep_folder("only");
+        let elsewhere = sweep_folder("only-target");
+        std::fs::write(elsewhere.join("precious"), "keep me").unwrap();
+        for name in ["analysis-1.json", "analysis-1.stdout.json", "analysis-1793170831000.stdout.json", "analysis-x.stdout.json", "analysis-.stdout.json", "notes.stdout.json", "analysis-3.stdout.json.bak", "Analysis-3.stdout.json"] {
+            std::fs::write(dir.join(name), "{}").unwrap();
+        }
+        std::fs::create_dir(dir.join("analysis-4.stdout.json")).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join("precious"), dir.join("analysis-5.stdout.json")).unwrap();
+        let removed = remove_leftover_stdout_files(&dir);
+        let found = names(&dir);
+        let precious = std::fs::read_to_string(elsewhere.join("precious")).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&elsewhere);
+        assert_eq!(removed, 2);
+        assert_eq!(
+            found,
+            ["Analysis-3.stdout.json", "analysis-.stdout.json", "analysis-1.json", "analysis-3.stdout.json.bak", "analysis-4.stdout.json", "analysis-5.stdout.json", "analysis-x.stdout.json", "notes.stdout.json"].map(String::from).to_vec()
+        );
+        assert_eq!(precious, "keep me");
+    }
+
+    #[test]
+    fn the_sweep_copes_with_a_missing_or_empty_folder() {
+        let missing = std::env::temp_dir().join(format!("escanor-sweep-{}-missing", std::process::id()));
+        let _ = std::fs::remove_dir_all(&missing);
+        assert_eq!(remove_leftover_stdout_files(&missing), 0);
+        let empty = sweep_folder("empty");
+        assert_eq!(remove_leftover_stdout_files(&empty), 0);
+        let _ = std::fs::remove_dir_all(&empty);
     }
 }
 
