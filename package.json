@@ -23,6 +23,7 @@
     "check:markdown-dom": "node scripts/check-markdown-dom.mjs",
     "check:markdown-wiring": "node scripts/check-markdown-wiring.mjs",
     "check:link-ctl": "node scripts/check-link-ctl.mjs",
+    "check:navguard-wiring": "node scripts/check-navguard-wiring.mjs",
     "check:overlay": "node scripts/check-overlay.mjs",
     "check:overlay-wiring": "node scripts/check-overlay-wiring.mjs",
     "check:voice-ui": "node scripts/check-voice-ui.mjs",

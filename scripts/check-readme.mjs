@@ -106,6 +106,7 @@ const checks = [
   ['the README says reading a file needs the Allow card, reaches only this chat\'s folder, and that Permissions can block it', /Read a file/.test(readme) && /read[^.]*only[^.]*this chat's (sandbox )?folder/i.test(readme) && /Write file, Read file, Read evidence, Run tests/.test(readme)],
   ['the README says the model can read the saved evidence of an analysis by its number, never by a path, behind the Allow card', /saved evidence of an analysis[^.]*by (its )?number/i.test(readme) && /never (by )?a path/i.test(readme)],
   ['the README says a link in a reply never opens, shows its real address and has a Copy button', /\| Links \|[^\n]*never open[^\n]*real address[^\n]*Copy/i.test(readme)],
+  ['the README says the app window refuses to leave its own pages, so a right-click on a link cannot take it to a web page', /\| Links \|[^\n]*window[^\n]*refuses to leave its own pages/i.test(readme) && /\| Links \|[^\n]*right-click/i.test(readme)],
 ];
 
 let failed = 0;

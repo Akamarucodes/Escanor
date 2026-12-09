@@ -69,6 +69,7 @@ const checks = [
   ['it contains no emoji', !/\p{Extended_Pictographic}/u.test(text)],
   ['the Unreleased section records under Added that a link in a reply shows its real address with a Copy button', (() => { const a = unreleasedText.slice(unreleasedText.indexOf('### Added')).split('\n### ')[0]; return a.split('\n').some((l) => /link/i.test(l) && /real address/i.test(l) && /Copy button/.test(l)); })()],
   ['the Unreleased section records under Fixed that a link address with parentheses is no longer cut off, and that a [1] before a link is no longer swallowed by it', (() => { const f = (unreleasedText.split('### Fixed')[1] || '').split('\n### ')[0]; return /parenthes[ei]s/i.test(f) && /\[1\]/.test(f); })()],
+  ['the Unreleased section records under Added that the app window refuses to leave its own pages, naming the Open Link item of a right-click menu and navguard.rs', (() => { const a = unreleasedText.slice(unreleasedText.indexOf('### Added')).split('\n### ')[0]; return a.split('\n').some((l) => /refuses to leave its own pages/i.test(l) && /Open Link/.test(l) && /navguard\.rs/.test(l)); })()],
   ['package.json lists this check as check:changelog', /"check:changelog":\s*"node scripts\/check-changelog\.mjs"/.test(pkg)],
 ];
 

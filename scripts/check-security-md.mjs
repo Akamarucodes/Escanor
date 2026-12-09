@@ -17,6 +17,7 @@ const checks = [
   ['limit: that refusal is about the folder on the card; what REA does with links inside an allowed folder has not been tested', has(/links inside[^.]*(not been|was not|is not) (tested|checked)/i)],
   ['protected: each chat has its own folder, ~/Projects/escanor-sandbox/chat-<number>, and one chat cannot write, read or run the files of another', has(/~\/Projects\/escanor-sandbox\/chat-<number>/) && has(/another chat/i)],
   ['limit: files from older versions stay in the sandbox folder itself where no chat reaches them, and deleting a chat leaves its folder on disk', has(/older versions?[^.]*stay/i) && has(/deleting a chat[^.]*(leaves|keeps)[^.]*folder/i)],
+  ['protected: the app window refuses any navigation away from its own pages (the Open Link item of a right-click menu, a dropped link, a script), and navguard.rs is named', has(/window[^.]*refuses[^.]*navigat[^.]*own pages/i) && has(/Open Link/) && has(/navguard\.rs/)],
   ['SECURITY.md exists', exists],
   ['it starts with the title "# Security"', lines[0] === '# Security'],
   ['it has a "Reporting a problem" section', headings.includes('reporting a problem')],
