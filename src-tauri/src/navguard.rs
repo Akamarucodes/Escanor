@@ -4,9 +4,29 @@
 
 use tauri::Url;
 
-/// Not written yet: allows everything.
-pub fn navigation_allowed(_url: &Url) -> bool {
-    true
+/// True for the app's own pages only: `tauri://localhost/...` (macOS and Linux), `tauri.localhost` over http or https (the form
+/// Tauri uses on Windows), and the blank page a web view starts from. The address must have no user name, password or port, and
+/// the host must be exactly that name, so `tauri://localhost.example/` and `http://tauri.localhost@example.com/` are refused.
+pub fn navigation_allowed(url: &Url) -> bool {
+    if url.as_str() == "about:blank" {
+        return true;
+    }
+    if !url.username().is_empty() || url.password().is_some() || url.port().is_some() {
+        return false;
+    }
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => true,
+        ("http" | "https", Some("tauri.localhost")) => true,
+        _ => false,
+    }
+}
+
+/// The plugin that puts the rule in front of every navigation of every window and web view. Tauri asks it before the page changes;
+/// a `false` cancels the navigation (wry's navigation delegate on macOS, which `src/main.js` cannot reach).
+pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    tauri::plugin::Builder::<tauri::Wry>::new("escanor-navigation")
+        .on_navigation(|_webview, url| navigation_allowed(url))
+        .build()
 }
 
 #[cfg(test)]
@@ -67,7 +87,7 @@ mod tests {
 
     #[test]
     fn a_user_name_or_password_in_an_app_address_is_refused() {
-        for page in ["tauri://user@localhost/", "tauri://user:secret@localhost/", "https://user@tauri.localhost/"] {
+        for page in ["tauri://user@localhost/", "tauri://user:secret@localhost/", "tauri://:secret@localhost/", "https://user@tauri.localhost/"] {
             assert!(!allowed(page), "{page} must be refused");
         }
     }
