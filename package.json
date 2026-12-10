@@ -55,6 +55,8 @@
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
     "check:evidence-cleanup": "node scripts/check-evidence-cleanup.mjs",
+    "check:diff": "node scripts/check-diff.mjs",
+    "check:overwrite-diff": "node scripts/check-overwrite-diff.mjs",
     "check:saved-tests": "node scripts/check-saved-tests.mjs",
     "check:readme": "node scripts/check-readme.mjs",
     "check:reveal": "node scripts/check-reveal.mjs",

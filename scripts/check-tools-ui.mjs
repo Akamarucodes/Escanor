@@ -23,10 +23,46 @@ const checks = [
   ['status: write_file', m.statusFor('write_file') === 'WRITING FILE...'],
   ['status: run_tests', m.statusFor('run_tests') === 'RUNNING TESTS...'],
   ['status: unknown', m.statusFor('mystery') === 'WORKING...'],
-  ['approval: write_file shows full content and the replace warning', (() => {
+  ['approval: a write to a path with nothing at it says it makes a new file and shows the full content', (() => {
     const v = m.approvalView({ name: 'write_file', path: 'src/a.js', content: 'line1\nline2' });
-    return v.content === 'line1\nline2' && v.path === 'src/a.js' && /write/i.test(v.title) && /replaced/.test(v.note);
+    return v.content === 'line1\nline2' && v.path === 'src/a.js' && /write/i.test(v.title) && !/replace/i.test(v.title) && /new file/i.test(v.note) && !/will be replaced/.test(v.note) && v.diff === null && v.replacesNote === '';
   })()],
+  ['approval: a write over a file that is there now says it replaces it and shows what changes line by line (red removed, green added)', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'one\nTWO\nthree\n', replaces: { text: 'one\ntwo\nthree\n' } });
+    const rows = v.diff.rows.map((r) => r.kind + ':' + r.text).join('|');
+    return /replace/i.test(v.title) && /this chat's sandbox folder/.test(v.title) && /already at this path/i.test(v.note) && /will be replaced/.test(v.note) && /red/i.test(v.note) && /green/i.test(v.note)
+      && rows === 'same:one|del:two|add:TWO|same:three' && v.content === 'one\nTWO\nthree\n' && v.replacesNote === '';
+  })],
+  ['approval: a replaced file that is empty is shown as every line added', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'x\n', replaces: { text: '' } });
+    return /replace/i.test(v.title) && v.diff.rows.length === 1 && v.diff.rows[0].kind === 'add' && v.diff.added === 1;
+  })],
+  ['approval: a write of the same text the file holds says nothing changes and has no diff', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'same\n', replaces: { text: 'same\n' } });
+    return /replace/i.test(v.title) && v.diff === null && /same text/i.test(v.replacesNote) && /changes nothing/i.test(v.replacesNote) && v.content === 'same\n';
+  })],
+  ['approval: a replaced file that is not shown says why and shows only the new content', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'new\n', replaces: { note: 'a.js is not a UTF-8 text file, so it is not read' } });
+    return /replace/i.test(v.title) && v.diff === null && /not shown/i.test(v.replacesNote) && /not a UTF-8 text file/.test(v.replacesNote) && /will be replaced/.test(v.note) && v.content === 'new\n';
+  })],
+  ['approval: texts too large to compare line by line say so and fall back to the new content', t(() => {
+    const old = Array.from({ length: 3000 }, (_, i) => 'old ' + i + '\n').join(''), neu = Array.from({ length: 3000 }, (_, i) => 'new ' + i + '\n').join('');
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: neu, replaces: { text: old } });
+    return /replace/i.test(v.title) && v.diff === null && /too (large|long|big)/i.test(v.replacesNote) && v.content === neu;
+  })],
+  ['approval: a replaces that is not understood still says the file is replaced and never calls the write new', t(() => ['x', 5, true, {}, { text: 5 }, { note: 7 }, []].every((r) => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'n\n', replaces: r });
+    return /replace/i.test(v.title) && v.diff === null && /not shown/i.test(v.replacesNote) && !/new file/i.test(v.note);
+  }))],
+  ['approval: no replaces (missing, null, false, 0 or an empty string) is a new file', t(() => [undefined, null, false, 0, ''].every((r) => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'n\n', replaces: r });
+    return !/replace/i.test(v.title) && /new file/i.test(v.note) && v.diff === null && v.replacesNote === '';
+  }))],
+  ['approval: replaces matters only for write_file (the other cards ignore it and carry no diff)', t(() => ['analyze_javascript_application', 'run_tests', 'remember', 'forget', 'read_file', 'read_evidence'].every((n) => {
+    const a = m.approvalView({ name: n, path: 'x', content: 'c', replaces: { text: 'old' } }), b = m.approvalView({ name: n, path: 'x', content: 'c' });
+    return JSON.stringify(a) === JSON.stringify(b) && !a.diff;
+  }))],
+  ['approval: the outside-text warning still comes with a diff card', t(() => /did not write/.test(m.approvalView({ name: 'write_file', path: 'a.js', content: 'n\n', replaces: { text: 'o\n' }, outside: true }).outside))],
   ['approval: write_file with empty content still shows a content box', m.approvalView({ name: 'write_file', path: 'a.js', content: '' }).content === ''],
   ['approval: run_tests shows the files that will run and says the network, the home folder and other programs are off limits', (() => {
     const list = 'a.test.js (3 bytes)\nsrc/b.test.js (5 bytes)';

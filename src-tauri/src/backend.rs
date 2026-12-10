@@ -867,7 +867,7 @@ mod forward_event_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }
     }
 
     fn analysis_summary() -> Value {
@@ -1119,7 +1119,7 @@ mod log_action_tests {
     use std::sync::{Arc, Mutex};
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }
     }
 
     #[test]
@@ -2413,5 +2413,101 @@ mod read_evidence_backend_tests {
         assert_eq!(with_analysis_id(serde_json::json!({"coverage": 1}), 1793170831000), serde_json::json!({"coverage": 1, "analysis_id": 1793170831000u64}));
         let source = include_str!("backend.rs");
         assert!(source.contains(".map(|summary| with_analysis_id(summary, millis))"), "run_tool does not add the number");
+    }
+}
+
+#[cfg(test)]
+mod replaces_backend_tests {
+    use super::*;
+    use crate::agent::Replaces;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escanor-replaces-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("chat-1")).unwrap();
+        d
+    }
+    fn write(path: &str) -> ToolCall {
+        ToolCall::WriteFile { path: path.into(), content: "brand new\n".into() }
+    }
+    fn backend<'a>(approvals: &'a Approvals, root: &Path) -> RealBackend<'a> {
+        RealBackend::new(approvals, root.join("analyses"), root.join("chat-1"))
+    }
+
+    #[test]
+    fn a_write_over_a_small_text_file_carries_its_text() {
+        let root = temp_root("text");
+        std::fs::write(root.join("chat-1/a.js"), "old 1\nold 2\n").unwrap();
+        let approvals = Approvals::new();
+        let mut b = backend(&approvals, &root);
+        assert_eq!(b.replaces(&write("a.js")), Some(Replaces { text: Some("old 1\nold 2\n".into()), note: None }));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_write_to_a_new_path_replaces_nothing() {
+        let root = temp_root("new");
+        std::fs::create_dir_all(root.join("chat-1/src")).unwrap();
+        let approvals = Approvals::new();
+        let mut b = backend(&approvals, &root);
+        assert_eq!(b.replaces(&write("b.js")), None);
+        assert_eq!(b.replaces(&write("src/b.js")), None);
+        assert_eq!(b.replaces(&write("not/yet/there.js")), None, "even when the folders do not exist");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_first_write_in_a_chat_whose_folder_is_not_made_yet_replaces_nothing() {
+        let root = temp_root("nofolder");
+        let approvals = Approvals::new();
+        let mut b = RealBackend::new(&approvals, root.join("analyses"), root.join("chat-77"));
+        assert_eq!(b.replaces(&write("a.js")), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_that_is_not_shown_says_why() {
+        let root = temp_root("why");
+        std::fs::write(root.join("chat-1/big.txt"), "x".repeat(20_000)).unwrap();
+        std::fs::write(root.join("chat-1/bin.dat"), [0u8, 1, 2, 255]).unwrap();
+        std::fs::create_dir_all(root.join("chat-1/folder")).unwrap();
+        let approvals = Approvals::new();
+        let mut b = backend(&approvals, &root);
+        for (name, word) in [("big.txt", "larger"), ("bin.dat", "UTF-8"), ("folder", "not a file")] {
+            match b.replaces(&write(name)) {
+                Some(Replaces { text: None, note: Some(note) }) => assert!(note.contains(word), "{name}: {note}"),
+                other => panic!("{name}: {other:?}"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_a_write_has_something_to_replace() {
+        let root = temp_root("others");
+        std::fs::write(root.join("chat-1/a.js"), "old").unwrap();
+        let approvals = Approvals::new();
+        let mut b = backend(&approvals, &root);
+        assert_eq!(b.replaces(&ToolCall::RunTests), None);
+        assert_eq!(b.replaces(&ToolCall::ReadFile { path: "a.js".into(), offset: 0 }), None);
+        assert_eq!(b.replaces(&ToolCall::Remember { text: "t".into() }), None);
+        assert_eq!(b.replaces(&ToolCall::Forget { text: "t".into() }), None);
+        assert_eq!(b.replaces(&ToolCall::Analyze { path: root.to_str().unwrap().to_string() }), None);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn looking_at_a_file_for_the_card_changes_nothing() {
+        let root = temp_root("readonly");
+        std::fs::write(root.join("chat-1/a.js"), "old").unwrap();
+        let approvals = Approvals::new();
+        let mut b = backend(&approvals, &root);
+        let before = std::fs::metadata(root.join("chat-1/a.js")).unwrap().modified().unwrap();
+        let _ = b.replaces(&write("a.js"));
+        let _ = b.replaces(&write("b.js"));
+        assert_eq!(std::fs::read_to_string(root.join("chat-1/a.js")).unwrap(), "old");
+        assert!(!root.join("chat-1/b.js").exists());
+        assert_eq!(std::fs::metadata(root.join("chat-1/a.js")).unwrap().modified().unwrap(), before);
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -64,6 +64,66 @@ await check('a write request shows the full file content in a pre element and th
   const s = setup(WRITE_REQ); const pre = find(s.card, 'approval-content');
   return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-content', 'approval-actions']) && pre.tag === 'pre' && pre.textContent === WRITE_REQ.content && find(s.card, 'approval-path').textContent === 'notes/x.md';
 });
+const REPLACE_REQ = { id: 'w2', name: 'write_file', path: 'src/a.js', content: 'one\nTWO\nthree\n', replaces: { text: 'one\ntwo\nthree\n' } };
+const rowTexts = (card) => find(card, 'approval-diff').children.map((c) => c.textContent);
+await check('a write over a file shows the diff in place of the full-content box: title, path, note, diff, buttons', async () => {
+  const s = setup(REPLACE_REQ);
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-diff', 'approval-actions']) && !find(s.card, 'approval-content')
+    && /replace/i.test(find(s.card, 'approval-title').textContent) && /red/i.test(find(s.card, 'approval-note').textContent);
+});
+await check('the diff has a row per line: unchanged with two spaces, removed with a minus, added with a plus, each row in its own class', async () => {
+  const s = setup(REPLACE_REQ); const rows = find(s.card, 'approval-diff').children;
+  return same(rows.map((r) => r.className), ['diff-same', 'diff-del', 'diff-add', 'diff-same']) && same(rowTexts(s.card), ['  one', '- two', '+ TWO', '  three']) && rows.every((r) => r.tag === 'div');
+});
+await check('text with markup in a diff row stays text (it is set as text, no element is made from it)', async () => {
+  const s = setup({ id: 'w3', name: 'write_file', path: 'a.html', content: '<img src=x onerror=alert(1)>\n', replaces: { text: '<b>old</b>\n' } });
+  const rows = find(s.card, 'approval-diff').children;
+  return same(rowTexts(s.card), ['- <b>old</b>', '+ <img src=x onerror=alert(1)>']) && rows.every((r) => r.children.length === 0);
+});
+await check('a long unchanged stretch is one row that says how many lines are folded', async () => {
+  const mid = Array.from({ length: 30 }, (_, i) => 'same ' + i + '\n').join('');
+  const s = setup({ id: 'w4', name: 'write_file', path: 'a.js', content: 'A\n' + mid + 'Z\n', replaces: { text: 'a\n' + mid + 'z\n' } });
+  const gap = find(s.card, 'diff-gap');
+  return !!gap && gap.textContent === '24 unchanged lines' && rowTexts(s.card).length === 11;
+});
+await check('a file that lacks the newline at its end says so on the row', async () => {
+  const s = setup({ id: 'w5', name: 'write_file', path: 'a.txt', content: 'a\nb', replaces: { text: 'a\nb\n' } });
+  const t = rowTexts(s.card); return t.length === 3 && t[0] === '  a' && t[1] === '- b' && t[2].startsWith('+ b') && /no newline at end of file/.test(t[2]) && !/no newline/.test(t[1]);
+});
+await check('a replaced file that is not shown: the reason sits under the note and the full new content is shown', async () => {
+  const s = setup({ id: 'w6', name: 'write_file', path: 'big.txt', content: 'new\n', replaces: { note: 'the file is larger than 16000 bytes' } });
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-replaces', 'approval-content', 'approval-actions'])
+    && /larger than 16000 bytes/.test(find(s.card, 'approval-replaces').textContent) && find(s.card, 'approval-content').textContent === 'new\n' && !find(s.card, 'approval-diff');
+});
+await check('a write of the same text says nothing changes and still shows the content', async () => {
+  const s = setup({ id: 'w7', name: 'write_file', path: 'a.js', content: 'x\n', replaces: { text: 'x\n' } });
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-replaces', 'approval-content', 'approval-actions']) && /changes nothing/i.test(find(s.card, 'approval-replaces').textContent);
+});
+await check('texts too large to compare fall back to the full new content with a line that says so', async () => {
+  const old = Array.from({ length: 3000 }, (_, i) => 'old ' + i + '\n').join(''), neu = Array.from({ length: 3000 }, (_, i) => 'new ' + i + '\n').join('');
+  const s = setup({ id: 'w8', name: 'write_file', path: 'a.js', content: neu, replaces: { text: old } });
+  return !find(s.card, 'approval-diff') && find(s.card, 'approval-content').textContent === neu && /too (large|long|big)/i.test(find(s.card, 'approval-replaces').textContent);
+});
+await check('a write to a new file has no diff and no replaces line', async () => {
+  for (const replaces of [undefined, null]) { const s = setup({ ...WRITE_REQ, replaces }); if (find(s.card, 'approval-diff') || find(s.card, 'approval-replaces') || !find(s.card, 'approval-content')) return false; }
+  return true;
+});
+await check('the outside-text warning comes after the note and before the diff', async () => {
+  const s = setup({ ...REPLACE_REQ, outside: true });
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-outside', 'approval-diff', 'approval-actions']);
+});
+await check('the outside-text warning comes after the replaces line when there is one', async () => {
+  const s = setup({ id: 'w9', name: 'write_file', path: 'a.js', content: 'n\n', replaces: { note: 'not text' }, outside: true });
+  return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-replaces', 'approval-outside', 'approval-content', 'approval-actions']);
+});
+await check('Allow on a diff card answers like any card: one approve_tool call and both buttons locked', async () => {
+  const s = setup(REPLACE_REQ); click(s.allow); await settle();
+  return same(s.calls, [['approve_tool', { id: 'w2', allow: true }]]) && s.allow.disabled && s.deny.disabled && s.state.textContent === 'Allowed.';
+});
+await check('Deny on a diff card answers like any card', async () => {
+  const s = setup(REPLACE_REQ); click(s.deny); await settle();
+  return same(s.calls, [['approve_tool', { id: 'w2', allow: false }]]) && s.state.textContent === 'Denied.';
+});
 await check('a request with no path (remember) shows no path element but does show its content', async () => {
   const s = setup({ id: 'r1', name: 'remember', content: 'likes tea' });
   return same(classes(s.card), ['approval-title', 'approval-note', 'approval-content', 'approval-actions']) && find(s.card, 'approval-content').textContent === 'likes tea';

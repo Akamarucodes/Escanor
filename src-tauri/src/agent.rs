@@ -9,6 +9,16 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// What a write_file call would replace, so its card can show it: the text of the file that is there now, or the reason that text is not shown.
+/// Exactly one of the two is set. Only the card gets this; it is never sent to the model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Replaces {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
 /// Everything the UI needs to see while the agent works (sent to the frontend as JSON with a `type` field).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -32,6 +42,9 @@ pub enum AgentEvent {
         /// True when a folder the user allowed for good ("Always allow") allowed the call: like `auto`, no card is shown. Never true for a call a chat grant covers.
         #[serde(skip_serializing_if = "is_false")]
         always: bool,
+        /// For a write_file call: what is at the path now (None for a new file), so the card can show what the write replaces.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replaces: Option<Replaces>,
     },
     ToolStart { id: String },
     ToolProgress { id: String, progress: Progress },
@@ -62,6 +75,10 @@ pub trait Backend {
     /// The decisions the card of this call offers besides Allow once and Deny ("chat"), so the card shows only what the call permits.
     fn scopes(&mut self, _call: &ToolCall) -> Vec<String> {
         Vec::new()
+    }
+    /// For a write_file call: what is at the path now, so the card can show what the write replaces. None means a new file or any other tool.
+    fn replaces(&mut self, _call: &ToolCall) -> Option<Replaces> {
+        None
     }
     /// True when a grant the user gave for this chat already allows this call, so nobody is asked.
     fn granted(&mut self, _id: &str, _call: &ToolCall) -> bool {
@@ -191,7 +208,7 @@ fn handle_call(
     // The card says so when the chat already holds text the user did not write: from an attachment, an earlier analysis or test run, or one earlier in this answer.
     let outside = *outside_text || backend.outside_text();
     let always = auto && backend.allowed_always(&call);
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always });
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always, replaces: None });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });
@@ -513,6 +530,8 @@ mod tests {
         outside_calls: usize,
         outside_now: bool,
         always_now: bool,
+        replaces: Option<Replaces>,
+        replaces_asked: usize,
     }
 
     impl Fake {
@@ -536,6 +555,8 @@ mod tests {
                 outside_calls: 0,
                 outside_now: false,
                 always_now: false,
+                replaces: None,
+                replaces_asked: 0,
             }
         }
     }
@@ -566,6 +587,10 @@ mod tests {
         }
         fn scopes(&mut self, _call: &ToolCall) -> Vec<String> {
             self.scopes.clone()
+        }
+        fn replaces(&mut self, _call: &ToolCall) -> Option<Replaces> {
+            self.replaces_asked += 1;
+            self.replaces.clone()
         }
         fn granted(&mut self, _id: &str, _call: &ToolCall) -> bool {
             self.granted
@@ -661,6 +686,7 @@ mod tests {
                 auto: false,
                 outside: false,
                 always: false,
+                replaces: None,
             }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()], "the user is still asked");
@@ -684,6 +710,7 @@ mod tests {
                 auto: true,
                 outside: false,
                 always: false,
+                replaces: None,
             }
         );
         assert_eq!(events[1], AgentEvent::ToolStart { id: "c1".into() });
@@ -772,12 +799,13 @@ mod tests {
                 auto: false,
                 outside: false,
                 always: false,
+                replaces: None,
             })
             .unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x", "scopes": ["chat"]})
         );
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false, always: false }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false, always: false, replaces: None }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "run_tests", "path": "", "auto": true})
         );
     }
@@ -827,11 +855,80 @@ mod tests {
         assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { outside: true, auto: true, .. }), "{events:?}");
     }
 
+    fn shown(text: &str) -> Replaces {
+        Replaces { text: Some(text.to_string()), note: None }
+    }
+
+    #[test]
+    fn a_write_card_carries_what_the_write_replaces() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.replaces = Some(shown("old text\n"));
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { replaces: Some(Replaces { text: Some(t), note: None }), .. } if t == "old text\n"), "{events:?}");
+    }
+
+    #[test]
+    fn a_reason_instead_of_a_text_reaches_the_card_too() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.replaces = Some(Replaces { text: None, note: Some("it is large".into()) });
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { replaces: Some(Replaces { text: None, note: Some(n) }), .. } if n == "it is large"), "{events:?}");
+    }
+
+    #[test]
+    fn a_new_file_has_no_replaces() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { replaces: None, .. }), "{events:?}");
+        assert_eq!(f.replaces_asked, 1, "the backend is asked once per card");
+    }
+
+    #[test]
+    fn a_call_that_a_grant_allowed_does_not_look_at_any_file() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.granted = true;
+        f.replaces = Some(shown("old"));
+        let (_, events) = run(&mut f, 5);
+        assert!(matches!(first_request(&events, "c1"), AgentEvent::ToolRequest { auto: true, replaces: None, .. }), "no card is shown, so there is nothing to compare: {events:?}");
+        assert_eq!(f.replaces_asked, 0);
+    }
+
+    #[test]
+    fn a_call_that_failed_its_check_never_looks_at_a_file() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.check_error = Some("refused".into());
+        f.replaces = Some(shown("old"));
+        let (_, events) = run(&mut f, 5);
+        assert!(!events.iter().any(|e| matches!(e, AgentEvent::ToolRequest { .. })), "{events:?}");
+        assert_eq!(f.replaces_asked, 0);
+    }
+
+    #[test]
+    fn what_a_write_replaces_goes_to_the_card_and_never_to_the_model() {
+        let mut f = Fake::new(vec![(vec![], vec![write_call("c1")]), (vec!["ok"], vec![])]);
+        f.replaces = Some(shown("OLD-SECRET-TEXT"));
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        assert!(format!("{events:?}").contains("OLD-SECRET-TEXT"), "the card gets it");
+        let sent = serde_json::to_string(&f.seen).unwrap();
+        assert!(!sent.contains("OLD-SECRET-TEXT"), "the model is never sent it: {sent}");
+    }
+
+    #[test]
+    fn replaces_is_in_the_json_only_when_there_is_something() {
+        let base = |replaces: Option<Replaces>| serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false, outside: false, always: false, replaces }).unwrap();
+        assert!(base(None).get("replaces").is_none());
+        assert_eq!(base(Some(shown("old")))["replaces"], json!({"text": "old"}));
+        assert_eq!(base(Some(Replaces { text: None, note: Some("why".into()) }))["replaces"], json!({"note": "why"}));
+        assert_eq!(base(Some(shown("")))["replaces"], json!({"text": ""}), "an empty file is still a file that is replaced");
+    }
+
     #[test]
     fn the_outside_flag_is_in_the_json_only_when_true() {
-        let with = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: true, always: false }).unwrap();
+        let with = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: true, always: false, replaces: None }).unwrap();
         assert_eq!(with["outside"], json!(true));
-        let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: false, always: false }).unwrap();
+        let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }).unwrap();
         assert!(without.get("outside").is_none(), "{without}");
     }
 
@@ -878,9 +975,9 @@ mod tests {
 
     #[test]
     fn the_always_flag_is_in_the_json_only_when_true() {
-        let with = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/x".into(), content: None, scopes: vec![], auto: true, outside: false, always: true }).unwrap();
+        let with = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/x".into(), content: None, scopes: vec![], auto: true, outside: false, always: true, replaces: None }).unwrap();
         assert_eq!(with["always"], json!(true));
-        let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/x".into(), content: None, scopes: vec![], auto: true, outside: false, always: false }).unwrap();
+        let without = serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/x".into(), content: None, scopes: vec![], auto: true, outside: false, always: false, replaces: None }).unwrap();
         assert!(without.get("always").is_none(), "{without}");
     }
 
@@ -915,12 +1012,12 @@ mod tests {
     }
 
     fn req(id: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
+        AgentEvent::ToolRequest { id: id.into(), name: TOOL_NAME.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }
     }
     /// The request of a call that comes after an analysis in the same answer: its card says the chat holds outside text.
     fn req_outside(id: &str, path: &str) -> AgentEvent {
         match req(id, path) {
-            AgentEvent::ToolRequest { id, name, path, content, scopes, auto, .. } => AgentEvent::ToolRequest { id, name, path, content, scopes, auto, outside: true, always: false },
+            AgentEvent::ToolRequest { id, name, path, content, scopes, auto, .. } => AgentEvent::ToolRequest { id, name, path, content, scopes, auto, outside: true, always: false, replaces: None },
             other => other,
         }
     }
@@ -1129,6 +1226,7 @@ mod tests {
                 auto: false,
                 outside: false,
                 always: false,
+                replaces: None,
             }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
@@ -1143,7 +1241,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false, always: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "remember".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false, always: false, replaces: None }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -1157,7 +1255,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false, always: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "forget".into(), path: "".into(), content: Some("likes tea".into()), scopes: vec![], auto: false, outside: false, always: false, replaces: None }
         );
         assert_eq!(f.approvals, vec!["c1".to_string()]);
         assert_eq!(f.ran, vec!["likes tea".to_string()]);
@@ -1171,7 +1269,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "run_tests".into(), path: "".into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
     }
@@ -1194,6 +1292,7 @@ mod tests {
                 auto: false,
                 outside: false,
                 always: false,
+                replaces: None,
             }
         );
         assert_eq!(f.ran, vec!["run_tests".to_string()]);
@@ -1208,7 +1307,7 @@ mod tests {
         assert_eq!(r, Ok(()));
         assert_eq!(
             events[0],
-            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false, outside: false, always: false }
+            AgentEvent::ToolRequest { id: "c1".into(), name: "write_file".into(), path: "a.js".into(), content: Some("x".into()), scopes: vec![], auto: false, outside: false, always: false, replaces: None }
         );
     }
 
@@ -1245,6 +1344,7 @@ mod tests {
                 auto: false,
                 outside: false,
                 always: false,
+                replaces: None,
             })
             .unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "write_file", "path": "a.js", "content": "x"})
@@ -1254,7 +1354,7 @@ mod tests {
     #[test]
     fn events_have_the_json_shape_the_ui_will_read() {
         assert_eq!(
-            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None, scopes: vec![], auto: false, outside: false, always: false }).unwrap(),
+            serde_json::to_value(AgentEvent::ToolRequest { id: "c1".into(), name: "n".into(), path: "/x".into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }).unwrap(),
             json!({"type": "toolRequest", "id": "c1", "name": "n", "path": "/x"})
         );
         assert_eq!(
@@ -1510,7 +1610,7 @@ mod analysis_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None }
     }
 
     fn done(id: &str, name: &str, summary: Value) -> AgentEvent {
@@ -1661,7 +1761,7 @@ mod action_recorder_tests {
     use serde_json::json;
 
     fn request(id: &str, name: &str, path: &str, content: Option<&str>) -> AgentEvent {
-        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string), scopes: vec![], auto: false, outside: false, always: false }
+        AgentEvent::ToolRequest { id: id.into(), name: name.into(), path: path.into(), content: content.map(str::to_string), scopes: vec![], auto: false, outside: false, always: false, replaces: None }
     }
 
     fn done(id: &str, name: &str) -> AgentEvent {
@@ -1682,7 +1782,7 @@ mod action_recorder_tests {
     #[test]
     fn a_call_that_a_chat_grant_allowed_is_logged_as_grant_when_it_ran() {
         let mut r = ActionRecorder::new();
-        let auto = AgentEvent::ToolRequest { id: "c1".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: Some("abc".into()), scopes: vec![], auto: true, outside: false, always: false };
+        let auto = AgentEvent::ToolRequest { id: "c1".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: Some("abc".into()), scopes: vec![], auto: true, outside: false, always: false, replaces: None };
         assert_eq!(r.observe(&auto), None);
         let got = r.observe(&done("c1", WRITE_FILE)).unwrap();
         assert_eq!((got.outcome.as_str(), got.decision.as_str()), ("ran", "grant"));
@@ -1691,7 +1791,7 @@ mod action_recorder_tests {
     #[test]
     fn a_granted_call_that_fails_is_logged_as_failed_by_grant() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: RUN_TESTS.into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false, always: false });
+        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: RUN_TESTS.into(), path: "".into(), content: None, scopes: vec![], auto: true, outside: false, always: false, replaces: None });
         let got = r.observe(&AgentEvent::ToolFailed { id: "c1".into(), error: "tests timed out".into() }).unwrap();
         assert_eq!((got.outcome.as_str(), got.decision.as_str(), got.error.as_deref()), ("failed", "grant", Some("tests timed out")));
     }
@@ -1699,8 +1799,8 @@ mod action_recorder_tests {
     #[test]
     fn each_call_keeps_its_own_decision() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: None, scopes: vec!["chat".to_string()], auto: false, outside: false, always: false });
-        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true, outside: false, always: false });
+        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: WRITE_FILE.into(), path: "a.js".into(), content: None, scopes: vec!["chat".to_string()], auto: false, outside: false, always: false, replaces: None });
+        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true, outside: false, always: false, replaces: None });
         assert_eq!(r.observe(&done("b", WRITE_FILE)).unwrap().decision, "grant");
         assert_eq!(r.observe(&done("a", WRITE_FILE)).unwrap().decision, "asked");
         r.observe(&request("c", REMEMBER, "", Some("x")));
@@ -1710,7 +1810,7 @@ mod action_recorder_tests {
     #[test]
     fn a_call_a_saved_always_allow_covered_is_logged_as_always() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/work/app".into(), content: None, scopes: vec![], auto: true, outside: false, always: true });
+        r.observe(&AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/work/app".into(), content: None, scopes: vec![], auto: true, outside: false, always: true, replaces: None });
         let got = r.observe(&AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary: json!({}) }).unwrap();
         assert_eq!((got.outcome.as_str(), got.decision.as_str(), got.detail.as_str()), ("ran", "always", "/work/app"));
     }
@@ -1718,8 +1818,8 @@ mod action_recorder_tests {
     #[test]
     fn each_kind_of_decision_is_kept_apart_in_one_run() {
         let mut r = ActionRecorder::new();
-        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: TOOL_NAME.into(), path: "/a".into(), content: None, scopes: vec![], auto: true, outside: false, always: true });
-        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true, outside: false, always: false });
+        r.observe(&AgentEvent::ToolRequest { id: "a".into(), name: TOOL_NAME.into(), path: "/a".into(), content: None, scopes: vec![], auto: true, outside: false, always: true, replaces: None });
+        r.observe(&AgentEvent::ToolRequest { id: "b".into(), name: WRITE_FILE.into(), path: "b.js".into(), content: None, scopes: vec![], auto: true, outside: false, always: false, replaces: None });
         r.observe(&request("c", REMEMBER, "", Some("x")));
         assert_eq!(r.observe(&AgentEvent::ToolDenied { id: "c".into() }).unwrap().decision, "asked");
         assert_eq!(r.observe(&done("b", WRITE_FILE)).unwrap().decision, "grant");

@@ -32,6 +32,22 @@ pub fn read_file_page(root: &Path, relative: &str, offset: u64) -> Result<Page, 
     page_of(file, total, offset, relative)
 }
 
+/// What is at the path a write_file call would write to, as far as the Allow card can show it.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Existing {
+    /// A text file of at most `READ_PAGE_BYTES` bytes: all of its text.
+    Text(String),
+    /// Something is there but its text is not shown, and why (too large, not text, a link, a folder ...).
+    NotShown(String),
+}
+
+/// What `write_file` to `relative` in the chat folder `root` would replace: None when nothing is there (a new file),
+/// the whole text when it is a small text file, and the reason when it is anything else. Nothing is ever followed or opened
+/// beyond what `read_file_page` allows, and this never changes anything.
+pub fn existing_for_write(_root: &Path, _relative: &str) -> Option<Existing> {
+    None
+}
+
 /// Opens a file that is really a file (not a link, not a folder, no second name) and answers it with its size.
 fn open_checked(path: &Path, relative: &str, missing: &dyn Fn() -> String) -> Result<(std::fs::File, u64), String> {
     let before = std::fs::symlink_metadata(path).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { missing() } else { format!("cannot read {relative}: {e}") })?;
@@ -448,5 +464,154 @@ mod evidence_tests {
         assert_eq!(d["function"]["parameters"]["properties"]["analysis_id"]["type"], "integer");
         assert_eq!(d["function"]["parameters"]["properties"]["find"]["type"], "string");
         assert!(d["function"]["parameters"]["properties"].get("path").is_none(), "a path is never taken");
+    }
+}
+
+#[cfg(test)]
+mod existing_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("escanor-existing-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let chat = base.join("chat-1");
+        std::fs::create_dir_all(&chat).unwrap();
+        (base, chat)
+    }
+    fn not_shown(answer: Option<Existing>) -> String {
+        match answer {
+            Some(Existing::NotShown(why)) => why,
+            other => panic!("expected NotShown, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nothing_at_the_path_means_a_new_file() {
+        let (base, chat) = temp("new");
+        std::fs::create_dir_all(chat.join("src")).unwrap();
+        assert_eq!(existing_for_write(&chat, "a.js"), None);
+        assert_eq!(existing_for_write(&chat, "src/a.js"), None);
+        assert_eq!(existing_for_write(&chat, "no/such/folder/a.js"), None);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_chat_folder_that_is_not_made_yet_holds_nothing() {
+        let (base, _) = temp("nofolder");
+        assert_eq!(existing_for_write(&base.join("chat-9"), "a.js"), None);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_small_text_file_comes_back_whole_and_unchanged() {
+        let (base, chat) = temp("text");
+        std::fs::create_dir_all(chat.join("src")).unwrap();
+        std::fs::write(chat.join("src/a.js"), "line 1\r\n\tline 2 é€\n\nlast").unwrap();
+        assert_eq!(existing_for_write(&chat, "src/a.js"), Some(Existing::Text("line 1\r\n\tline 2 é€\n\nlast".into())));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn an_empty_file_is_a_file_with_no_text() {
+        let (base, chat) = temp("empty");
+        std::fs::write(chat.join("empty.txt"), "").unwrap();
+        assert_eq!(existing_for_write(&chat, "empty.txt"), Some(Existing::Text(String::new())));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn the_size_limit_is_exact() {
+        let (base, chat) = temp("limit");
+        std::fs::write(chat.join("exact.txt"), "x".repeat(READ_PAGE_BYTES)).unwrap();
+        std::fs::write(chat.join("over.txt"), "x".repeat(READ_PAGE_BYTES + 1)).unwrap();
+        assert_eq!(existing_for_write(&chat, "exact.txt"), Some(Existing::Text("x".repeat(READ_PAGE_BYTES))));
+        let why = not_shown(existing_for_write(&chat, "over.txt"));
+        assert!(why.contains("larger than 16000 bytes"), "{why}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_not_shown() {
+        let (base, chat) = temp("binary");
+        std::fs::write(chat.join("nul.bin"), b"abc\0def").unwrap();
+        std::fs::write(chat.join("latin1.txt"), [b'a', 0xE9, b'b']).unwrap();
+        for name in ["nul.bin", "latin1.txt"] {
+            let why = not_shown(existing_for_write(&chat, name));
+            assert!(why.contains("not a UTF-8 text file"), "{name}: {why}");
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_folder_is_not_shown() {
+        let (base, chat) = temp("folder");
+        std::fs::create_dir_all(chat.join("src")).unwrap();
+        let why = not_shown(existing_for_write(&chat, "src"));
+        assert!(why.contains("not a file"), "{why}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_with_a_second_name_is_not_shown_and_says_so() {
+        let (base, chat) = temp("hard");
+        std::fs::write(base.join("secret.txt"), "SECRET").unwrap();
+        std::fs::hard_link(base.join("secret.txt"), chat.join("innocent.txt")).unwrap();
+        let answer = existing_for_write(&chat, "innocent.txt");
+        assert!(!format!("{answer:?}").contains("SECRET"), "{answer:?}");
+        let why = not_shown(answer);
+        assert!(why.contains("hard link"), "{why}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_link_is_never_followed_and_is_never_called_a_new_file() {
+        let (base, chat) = temp("link");
+        std::fs::write(base.join("secret.txt"), "SECRET").unwrap();
+        std::os::unix::fs::symlink(base.join("secret.txt"), chat.join("file-link.txt")).unwrap();
+        std::os::unix::fs::symlink(&base, chat.join("folder-link")).unwrap();
+        for name in ["file-link.txt", "folder-link/secret.txt"] {
+            let answer = existing_for_write(&chat, name);
+            assert!(!format!("{answer:?}").contains("SECRET"), "{name}: {answer:?}");
+            let why = not_shown(answer);
+            assert!(why.contains("symlink"), "{name}: {why}");
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_path_that_is_refused_is_never_called_a_new_file() {
+        let (base, chat) = temp("refused");
+        std::fs::write(base.join("secret.txt"), "SECRET").unwrap();
+        std::fs::write(chat.join(".env"), "SECRET").unwrap();
+        let absolute = base.join("secret.txt");
+        for bad in ["../secret.txt", "a/../../secret.txt", absolute.to_str().unwrap(), ".env", "", "a\\b"] {
+            let answer = existing_for_write(&chat, bad);
+            assert!(!format!("{answer:?}").contains("SECRET"), "{bad:?}: {answer:?}");
+            assert!(matches!(answer, Some(Existing::NotShown(_))), "{bad:?}: {answer:?}");
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_chat_folder_that_is_a_link_is_not_looked_into() {
+        let (base, chat) = temp("chatlink");
+        std::fs::write(chat.join("a.js"), "SECRET").unwrap();
+        std::os::unix::fs::symlink(&chat, base.join("chat-9")).unwrap();
+        let answer = existing_for_write(&base.join("chat-9"), "a.js");
+        assert!(!format!("{answer:?}").contains("SECRET"), "{answer:?}");
+        assert!(matches!(answer, Some(Existing::NotShown(_))), "{answer:?}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn looking_changes_nothing() {
+        let (base, chat) = temp("readonly");
+        std::fs::write(chat.join("a.js"), "old").unwrap();
+        let _ = existing_for_write(&chat, "a.js");
+        let _ = existing_for_write(&chat, "b.js");
+        assert_eq!(std::fs::read_to_string(chat.join("a.js")).unwrap(), "old");
+        assert!(!chat.join("b.js").exists());
+        let _ = std::fs::remove_dir_all(base);
     }
 }
