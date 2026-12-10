@@ -50,6 +50,9 @@ pub fn rea_args(path: &str, evidence_out: &str) -> Vec<String> {
         "--evidence_output",
         evidence_out,
         "--json",
+        // REA stops reading a source file after 300000 ms unless told otherwise; this is the largest value it accepts (an integer, 1 to 2147483647).
+        "--analysis-timeout-ms",
+        "2147483647",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -517,7 +520,7 @@ pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
 /// Runs REA on `path` in summary mode and returns the condensed result.
 /// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json) that is deleted when the run ends.
 /// A run that fails, is stopped or times out leaves no files: the evidence file is deleted too, unless it was already there before the run.
-/// `on_progress` receives every `rea_progress` event as it arrives. After `timeout`, or when Stop is pressed, the whole process group is killed.
+/// `on_progress` receives every `rea_progress` event as it arrives. After `timeout` (None: no limit), or when Stop is pressed, the whole process group is killed.
 pub fn run_analysis(
     path: &str,
     evidence_out: &std::path::Path,

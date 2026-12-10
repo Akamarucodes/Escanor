@@ -193,5 +193,5 @@ The interface fonts ship inside the app, so the window asks the web for nothing 
 - Chat does not work without a key for the chosen provider, and the free Gemini models have daily limits.
 - Pictures are read by Gemini only; the Claude and OpenAI entries have no picture model.
 - The Claude and OpenAI entries have not been tried with a working chat: the OpenAI request reaches OpenAI, but the key used for testing had no credit, and no Claude key was tried.
-- Analyses of whole large apps can hit REA's own time limit.
+- An analysis has no time limit: Escanor sets none, and REA's own limit (5 minutes per source file by default) is set to the largest value REA accepts. Press Stop to end one. REA's analyzer keeps its own memory limit (1,024 MiB by default, per REA's help text), so a very large app may still fail for lack of memory.
 - Voice setup was run for real only on one Mac, once.

@@ -88,7 +88,6 @@ pub enum Ended {
 /// Waits for `child`, which leads its own process group, until it exits, `timeout` passes (None: there is no limit, only Stop ends it) or
 /// Stop is pressed. In the last two cases the whole group is killed, so a process the child started goes with it. `tick` runs on every look.
 pub fn watch_child(child: &mut Child, timeout: Option<Duration>, stop: &StopFlag, tick: &mut dyn FnMut()) -> Result<Ended, String> {
-    let timeout = timeout.unwrap_or(Duration::ZERO); // red stub: no limit is not handled yet
     let started = Instant::now();
     let ended = loop {
         tick();
@@ -103,7 +102,7 @@ pub fn watch_child(child: &mut Child, timeout: Option<Duration>, stop: &StopFlag
         if stop.is_stopped() {
             break Ended::Stopped;
         }
-        if started.elapsed() > timeout {
+        if timeout.is_some_and(|limit| started.elapsed() > limit) {
             break Ended::TimedOut;
         }
         std::thread::sleep(POLL);

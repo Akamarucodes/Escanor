@@ -73,7 +73,7 @@ function approvalBody(req) {
   var path = (req && req.path) || "";
   if (name === ANALYZE) {
     return { title: "Escanor wants to analyse this folder with REA", path: path, content: null,
-      note: "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes." };
+      note: "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes. There is no time limit: press Stop to end it." };
   }
   if (name === WRITE_FILE) return writeView(req, path);
   if (name === READ_FILE) {

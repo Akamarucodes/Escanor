@@ -14,7 +14,8 @@ const security = read('SECURITY.md');
 const log = read('CHANGELOG.md');
 const pkg = read('package.json');
 
-const code = backend.split('#[cfg(test)]')[0];
+const beforeTests = (text) => text.split(/\n#\[cfg\(test\)\]\nmod /)[0]; // the code above the first test module (a `#[cfg(test)] use` can come earlier)
+const code = beforeTests(backend);
 const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const entry = changed.split('\n').find((l) => /time limit/i.test(l) && /analy/i.test(l)) || '';
@@ -31,7 +32,7 @@ const checks = [
   ['stop.rs: watch_child takes the limit as an Option', /pub fn watch_child\(child: &mut Child, timeout: Option<Duration>,/.test(stop)],
   ['sandbox.rs: a test run still passes a limit to watch_child', /watch_child\(&mut child, Some\(timeout\),/.test(sandbox)],
   ['rea.rs: run_analysis takes the limit as an Option', /pub fn run_analysis\(\s*path: &str,\s*evidence_out: &std::path::Path,\s*timeout: Option<std::time::Duration>,/.test(rea)],
-  ['rea.rs: rea_args sets --analysis-timeout-ms to 2147483647 (REA\'s own limit, 300000 by default, at its largest accepted value)', /"--analysis-timeout-ms",\s*"2147483647",/.test(rea.split('#[cfg(test)]')[0])],
+  ['rea.rs: rea_args sets --analysis-timeout-ms to 2147483647 (REA\'s own limit, 300000 by default, at its largest accepted value)', /"--analysis-timeout-ms",\s*"2147483647",/.test(beforeTests(rea))],
   ['tools-ui.js: the analyze card says there is no time limit and that Stop ends the analysis, and keeps the authorisation wording', /no time limit/i.test(analyze) && /Stop/.test(analyze) && /authorised/.test(analyze) && /many minutes/.test(analyze)],
   ['README.md (Known limits): no longer says large analyses can hit REA\'s time limit', !/can hit REA's own time limit/.test(readme)],
   ['README.md (Known limits): says an analysis has no time limit, that Stop ends it, and that REA keeps its memory limit (1,024 MiB by default)', /no time limit/i.test(knownLine) && /Stop/.test(knownLine) && /1,024 MiB/.test(knownLine) && /memory/i.test(knownLine)],

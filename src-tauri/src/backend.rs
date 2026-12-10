@@ -23,8 +23,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long the user has to answer an approval prompt before it counts as a denial.
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
-/// The time limit of one REA analysis. Red stub: still the old 30 minutes.
-pub const ANALYSIS_LIMIT: Option<Duration> = Some(Duration::from_secs(1800));
+/// The time limit of one REA analysis: none. It ends when REA finishes or fails, or when Stop is pressed. REA's own limit per source file is raised in `rea_args`.
+pub const ANALYSIS_LIMIT: Option<Duration> = None;
 /// Upper limit for one run of the sandbox tests.
 const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much test output is kept for the model.
