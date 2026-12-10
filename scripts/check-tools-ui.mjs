@@ -80,6 +80,7 @@ const checks = [
     const v = m.approvalView({ name: A, path: '/x' });
     return v.content === null && v.path === '/x' && /authorised/.test(v.note) && /REA/.test(v.title);
   })()],
+  ['approval: the analyze card says there is no time limit and that Stop ends the analysis, and keeps the other wording', t(() => { const n = m.approvalView({ name: A, path: '/x' }).note; return /no time limit/i.test(n) && /Stop/.test(n) && /authorised/.test(n) && /many minutes/.test(n); })],
   ['approval: unknown tool still gets a title', /mystery/.test(m.approvalView({ name: 'mystery', path: '' }).title)],
   ['done: write_file created', m.doneLabel('write_file', 'a.js', sum({ overwrote: false })) === 'write_file · a.js · created'],
   ['done: write_file overwrote', m.doneLabel('write_file', 'a.js', sum({ overwrote: true })) === 'write_file · a.js · overwrote'],

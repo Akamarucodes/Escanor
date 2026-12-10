@@ -455,7 +455,7 @@ fn run_node_tests_with(
     let t_out = drain_capped(out, Arc::clone(&shared), max_output_bytes);
     let t_err = drain_capped(err, Arc::clone(&shared), max_output_bytes);
 
-    let ended = watch_child(&mut child, timeout, stop, &mut || {}).map_err(|e| format!("cannot check the test process: {e}"))?;
+    let ended = watch_child(&mut child, Some(timeout), stop, &mut || {}).map_err(|e| format!("cannot check the test process: {e}"))?;
     let status = match ended {
         Ended::Exited(status) => status,
         Ended::TimedOut | Ended::Stopped => {

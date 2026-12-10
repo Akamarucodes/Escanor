@@ -169,11 +169,24 @@ mod tests {
             "--evidence_output",
             "/tmp/out.json",
             "--json",
+            "--analysis-timeout-ms",
+            "2147483647",
         ]
         .iter()
         .map(|s| s.to_string())
         .collect();
         assert_eq!(rea_args("/a b/app", "/tmp/out.json"), expected);
+    }
+
+    #[test]
+    fn rea_s_own_time_limit_is_set_to_the_largest_value_it_accepts() {
+        // Measured with REA 6.8.0 (analyze-javascript-application --schema): analysisTimeoutMs is an integer from 1 to 2147483647 and the default is 300000.
+        let args = rea_args("/a", "/b");
+        let at: Vec<usize> = args.iter().enumerate().filter(|(_, a)| a.as_str() == "--analysis-timeout-ms").map(|(i, _)| i).collect();
+        assert_eq!(at.len(), 1, "{args:?}");
+        let value: i64 = args.get(at[0] + 1).expect("a value after the flag").parse().expect("a number");
+        assert_eq!(value, i64::from(i32::MAX));
+        assert!(at[0] > 3, "the flag comes after the path: {args:?}");
     }
 
     #[test]
@@ -508,7 +521,7 @@ pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
 pub fn run_analysis(
     path: &str,
     evidence_out: &std::path::Path,
-    timeout: std::time::Duration,
+    timeout: Option<std::time::Duration>,
     stop: &StopFlag,
     on_progress: &mut dyn FnMut(Progress),
 ) -> Result<Value, String> {
@@ -519,7 +532,7 @@ pub fn run_analysis(
 fn run_analysis_with(
     path: &str,
     evidence_out: &std::path::Path,
-    timeout: std::time::Duration,
+    timeout: Option<std::time::Duration>,
     stop: &StopFlag,
     app_path: &str,
     on_progress: &mut dyn FnMut(Progress),
@@ -539,7 +552,7 @@ fn run_analysis_with(
 fn analysis_run(
     path: &str,
     evidence_out: &std::path::Path,
-    timeout: std::time::Duration,
+    timeout: Option<std::time::Duration>,
     stop: &StopFlag,
     app_path: &str,
     on_progress: &mut dyn FnMut(Progress),
@@ -608,7 +621,7 @@ fn analysis_run(
         .map_err(|e| format!("cannot check the REA process: {e}"))?;
     let status = match ended {
         Ended::Exited(status) => status,
-        Ended::TimedOut => return Err(format!("REA analysis timed out after {}s and was stopped", timeout.as_secs())),
+        Ended::TimedOut => return Err(format!("REA analysis timed out after {}s and was stopped", timeout.map_or(0, |t| t.as_secs()))),
         Ended::Stopped => return Err(STOPPED.to_string()),
     };
 
@@ -690,7 +703,7 @@ mod real_tests {
         let dir = scratch_dir("ok");
         let out = evidence_path(&dir, 1);
         let mut events: Vec<Progress> = Vec::new();
-        let result = run_analysis(TARGET, &out, Duration::from_secs(180), &StopFlag::new(), &mut |p| events.push(p))
+        let result = run_analysis(TARGET, &out, Some(Duration::from_secs(180)), &StopFlag::new(), &mut |p| events.push(p))
             .expect("the real analysis must succeed");
         assert_eq!(result["subject"]["name"], "media-preview");
         assert_eq!(result["statistics"]["relevant_files"], 6);
@@ -706,7 +719,7 @@ mod real_tests {
         assert!(Path::new(TARGET).exists(), "VS Code's media-preview extension must exist for this test");
         let dir = scratch_dir("kill");
         let out = evidence_path(&dir, 2);
-        let err = run_analysis(TARGET, &out, Duration::from_secs(3), &StopFlag::new(), &mut |_| {}).unwrap_err();
+        let err = run_analysis(TARGET, &out, Some(Duration::from_secs(3)), &StopFlag::new(), &mut |_| {}).unwrap_err();
         assert!(err.contains("timed out"), "{err}");
         std::thread::sleep(Duration::from_secs(2));
         let alive = std::process::Command::new("pgrep")
@@ -908,7 +921,7 @@ mod stop_tests {
             later.stop();
         });
         let started = Instant::now();
-        let result = run_analysis_with("/tmp", &dir.join("out.json"), Duration::from_secs(30), &flag, &path_with(&dir), &mut |_| {});
+        let result = run_analysis_with("/tmp", &dir.join("out.json"), Some(Duration::from_secs(30)), &flag, &path_with(&dir), &mut |_| {});
         let took = started.elapsed();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Err(STOPPED.to_string()));
@@ -920,7 +933,7 @@ mod stop_tests {
         let dir = fake_npx("not-started", "touch \"$(dirname \"$0\")/started\"");
         let flag = StopFlag::new();
         flag.stop();
-        let result = run_analysis_with("/tmp", &dir.join("out.json"), Duration::from_secs(30), &flag, &path_with(&dir), &mut |_| {});
+        let result = run_analysis_with("/tmp", &dir.join("out.json"), Some(Duration::from_secs(30)), &flag, &path_with(&dir), &mut |_| {});
         let started = dir.join("started").exists();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Err(STOPPED.to_string()));
@@ -963,7 +976,7 @@ mod cleanup_tests {
         out
     }
 
-    fn run(dir: &Path, timeout: Duration, flag: &StopFlag) -> (Result<Value, String>, PathBuf) {
+    fn run(dir: &Path, timeout: Option<Duration>, flag: &StopFlag) -> (Result<Value, String>, PathBuf) {
         let analyses = dir.join("analyses");
         let out = evidence_path(&analyses, 1);
         let result = run_analysis_with("/tmp", &out, timeout, flag, &path_with(dir), &mut |_| {});
@@ -973,7 +986,7 @@ mod cleanup_tests {
     #[test]
     fn a_finished_analysis_keeps_its_evidence_and_removes_rea_s_output_file() {
         let dir = fake_npx("ok", &format!("echo '{{\"bundle\":\"x\"}}' > \"$out\"\ncat '{FIXTURE}'"));
-        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let (result, analyses) = run(&dir, Some(Duration::from_secs(30)), &StopFlag::new());
         let found = names(&analyses);
         let evidence = std::fs::read_to_string(analyses.join("analysis-1.json")).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);
@@ -986,7 +999,7 @@ mod cleanup_tests {
     fn a_run_that_ends_in_a_rea_error_leaves_no_files() {
         let error = r#"{"error":"failed","code":"provider_timeout","category":"timeout","message":"deadline hit","retryable":true}"#;
         let dir = fake_npx("error", &format!("echo '{error}'\nexit 1"));
-        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let (result, analyses) = run(&dir, Some(Duration::from_secs(30)), &StopFlag::new());
         let found = names(&analyses);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(result.unwrap_err().contains("provider_timeout"));
@@ -997,7 +1010,7 @@ mod cleanup_tests {
     fn a_failed_run_removes_the_partial_evidence_it_wrote() {
         let error = r#"{"error":"failed","code":"internal","category":"internal","message":"broke","retryable":false}"#;
         let dir = fake_npx("partial", &format!("echo '{{\"half\":' > \"$out\"\necho '{error}'\nexit 1"));
-        let (result, analyses) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let (result, analyses) = run(&dir, Some(Duration::from_secs(30)), &StopFlag::new());
         let found = names(&analyses);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(result.is_err());
@@ -1013,7 +1026,7 @@ mod cleanup_tests {
             std::thread::sleep(Duration::from_millis(500));
             later.stop();
         });
-        let (result, analyses) = run(&dir, Duration::from_secs(30), &flag);
+        let (result, analyses) = run(&dir, Some(Duration::from_secs(30)), &flag);
         let found = names(&analyses);
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(result, Err(STOPPED.to_string()));
@@ -1023,11 +1036,40 @@ mod cleanup_tests {
     #[test]
     fn a_run_that_times_out_leaves_no_files() {
         let dir = fake_npx("timeout", "echo '{\"half\":' > \"$out\"\nsleep 8 &\nwait");
-        let (result, analyses) = run(&dir, Duration::from_secs(1), &StopFlag::new());
+        let (result, analyses) = run(&dir, Some(Duration::from_secs(1)), &StopFlag::new());
         let found = names(&analyses);
         let _ = std::fs::remove_dir_all(&dir);
         assert!(result.unwrap_err().contains("timed out"));
         assert_eq!(found, Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_run_with_no_limit_is_not_timed_out_and_keeps_its_evidence() {
+        // The stand-in takes 2 seconds: a limit of 1 second (see a_run_that_times_out_leaves_no_files) would have killed it.
+        let dir = fake_npx("nolimit", &format!("sleep 2\necho '{{\"bundle\":\"x\"}}' > \"$out\"\ncat '{FIXTURE}'"));
+        let (result, analyses) = run(&dir, None, &StopFlag::new());
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result.expect("the run must succeed")["subject"]["name"], "media-preview");
+        assert_eq!(found, vec!["analysis-1.json".to_string()]);
+    }
+
+    #[test]
+    fn a_run_with_no_limit_can_still_be_stopped_and_leaves_no_files() {
+        let dir = fake_npx("nolimit-stop", "echo '{\"half\":' > \"$out\"\nsleep 30 &\nwait");
+        let flag = StopFlag::new();
+        let later = flag.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            later.stop();
+        });
+        let started = std::time::Instant::now();
+        let (result, analyses) = run(&dir, None, &flag);
+        let found = names(&analyses);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result, Err(STOPPED.to_string()));
+        assert_eq!(found, Vec::<String>::new());
+        assert!(started.elapsed() < Duration::from_secs(10), "took {:?}", started.elapsed());
     }
 
     #[test]
@@ -1037,7 +1079,7 @@ mod cleanup_tests {
         let analyses = dir.join("analyses");
         std::fs::create_dir_all(&analyses).unwrap();
         std::fs::write(analyses.join("analysis-1.json"), "mine").unwrap();
-        let (result, _) = run(&dir, Duration::from_secs(30), &StopFlag::new());
+        let (result, _) = run(&dir, Some(Duration::from_secs(30)), &StopFlag::new());
         let found = names(&analyses);
         let kept = std::fs::read_to_string(analyses.join("analysis-1.json")).unwrap_or_default();
         let _ = std::fs::remove_dir_all(&dir);

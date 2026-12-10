@@ -85,9 +85,10 @@ pub enum Ended {
     Stopped,
 }
 
-/// Waits for `child`, which leads its own process group, until it exits, `timeout` passes or Stop is pressed. In the
-/// last two cases the whole group is killed, so a process the child started goes with it. `tick` runs on every look.
-pub fn watch_child(child: &mut Child, timeout: Duration, stop: &StopFlag, tick: &mut dyn FnMut()) -> Result<Ended, String> {
+/// Waits for `child`, which leads its own process group, until it exits, `timeout` passes (None: there is no limit, only Stop ends it) or
+/// Stop is pressed. In the last two cases the whole group is killed, so a process the child started goes with it. `tick` runs on every look.
+pub fn watch_child(child: &mut Child, timeout: Option<Duration>, stop: &StopFlag, tick: &mut dyn FnMut()) -> Result<Ended, String> {
+    let timeout = timeout.unwrap_or(Duration::ZERO); // red stub: no limit is not handled yet
     let started = Instant::now();
     let ended = loop {
         tick();
@@ -279,7 +280,7 @@ mod tests {
     #[test]
     fn a_process_that_ends_by_itself_reports_its_status() {
         let mut child = sleeper("exit 3");
-        let ended = watch_child(&mut child, LONG, &StopFlag::new(), &mut || {}).unwrap();
+        let ended = watch_child(&mut child, Some(LONG), &StopFlag::new(), &mut || {}).unwrap();
         let Ended::Exited(status) = ended else { panic!("{ended:?}") };
         assert_eq!(status.code(), Some(3));
     }
@@ -288,9 +289,31 @@ mod tests {
     fn a_process_that_takes_too_long_is_killed() {
         let mut child = sleeper("sleep 5");
         let started = Instant::now();
-        let ended = watch_child(&mut child, Duration::from_millis(200), &StopFlag::new(), &mut || {}).unwrap();
+        let ended = watch_child(&mut child, Some(Duration::from_millis(200)), &StopFlag::new(), &mut || {}).unwrap();
         assert!(matches!(ended, Ended::TimedOut), "{ended:?}");
         assert!(started.elapsed() < Duration::from_secs(3), "took {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_run_with_no_limit_is_never_timed_out() {
+        // One second is far longer than the 200 ms that ends a run with a limit in the test above.
+        let mut child = sleeper("sleep 1");
+        let started = Instant::now();
+        let ended = watch_child(&mut child, None, &StopFlag::new(), &mut || {}).unwrap();
+        let Ended::Exited(status) = ended else { panic!("{ended:?}") };
+        assert!(status.success());
+        assert!(started.elapsed() >= Duration::from_millis(900), "ended after {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_run_with_no_limit_can_still_be_stopped() {
+        let mut child = sleeper("sleep 30 & wait");
+        let flag = StopFlag::new();
+        stop_later(&flag, Duration::from_millis(300));
+        let started = Instant::now();
+        let ended = watch_child(&mut child, None, &flag, &mut || {}).unwrap();
+        assert!(matches!(ended, Ended::Stopped), "{ended:?}");
+        assert!(started.elapsed() < Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 
     #[test]
@@ -302,7 +325,7 @@ mod tests {
         let flag = StopFlag::new();
         stop_later(&flag, Duration::from_millis(200));
         let started = Instant::now();
-        let ended = watch_child(&mut child, LONG, &flag, &mut || {}).unwrap();
+        let ended = watch_child(&mut child, Some(LONG), &flag, &mut || {}).unwrap();
         assert!(matches!(ended, Ended::Stopped), "{ended:?}");
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -318,7 +341,7 @@ mod tests {
     fn the_tick_runs_while_waiting() {
         let mut child = sleeper("sleep 0.3");
         let mut ticks = 0;
-        watch_child(&mut child, LONG, &StopFlag::new(), &mut || ticks += 1).unwrap();
+        watch_child(&mut child, Some(LONG), &StopFlag::new(), &mut || ticks += 1).unwrap();
         assert!(ticks > 2, "{ticks}");
     }
 

@@ -23,8 +23,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// How long the user has to answer an approval prompt before it counts as a denial.
 const APPROVAL_WAIT: Duration = Duration::from_secs(600);
-/// Upper limit for one whole REA analysis (REA has its own 5-minute deadline per source file).
-const ANALYSIS_TIMEOUT: Duration = Duration::from_secs(1800);
+/// The time limit of one REA analysis. Red stub: still the old 30 minutes.
+pub const ANALYSIS_LIMIT: Option<Duration> = Some(Duration::from_secs(1800));
 /// Upper limit for one run of the sandbox tests.
 const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// How much test output is kept for the model.
@@ -409,7 +409,7 @@ impl Backend for RealBackend<'_> {
                 self.check_target(path)?;
                 let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
                 let out = evidence_path(&self.analyses_dir, millis);
-                run_analysis(path, &out, ANALYSIS_TIMEOUT, &self.stop, on_progress).map(|summary| with_analysis_id(summary, millis))
+                run_analysis(path, &out, ANALYSIS_LIMIT, &self.stop, on_progress).map(|summary| with_analysis_id(summary, millis))
             }
             ToolCall::WriteFile { path, content } => {
                 make_chat_folder(&self.sandbox_root)?;
@@ -2516,5 +2516,20 @@ mod replaces_backend_tests {
         assert!(!root.join("chat-1/b.js").exists());
         assert_eq!(std::fs::metadata(root.join("chat-1/a.js")).unwrap().modified().unwrap(), before);
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(test)]
+mod analysis_limit_tests {
+    use super::*;
+
+    #[test]
+    fn an_analysis_has_no_time_limit_of_its_own() {
+        assert_eq!(ANALYSIS_LIMIT, None, "only Stop ends an analysis");
+    }
+
+    #[test]
+    fn the_card_wait_is_a_separate_limit_and_stays() {
+        assert_eq!(APPROVAL_WAIT, Duration::from_secs(600), "an Allow card that nobody answers still counts as Deny after 10 minutes");
     }
 }
