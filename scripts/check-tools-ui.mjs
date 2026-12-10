@@ -2,8 +2,7 @@ import { readFileSync } from 'node:fs';
 
 let m;
 try {
-  const src = readFileSync('src/tools-ui.js', 'utf8');
-  m = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  m = await import('../src/tools-ui.js'); // a file URL, not a copy of the text: tools-ui.js imports ./diff.js since p108
 } catch (e) {
   console.log('FAIL could not load src/tools-ui.js: ' + e.message);
   process.exit(1);

@@ -1,6 +1,8 @@
 /* Allow / Deny card (P71): the card that asks you before Escanor analyses a folder, writes a file, runs tests, remembers or forgets something.
    It was inside main.js; it is here so it can be tested. createApprovalCard({ req, doc, invoke }) returns the card for one request:
-     req       the request the app sent ({ id, name, path, content, scopes, outside }); approvalView() in tools-ui.js decides what the card says.
+     req       the request the app sent ({ id, name, path, content, scopes, outside, replaces }); approvalView() in tools-ui.js decides what the card says.
+               replaces (p108, write_file only) is what is at the path now: its text becomes a line diff (red removed, green added) in place of the full content,
+               or the reason it is not shown becomes a line under the note
                outside: true (P99) adds a line under the note: the chat holds text you did not write
                scopes lists the extra decisions the app allows for this call: "chat" (P97) adds the button Allow for this chat, "always" (P100) adds Always allow this folder
      doc       the page's createElement owner
@@ -12,6 +14,21 @@
 
 import { approvalView } from "./tools-ui.js";
 
+/* What a write over an existing file changes (p108): one row per line, set as text only. Removed lines start with a minus, added lines with a plus
+   and unchanged lines with two spaces, so the colours are not the only sign. A folded stretch is one row that says how many lines it holds. */
+function diffBox(doc, diff) {
+  var MARK = { same: "  ", del: "- ", add: "+ " };
+  var ROW_CLASS = { same: "diff-same", del: "diff-del", add: "diff-add" };
+  var box = doc.createElement("div"); box.className = "approval-diff";
+  diff.rows.forEach(function (r) {
+    var line = doc.createElement("div");
+    if (r.kind === "gap") { line.className = "diff-gap"; line.textContent = r.count + " unchanged lines"; }
+    else { line.className = ROW_CLASS[r.kind]; line.textContent = MARK[r.kind] + r.text + (r.noEol ? "  (no newline at end of file)" : ""); }
+    box.appendChild(line);
+  });
+  return box;
+}
+
 export function createApprovalCard(o) {
   var req = o.req;
   var view = approvalView(req);
@@ -19,10 +36,13 @@ export function createApprovalCard(o) {
   var t = o.doc.createElement("div"); t.className = "approval-title"; t.textContent = view.title;
   var pa = o.doc.createElement("code"); pa.className = "approval-path"; pa.textContent = view.path;
   var n = o.doc.createElement("div"); n.className = "approval-note"; n.textContent = view.note;
+  var rn = null;
+  if (view.replacesNote) { rn = o.doc.createElement("div"); rn.className = "approval-replaces"; rn.textContent = view.replacesNote; }
   var out = null;
   if (view.outside) { out = o.doc.createElement("div"); out.className = "approval-outside"; out.textContent = view.outside; }
   var body = null;
-  if (view.content !== null) { body = o.doc.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
+  if (view.diff) body = diffBox(o.doc, view.diff);
+  else if (view.content !== null) { body = o.doc.createElement("pre"); body.className = "approval-content"; body.textContent = view.content; }
   var row = o.doc.createElement("div"); row.className = "approval-actions";
   var allow = o.doc.createElement("button"); allow.type = "button"; allow.className = "approval-allow"; allow.textContent = "Allow";
   var offersChat = Array.isArray(req.scopes) && req.scopes.indexOf("chat") !== -1;
@@ -54,6 +74,6 @@ export function createApprovalCard(o) {
   if (always) always.addEventListener("click", function () { answer(true, "always"); });
   deny.addEventListener("click", function () { answer(false); });
   row.appendChild(allow); if (chat) row.appendChild(chat); if (always) row.appendChild(always); row.appendChild(deny); row.appendChild(state);
-  d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (out) d.appendChild(out); if (body) d.appendChild(body); d.appendChild(row);
+  d.appendChild(t); if (view.path) d.appendChild(pa); d.appendChild(n); if (rn) d.appendChild(rn); if (out) d.appendChild(out); if (body) d.appendChild(body); d.appendChild(row);
   return d;
 }

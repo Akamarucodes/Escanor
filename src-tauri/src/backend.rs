@@ -1,13 +1,13 @@
 use crate::agent::{Backend, ToolCall};
 use crate::approval::{Approvals, Decision};
 use crate::grants::{folder_key, offers_always, offers_chat, ChatGrants};
-use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder};
+use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder, Replaces};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
 use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
-use crate::reader::{evidence_page, evidence_size, read_file_page, READ_PAGE_BYTES};
+use crate::reader::{evidence_page, evidence_size, existing_for_write, read_file_page, Existing, READ_PAGE_BYTES};
 use crate::sandbox::{
     check_chat_folder, describe_test_files, list_test_files, make_chat_folder, resolve_in_sandbox, run_node_tests, run_tests_tool_definition,
     write_file_in_sandbox, write_file_tool_definition, write_new_file_in_sandbox, NO_TEST_FILES,
@@ -291,6 +291,13 @@ impl Backend for RealBackend<'_> {
         scopes
     }
 
+    fn replaces(&mut self, call: &ToolCall) -> Option<Replaces> {
+        let ToolCall::WriteFile { path, .. } = call else { return None };
+        match existing_for_write(&self.sandbox_root, path)? {
+            Existing::Text(text) => Some(Replaces { text: Some(text), note: None }),
+            Existing::NotShown(why) => Some(Replaces { text: None, note: Some(why) }),
+        }
+    }
     fn allowed_always(&mut self, call: &ToolCall) -> bool {
         self.always_covers(call) && !self.chat_covers(call)
     }

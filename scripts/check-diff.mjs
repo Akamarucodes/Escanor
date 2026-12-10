@@ -52,10 +52,18 @@ check('removing the newline at the end of the file is a change too', t(() => { c
 check('two texts that both lack the final newline and agree are the same text', t(() => diffLines('a\nb', 'a\nb').changed === false));
 check('a line with a carriage return is not the same line as one without (Windows line ends are a change)', t(() => { const r = diffLines('a\r\nb\r\n', 'a\nb\n'); return r.changed && r.added === 2 && r.removed === 2; }));
 check('text with markup, tabs and non-Latin letters is kept exactly as it is', t(() => { const r = diffLines('<b>x</b>\n\ttab\n', '<b>x</b>\n\tTab é€ 日本\n'); return show(r) === 's:<b>x</b>|d:\ttab|a:\tTab é€ 日本'; }));
-check('only lines that are the same text are the same row (a repeated line is not mixed up)', t(() => show(diffLines('x\nx\ny\n', 'x\ny\ny\n', ALL)) === 's:x|d:x|s:y|a:y'));
+check('a repeated line is not mixed up: the rows still join back to both texts and as many lines as possible stay unchanged', t(() => { const r = diffLines('x\nx\ny\n', 'x\ny\ny\n', ALL); return rebuild(r.rows, ['same', 'del']) === 'x\nx\ny\n' && rebuild(r.rows, ['same', 'add']) === 'x\ny\ny\n' && r.rows.filter((x) => x.kind === 'same').length === 2 && r.added === 1 && r.removed === 1; }));
 check('a long unchanged run before the first change is folded to a gap, keeping the 3 lines next to the change', t(() => {
   const mid = lines(20, 'same'); const old = ['top', ...mid, 'end'], neu = ['top', ...mid, 'END']; const r = diffLines(text(old), text(neu));
   return kinds(r) === 'gap,same,same,same,del,add' && r.rows[0].count === 18 && r.rows[1].text === 'same 17';
+}));
+check('a long unchanged run after the last change is folded to a gap, keeping the 3 lines next to the change', t(() => {
+  const r = diffLines(text(['a', ...lines(20)]), text(['A', ...lines(20)]));
+  return kinds(r) === 'del,add,same,same,same,gap' && r.rows[2].text === 'line 0' && r.rows[5].count === 17;
+}));
+check('texts of 30,000 lines with nothing in common are refused at once, not compared (the limit keeps the table small)', t(() => {
+  const t0 = Date.now(); const r = diffLines(text(lines(30000, 'old')), text(lines(30000, 'new'))); const ms = Date.now() - t0;
+  return r.tooLarge === true && r.changed === true && r.rows.length === 0 && ms < 2000;
 }));
 check('a gap sits in the middle too: 3 lines of context after the first change, the gap, 3 lines before the next', t(() => {
   const old = ['a', ...lines(30), 'z'], neu = ['A', ...lines(30), 'Z']; const r = diffLines(text(old), text(neu));
@@ -78,7 +86,7 @@ check('a big file with one changed line is compared quickly and in full (the sam
   return r.tooLarge === false && r.changed && r.added === 1 && r.removed === 1 && ms < 3000;
 }));
 check('two long texts with nothing in common are too large to compare: no rows, but still a change', t(() => { const r = diffLines(text(lines(3000, 'old')), text(lines(3000, 'new'))); return r.tooLarge === true && r.changed === true && r.rows.length === 0; }));
-check('the same two texts at the size limit still compare', t(() => { const r = diffLines(text(lines(1900, 'old')), text(lines(1900, 'new'))); return r.tooLarge === false && r.added === 1900 && r.removed === 1900; }));
+check('two texts of 1000 lines with nothing in common still compare (2000 rows, the most that is shown)', t(() => { const r = diffLines(text(lines(1000, 'old')), text(lines(1000, 'new'))); return r.tooLarge === false && r.added === 1000 && r.removed === 1000 && r.rows.length === 2000; }));
 check('a result with more than MAX_ROWS rows is too large to show', t(() => { const r = diffLines('', text(lines(2500))); return r.tooLarge === true && r.changed === true && r.rows.length === 0; }));
 check('a result of exactly MAX_ROWS rows is shown', t(() => { const r = diffLines('', text(lines(2000))); return r.tooLarge === false && r.rows.length === 2000 && r.added === 2000; }));
 check('text that is not a string counts as empty text', t(() => show(diffLines(null, 'a\n')) === 'a:a' && show(diffLines('a\n', undefined)) === 'd:a' && diffLines(5, {}).changed === false));
@@ -88,6 +96,7 @@ check('random texts: the rows join back to the old and the new text, and the unc
   for (let n = 0; n < 600; n++) {
     const mk = () => { let s = ''; const k = rnd(9); for (let i = 0; i < k; i++) s += words[rnd(words.length)] + (i === k - 1 && rnd(3) === 0 ? '' : '\n'); return s; };
     const a = mk(), b = mk(); const r = diffLines(a, b, ALL);
+    if (a === b) { if (r.changed || r.rows.length) return false; continue; }
     if (rebuild(r.rows, ['same', 'del']) !== a || rebuild(r.rows, ['same', 'add']) !== b) { console.log('     rebuild failed for ' + JSON.stringify([a, b])); return false; }
     const same = r.rows.filter((x) => x.kind === 'same').length;
     if (same !== lcs(keyed(a), keyed(b))) { console.log('     not minimal for ' + JSON.stringify([a, b]) + ': ' + same + ' vs ' + lcs(keyed(a), keyed(b))); return false; }

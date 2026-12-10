@@ -208,7 +208,9 @@ fn handle_call(
     // The card says so when the chat already holds text the user did not write: from an attachment, an earlier analysis or test run, or one earlier in this answer.
     let outside = *outside_text || backend.outside_text();
     let always = auto && backend.allowed_always(&call);
-    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always, replaces: None });
+    // Only a card that is shown has anything to compare, so a call that a grant allowed does not look at any file.
+    let replaces = if auto { None } else { backend.replaces(&call) };
+    emit(AgentEvent::ToolRequest { id: id.to_string(), name: name.to_string(), path, content, scopes: if auto { vec![] } else { scopes }, auto, outside, always, replaces });
     // An Allow that arrives together with Stop does not count: nothing is started after Stop.
     if !(auto || backend.approve(id, &call)) || backend.stopped() {
         emit(AgentEvent::ToolDenied { id: id.to_string() });

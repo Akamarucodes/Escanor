@@ -44,8 +44,26 @@ pub enum Existing {
 /// What `write_file` to `relative` in the chat folder `root` would replace: None when nothing is there (a new file),
 /// the whole text when it is a small text file, and the reason when it is anything else. Nothing is ever followed or opened
 /// beyond what `read_file_page` allows, and this never changes anything.
-pub fn existing_for_write(_root: &Path, _relative: &str) -> Option<Existing> {
-    None
+pub fn existing_for_write(root: &Path, relative: &str) -> Option<Existing> {
+    // A chat folder that is not made yet holds nothing.
+    if matches!(std::fs::symlink_metadata(root), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return None;
+    }
+    // A path that is refused is never reported as new: the write itself is refused too, and nothing is read.
+    let path = match resolve_in_sandbox(root, relative) {
+        Ok(p) => p,
+        Err(why) => return Some(Existing::NotShown(why)),
+    };
+    match std::fs::symlink_metadata(&path) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(e) => return Some(Existing::NotShown(format!("cannot look at {relative}: {e}"))),
+    }
+    Some(match read_file_page(root, relative, 0) {
+        Ok(page) if page.next_offset.is_none() => Existing::Text(page.text),
+        Ok(_) => Existing::NotShown(format!("the file is larger than {READ_PAGE_BYTES} bytes, so it is not compared")),
+        Err(why) => Existing::NotShown(why),
+    })
 }
 
 /// Opens a file that is really a file (not a link, not a folder, no second name) and answers it with its size.

@@ -1,3 +1,5 @@
+import { diffLines } from "./diff.js";
+
 export const ANALYZE = "analyze_javascript_application";
 export const WRITE_FILE = "write_file";
 export const RUN_TESTS = "run_tests";
@@ -34,6 +36,38 @@ export function approvalView(req) {
   return view;
 }
 
+/* The card of a write_file call. req.replaces (p108) is what the app found at the path: missing means nothing is there (a new file),
+   { text } is the text of the file that is there now, { note } is why that text is not shown (too large, not text, ...).
+   Anything else that is not empty still means a file is there, so the card never calls the write new by mistake. */
+var REPLACE_TITLE = "Escanor wants to replace this file in this chat's sandbox folder";
+var NEW_NOTE = "Nothing is at this path now, so this makes a new file. The full content is shown below; nothing is written until you allow it.";
+var DIFF_NOTE = "A file is already at this path and will be replaced. Lines in red are removed and lines in green are added; unchanged lines are folded. Nothing is written until you allow it.";
+var FULL_NOTE = "A file is already at this path and will be replaced by the full content shown below. Nothing is written until you allow it.";
+
+function writeView(req, path) {
+  var content = typeof req.content === "string" ? req.content : "";
+  var rep = req.replaces;
+  if (!rep) {
+    return { title: "Escanor wants to write this file in this chat's sandbox folder", path: path, content: content, note: NEW_NOTE, diff: null, replacesNote: "" };
+  }
+  var known = typeof rep === "object" && typeof rep.text === "string";
+  if (known) {
+    var d = diffLines(rep.text, content);
+    if (d.tooLarge) {
+      return { title: REPLACE_TITLE, path: path, content: content, note: FULL_NOTE, diff: null,
+        replacesNote: "The file that is there now and the new text are too large to compare line by line, so only the new text is shown." };
+    }
+    if (!d.changed) {
+      return { title: REPLACE_TITLE, path: path, content: content, note: FULL_NOTE, diff: null,
+        replacesNote: "This is the same text the file holds now, so allowing it changes nothing." };
+    }
+    return { title: REPLACE_TITLE, path: path, content: content, note: DIFF_NOTE, diff: d, replacesNote: "" };
+  }
+  var why = typeof rep === "object" && typeof rep.note === "string" && rep.note ? rep.note : "the app did not say why";
+  return { title: REPLACE_TITLE, path: path, content: content, note: FULL_NOTE, diff: null,
+    replacesNote: "The text of the file that is there now is not shown (" + why + ")." };
+}
+
 function approvalBody(req) {
   var name = req && req.name;
   var path = (req && req.path) || "";
@@ -41,11 +75,7 @@ function approvalBody(req) {
     return { title: "Escanor wants to analyse this folder with REA", path: path, content: null,
       note: "Only allow this for software you own or are authorised to analyse. Large folders can take many minutes." };
   }
-  if (name === WRITE_FILE) {
-    return { title: "Escanor wants to write this file in this chat's sandbox folder", path: path,
-      content: typeof req.content === "string" ? req.content : "",
-      note: "If a file already exists at this path it will be replaced. The full content is shown below; nothing is written until you allow it." };
-  }
+  if (name === WRITE_FILE) return writeView(req, path);
   if (name === READ_FILE) {
     return { title: "Escanor wants to read this file in this chat's sandbox folder", path: path,
       content: req && typeof req.content === "string" && req.content ? req.content : null,

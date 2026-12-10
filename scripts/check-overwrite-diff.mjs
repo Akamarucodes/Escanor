@@ -15,7 +15,7 @@ const security = read('SECURITY.md');
 const log = read('CHANGELOG.md');
 const pkg = read('package.json');
 
-const handle = (agent.split('fn handle_call(')[1] || '').split('\n/// What the UI is shown')[0];
+const handle = (agent.split('fn handle_call(')[1] || '').split('\n}\n')[0];
 const realImpl = (backend.split('impl Backend for RealBackend')[1] || '').split('\n}\n')[0];
 const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
@@ -27,7 +27,7 @@ const checks = [
   ['agent.rs: the request event carries an optional replaces that is left out of the JSON when there is none', /pub struct Replaces/.test(agent) && /replaces: Option<Replaces>/.test(agent)],
   ['agent.rs: handle_call asks the backend what a write replaces only for a call that shows a card (a granted call is not looked at)', /let replaces = if auto \{ None \} else \{ backend\.replaces\(&call\) \}/.test(handle) && /replaces \}\)/.test(handle)],
   ['agent.rs: the Backend trait has replaces with None as the default', /fn replaces\(&mut self, _call: &ToolCall\) -> Option<Replaces> \{\s*None\s*\}/.test(agent)],
-  ['backend.rs: RealBackend answers replaces for a write_file call from reader::existing_for_write in this chat\'s folder', /fn replaces\(&mut self, call: &ToolCall\)/.test(realImpl) && /reader::existing_for_write\(&self\.sandbox_root/.test(realImpl)],
+  ['backend.rs: RealBackend answers replaces for a write_file call from reader::existing_for_write in this chat\'s folder', /fn replaces\(&mut self, call: &ToolCall\)/.test(realImpl) && /existing_for_write\(&self\.sandbox_root/.test(realImpl)],
   ['reader.rs defines pub fn existing_for_write and the Existing answer', /pub fn existing_for_write\(/.test(reader) && /pub enum Existing/.test(reader)],
   ['tools-ui.js imports diffLines from ./diff.js', /import \{[^}]*\bdiffLines\b[^}]*\} from "\.\/diff\.js"/.test(toolsUi)],
   ['approval-ctl.js draws the diff and the replaces line with the classes the styles know', /approval-diff/.test(ctl) && /approval-replaces/.test(ctl) && /diff-add/.test(ctl) && /diff-del/.test(ctl) && /diff-same/.test(ctl) && /diff-gap/.test(ctl)],
