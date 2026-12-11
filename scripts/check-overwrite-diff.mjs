@@ -17,7 +17,7 @@ const pkg = read('package.json');
 
 const handle = (agent.split('fn handle_call(')[1] || '').split('\n}\n')[0];
 const realImpl = (backend.split('impl Backend for RealBackend')[1] || '').split('\n}\n')[0];
-const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = (log.split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const entry = changed.split('\n').find((l) => /replac/i.test(l) && /(diff|compar|what (it|the write) replaces|what changes)/i.test(l)) || '';
 const row = readme.split('\n').find((l) => l.startsWith('| Allow cards')) || '';
@@ -37,7 +37,7 @@ const checks = [
   ['README.md: says a file that is large, not text or linked is not shown', /(larger than|more than) 16,000 bytes/.test(row) && /not text/i.test(row)],
   ['SECURITY.md: the Allow line says the card of a replacing write shows the old text, that the old text goes to the card only and never to the model', /replac[^.]*shows?[^.]*(text|comparison|diff)/i.test(secLine) && /never to the model|not to the model|not sent to the model/i.test(secLine)],
   ['SECURITY.md: says what is not shown (larger than 16,000 bytes, not text, a second name on disk) and that the card says why', /16,000 bytes/.test(secLine) && /second name|hard link/.test(secLine) && /says why/.test(secLine)],
-  ['CHANGELOG.md (Unreleased, Changed): says the card of a write over an existing file shows what it replaces, in red and green', entry !== '' && /red/i.test(entry) && /green/i.test(entry)],
+  ['CHANGELOG.md (0.3.4, Changed): says the card of a write over an existing file shows what it replaces, in red and green', entry !== '' && /red/i.test(entry) && /green/i.test(entry)],
   ['CHANGELOG.md: the entry says a file that cannot be compared is not shown and the card says why', /not shown/i.test(entry) && /(why|reason)/i.test(entry)],
   ['package.json lists check:diff and check:overwrite-diff', /"check:diff":\s*"node scripts\/check-diff\.mjs"/.test(pkg) && /"check:overwrite-diff":\s*"node scripts\/check-overwrite-diff\.mjs"/.test(pkg)],
 ];

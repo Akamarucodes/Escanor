@@ -16,7 +16,7 @@ const pkg = read('package.json');
 
 const beforeTests = (text) => text.split(/\n#\[cfg\(test\)\]\nmod /)[0]; // the code above the first test module (a `#[cfg(test)] use` can come earlier)
 const code = beforeTests(backend);
-const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = (log.split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const entry = changed.split('\n').find((l) => /time limit/i.test(l) && /analy/i.test(l)) || '';
 const known = (readme.split('## Known limits')[1] || '').split('\n## ')[0];
@@ -37,7 +37,7 @@ const checks = [
   ['README.md (Known limits): no longer says large analyses can hit REA\'s time limit', !/can hit REA's own time limit/.test(readme)],
   ['README.md (Known limits): says an analysis has no time limit, that Stop ends it, and that REA keeps its memory limit (1,024 MiB by default)', /no time limit/i.test(knownLine) && /Stop/.test(knownLine) && /1,024 MiB/.test(knownLine) && /memory/i.test(knownLine)],
   ['SECURITY.md: says an analysis has no time limit and that Stop ends it', /no time limit/i.test(secLines) && /Stop/.test(secLines)],
-  ['CHANGELOG.md (Unreleased, Changed): says the 30-minute limit of Escanor and REA\'s 5-minute limit per source file are gone, and that Stop ends an analysis', /30[- ]minute/i.test(entry) && /5[- ]minute/i.test(entry) && /Stop/.test(entry)],
+  ['CHANGELOG.md (0.3.4, Changed): says the 30-minute limit of Escanor and REA\'s 5-minute limit per source file are gone, and that Stop ends an analysis', /30[- ]minute/i.test(entry) && /5[- ]minute/i.test(entry) && /Stop/.test(entry)],
   ['package.json lists this check as check:analysis-limit', /"check:analysis-limit":\s*"node scripts\/check-analysis-limit\.mjs"/.test(pkg)],
 ];
 

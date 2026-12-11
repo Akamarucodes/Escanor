@@ -9,7 +9,7 @@ const css = read('src/styles.css');
 const lib = read('src-tauri/src/lib.rs');
 const readme = read('README.md');
 const pkg = JSON.parse(read('package.json'));
-const unreleased = (read('CHANGELOG.md').split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = (read('CHANGELOG.md').split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0];
 
 const checks = [
   ['index.html: a Stop button, not a submit button, hidden until a run starts, sits in the composer before Send',
@@ -21,7 +21,7 @@ const checks = [
   ['main.js: the end of a run brings Send back', /release: function \(\) \{ busy = false; stopCtl\.hide\(\); \}/.test(main)],
   ['lib.rs registers the stop_run command and the list of runs', /backend::stop_run,/.test(lib) && /app\.manage\(std::sync::Arc::new\(stop::Runs::new\(\)\)\);/.test(lib)],
   ['README.md says what Stop does', /\|\s*Stop\s*\|[^\n]*incomplete/i.test(readme)],
-  ['CHANGELOG.md Unreleased records the Stop button under Added', /### Added/.test(unreleased) && /Stop button/.test(unreleased)],
+  ['CHANGELOG.md 0.3.4 records the Stop button under Added', /### Added/.test(unreleased) && /Stop button/.test(unreleased)],
   ['package.json lists check:stop-ctl and check:stop-wiring', pkg.scripts['check:stop-ctl'] === 'node scripts/check-stop-ctl.mjs' && pkg.scripts['check:stop-wiring'] === 'node scripts/check-stop-wiring.mjs'],
 ];
 

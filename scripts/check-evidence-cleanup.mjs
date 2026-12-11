@@ -10,7 +10,7 @@ const readme = read('README.md');
 const log = read('CHANGELOG.md');
 const pkg = read('package.json');
 
-const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = (log.split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const row = (readme.split('\n').find((l) => l.startsWith('| Chats, facts, saved analyses')) || '');
 const setup = (lib.split('.setup(|app|')[1] || '').split('.invoke_handler')[0];
@@ -23,7 +23,7 @@ const checks = [
   ['README.md: the data folder row says REA\'s output file is deleted when the run ends', /output file[^|]*deleted when the run ends/.test(row)],
   ['README.md: the data folder row says a run that fails or is stopped leaves no files, and that older leftovers are deleted at start-up', /fails or is stopped leaves no files/.test(row) && /(older|earlier) versions[^|]*deleted at start-up|deleted at start-up/.test(row)],
   ['README.md: the data folder row still says the analyses folder holds the full evidence of each finished analysis', /analyses` folder[^|]*evidence[^|]*finished analysis/.test(row)],
-  ['CHANGELOG.md (Unreleased, Changed): says REA\'s output file is deleted after each run, a failed or stopped run leaves no files, and saved evidence is kept', /deleted/.test(cleanupEntry) && /fail/i.test(cleanupEntry) && /stopp/i.test(cleanupEntry) && /(saved|finished) (analysis|evidence|analyses)[^.\n]*(kept|stays|still)|evidence[^.\n]*(kept|stays|still)/i.test(cleanupEntry)],
+  ['CHANGELOG.md (0.3.4, Changed): says REA\'s output file is deleted after each run, a failed or stopped run leaves no files, and saved evidence is kept', /deleted/.test(cleanupEntry) && /fail/i.test(cleanupEntry) && /stopp/i.test(cleanupEntry) && /(saved|finished) (analysis|evidence|analyses)[^.\n]*(kept|stays|still)|evidence[^.\n]*(kept|stays|still)/i.test(cleanupEntry)],
   ['package.json lists this check as check:evidence-cleanup', /"check:evidence-cleanup":\s*"node scripts\/check-evidence-cleanup\.mjs"/.test(pkg)],
 ];
 
