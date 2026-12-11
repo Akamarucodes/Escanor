@@ -71,6 +71,10 @@ const checks = [
       && /only the files listed|exactly the files listed/i.test(v.note)
       && /home folder/i.test(v.note) && /(other programs|other processes)/i.test(v.note);
   })()],
+  ['approval: run_tests says the card shows the text of each file, every line starting with "| ", that card lines about cut-off or missing text are not part of the file, and that files the tests import are not shown', (() => {
+    const v = m.approvalView({ name: 'run_tests', path: '', content: 'x' });
+    return /text of each (test )?file/i.test(v.note) && /starts? with `\| `/.test(v.note) && /cut off|not shown/i.test(v.note) && /(import|imports)/i.test(v.note) && /not (listed or )?shown/i.test(v.note);
+  })()],
   ['approval: run_tests without a file list shows no content box', (() => {
     const v = m.approvalView({ name: 'run_tests', path: '' });
     return v.content === null && v.path === '';

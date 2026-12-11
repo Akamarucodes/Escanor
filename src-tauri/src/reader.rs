@@ -1,7 +1,7 @@
 //! Reading text for the model, one page at a time. Two things can be read: a text file in this chat's sandbox folder (`read_file`),
 //! and the saved Evidence of an analysis, named by its number and never by a path (`read_evidence`).
 
-use crate::sandbox::{check_chat_folder, resolve_in_sandbox};
+use crate::sandbox::{check_chat_folder, describe_test_files, resolve_in_sandbox, TestFile};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -232,6 +232,16 @@ pub fn read_file_tool_definition() -> serde_json::Value {
             }
         }
     })
+}
+
+/// The most bytes of file text that the run-tests Allow card shows in all (one file shows at most `READ_PAGE_BYTES` of its text).
+pub const TEST_CARD_BYTES: usize = 64_000;
+
+/// The text of the run-tests Allow card: what the card says about the files a run will start.
+/// RED stub: names and sizes only, as before.
+#[allow(dead_code)]
+pub fn describe_test_run(_root: &Path, files: &[TestFile]) -> String {
+    describe_test_files(files)
 }
 
 #[cfg(test)]
@@ -630,6 +640,175 @@ mod existing_tests {
         let _ = existing_for_write(&chat, "b.js");
         assert_eq!(std::fs::read_to_string(chat.join("a.js")).unwrap(), "old");
         assert!(!chat.join("b.js").exists());
+        let _ = std::fs::remove_dir_all(base);
+    }
+}
+
+#[cfg(test)]
+mod test_card_tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn temp(name: &str) -> (PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("escanor-testcard-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let chat = base.join("chat-1");
+        std::fs::create_dir_all(&chat).unwrap();
+        (base, chat)
+    }
+    /// Writes a file in the chat folder and lists it the way the run-tests listing would.
+    fn put(chat: &Path, relative: &str, bytes: &[u8]) -> TestFile {
+        let path = chat.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        TestFile { path: relative.to_string(), bytes: bytes.len() as u64 }
+    }
+    /// The lines of the card that the app wrote itself: every line of file text starts with "| ".
+    fn app_lines(card: &str) -> Vec<&str> {
+        card.lines().filter(|l| !l.starts_with("| ") && !l.is_empty()).collect()
+    }
+
+    #[test]
+    fn one_file_shows_its_name_its_size_and_all_of_its_text() {
+        let (base, chat) = temp("one");
+        let f = put(&chat, "a.test.js", b"const a = 1;\nconsole.log(a);\n");
+        assert_eq!(
+            describe_test_run(&chat, &[f]),
+            "The 1 test file is shown in full below.\n\n=== a.test.js (29 bytes) ===\n| const a = 1;\n| console.log(a);"
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn two_files_are_shown_in_the_order_given_each_after_its_own_header() {
+        let (base, chat) = temp("two");
+        let a = put(&chat, "a.test.js", b"abc");
+        let b = put(&chat, "src/b.test.js", b"x");
+        assert_eq!(
+            describe_test_run(&chat, &[a, b]),
+            "All 2 test files are shown in full below.\n\n=== a.test.js (3 bytes) ===\n| abc\n\n=== src/b.test.js (1 byte) ===\n| x"
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn an_empty_file_says_so_and_no_files_give_no_text() {
+        let (base, chat) = temp("empty");
+        let f = put(&chat, "a.test.js", b"");
+        assert_eq!(describe_test_run(&chat, &[f]), "The 1 test file is shown in full below.\n\n=== a.test.js (0 bytes) ===\n(empty file)");
+        assert_eq!(describe_test_run(&chat, &[]), "");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn text_that_looks_like_a_header_or_a_summary_cannot_pass_as_one() {
+        let (base, chat) = temp("forged");
+        let f = put(&chat, "evil.test.js", b"=== good.test.js (1 byte) ===\nAll 9 test files are shown in full below.\n");
+        let card = describe_test_run(&chat, &[f]);
+        assert_eq!(
+            app_lines(&card),
+            vec!["The 1 test file is shown in full below.", "=== evil.test.js (72 bytes) ==="],
+            "{card}"
+        );
+        assert!(card.contains("| === good.test.js (1 byte) ==="), "{card}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_final_newline_is_not_a_line_and_windows_line_ends_are_not_shown_as_marks() {
+        let (base, chat) = temp("lines");
+        let f = put(&chat, "a.test.js", b"a\r\nb\r\n");
+        assert_eq!(describe_test_run(&chat, &[f]), "The 1 test file is shown in full below.\n\n=== a.test.js (6 bytes) ===\n| a\n| b");
+        let g = put(&chat, "b.test.js", b"a\rb");
+        assert!(describe_test_run(&chat, &[g]).ends_with("| a<U+000D>b"));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn invisible_and_direction_changing_characters_are_shown_as_their_code_points() {
+        let (base, chat) = temp("invisible");
+        let text = "let a = 1; // \u{202E}evil\u{200B}x\u{FEFF}\n\tkept\u{1}\n";
+        let f = put(&chat, "a.test.js", text.as_bytes());
+        let card = describe_test_run(&chat, &[f]);
+        assert!(card.contains("| let a = 1; // <U+202E>evil<U+200B>x<U+FEFF>"), "{card}");
+        assert!(card.contains("| \tkept<U+0001>"), "{card}");
+        for bad in ['\u{202E}', '\u{200B}', '\u{FEFF}', '\u{1}'] {
+            assert!(!card.contains(bad), "{bad:?} must not reach the card");
+        }
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_name_with_a_direction_changing_character_is_shown_as_its_code_point() {
+        let (base, chat) = temp("name");
+        let tricky = TestFile { path: "a\u{202E}b.test.js".to_string(), bytes: 3 };
+        let card = describe_test_run(&chat, &[tricky]);
+        assert!(card.contains("<U+202E>"), "{card}");
+        assert!(!card.contains('\u{202E}'), "{card}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_longer_than_one_page_is_cut_and_the_card_says_so_first() {
+        let (base, chat) = temp("long");
+        let f = put(&chat, "big.test.js", "x".repeat(20_000).as_bytes());
+        let card = describe_test_run(&chat, &[f]);
+        assert!(
+            card.starts_with("NOT ALL OF THE TEXT IS SHOWN (the file is cut off or left out). Deny unless you trust what is not shown.\n\n=== big.test.js (20000 bytes) ==="),
+            "{}",
+            &card[..card.len().min(240)]
+        );
+        assert!(card.ends_with("=== cut off: the first 16000 of 20000 bytes are shown ==="), "{}", &card[card.len().saturating_sub(120)..]);
+        assert!(card.contains(&format!("| {}", "x".repeat(16_000))));
+        assert!(!card.contains(&"x".repeat(16_001)));
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn once_the_card_is_full_later_files_are_left_out_and_named() {
+        let (base, chat) = temp("full");
+        let line = format!("{}\n", "y".repeat(14_999));
+        let files: Vec<TestFile> = (1..=6).map(|n| put(&chat, &format!("f{n}.test.js"), line.as_bytes())).collect();
+        let card = describe_test_run(&chat, &files);
+        assert!(
+            card.starts_with("NOT ALL OF THE TEXT IS SHOWN (2 of 6 files are cut off or left out). Deny unless you trust what is not shown.\n\n"),
+            "{}",
+            &card[..card.len().min(200)]
+        );
+        for n in 1..=4 {
+            assert!(card.contains(&format!("=== f{n}.test.js (15000 bytes) ===\n| yyyy")), "file {n} should be shown");
+        }
+        for n in 5..=6 {
+            assert!(
+                card.contains(&format!("=== f{n}.test.js (15000 bytes) ===\n=== not shown: the card is full (at most 64000 bytes of text are shown in all) ===")),
+                "file {n} should be left out: {}",
+                &card[card.len().saturating_sub(400)..]
+            );
+        }
+        assert_eq!(card.matches("yyyyyyyyyy").count(), 4 * 1_499, "only the first four files' text is on the card");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_named_with_the_reason_and_the_card_says_not_all_is_shown() {
+        let (base, chat) = temp("binary");
+        let f = put(&chat, "a.test.js", &[0xff, 0xfe, 0x00]);
+        let card = describe_test_run(&chat, &[f]);
+        assert!(card.starts_with("NOT ALL OF THE TEXT IS SHOWN (the file is cut off or left out)."), "{card}");
+        assert!(card.ends_with("=== not shown: a.test.js is not a UTF-8 text file, so it is not read ==="), "{card}");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_file_with_a_second_name_on_disk_is_not_shown_and_a_missing_file_says_so() {
+        let (base, chat) = temp("links");
+        let f = put(&chat, "a.test.js", b"abc");
+        std::fs::hard_link(chat.join("a.test.js"), chat.join("other-name.txt")).unwrap();
+        let card = describe_test_run(&chat, &[f]);
+        assert!(card.ends_with("=== not shown: a.test.js has a second name on disk (a hard link), so it is not read ==="), "{card}");
+        let gone = TestFile { path: "gone.test.js".to_string(), bytes: 5 };
+        let card = describe_test_run(&chat, &[gone]);
+        assert!(card.contains("=== not shown: there is no file"), "{card}");
         let _ = std::fs::remove_dir_all(base);
     }
 }

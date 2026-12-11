@@ -791,7 +791,7 @@ mod sandbox_backend_tests {
     }
 
     #[test]
-    fn details_list_the_test_files_for_run_tests_and_nothing_for_other_calls() {
+    fn details_show_the_test_files_and_their_text_for_run_tests_and_nothing_for_other_calls() {
         let approvals = Approvals::new();
         let root = temp_root("details");
         let mut backend = RealBackend::new(&approvals, root.join("analyses"), root.join("sandbox"));
@@ -800,7 +800,7 @@ mod sandbox_backend_tests {
         backend.run_tool("3", &write("helper.js", "x"), &mut |_p: Progress| {}).unwrap();
         assert_eq!(
             backend.details(&ToolCall::RunTests),
-            Some("a.test.js (3 bytes)\nsrc/b.test.js (5 bytes)".to_string())
+            Some("All 2 test files are shown in full below.\n\n=== a.test.js (3 bytes) ===\n| abc\n\n=== src/b.test.js (5 bytes) ===\n| hello".to_string())
         );
         assert_eq!(backend.details(&write("x.js", "y")), None);
         assert_eq!(backend.details(&ToolCall::Remember { text: "t".to_string() }), None);
