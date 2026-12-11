@@ -4,6 +4,12 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.4 - 2026-12-11
+
+A release with everything made since 0.3.3: a critical sandbox fix (sandbox test runs could reach outside their folder), a sandbox folder for each chat, Allow for this chat and Always allow this folder on the Allow card, Settings > Permissions to revoke them or block a tool, the `read_file` and `read_evidence` tools, a Stop button, an analysis with no time limit, and the smaller changes listed below. The database moves to version 4 when the new app first starts, and an older Escanor refuses a database that a newer one made. The universal disk image will be `escanor_0.3.4_universal.dmg`; it is not yet published as a GitHub Release. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key.
+
 ### Added
 
 - The app window now refuses to leave its own pages. Escanor never opened links, but a right-click on a link offers Open Link, and a link dropped on the window or a script could also have taken the window to a web page. Every navigation to an address other than the app's own pages is now cancelled (`src-tauri/src/navguard.rs`). The rule is tested in Rust; it has not been tried against the real window on a Mac in this version.
