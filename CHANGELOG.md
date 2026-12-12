@@ -7,6 +7,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 ### Changed
 
 - The run-tests card now shows the text of every test file it will run, not only the names and sizes, so you can read the code before you allow it. Every line of a file's text starts with `| `, so no line of a file can look like a line Escanor wrote, and invisible and direction-changing characters are shown as code points such as `<U+202E>`. At most 16,000 bytes of one file and 64,000 bytes of text on the whole card are shown. The first line of the card says when not all of the text is shown (a file is cut off, left out because the card is full, not text, or has a second name on disk), and each such file says why. Files that the tests import are not listed or shown.
+- The Rust half of the check (`npm run gate` on a macOS runner) now runs in CI on every push to main and every pull request, as well as by hand. Before, it ran only when someone started it from the Actions tab, because macOS minutes count 10x on a private repository. The repository is public now, where standard GitHub-hosted runners are free, so the rule was dropped. `.github/workflows/ci.yml` says what to change if the repository ever becomes private.
 
 ## 0.3.4 - 2026-12-11
 
