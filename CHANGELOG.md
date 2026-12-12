@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Changed
+
+- The run-tests card now shows the text of every test file it will run, not only the names and sizes, so you can read the code before you allow it. Every line of a file's text starts with `| `, so no line of a file can look like a line Escanor wrote, and invisible and direction-changing characters are shown as code points such as `<U+202E>`. At most 16,000 bytes of one file and 64,000 bytes of text on the whole card are shown. The first line of the card says when not all of the text is shown (a file is cut off, left out because the card is full, not text, or has a second name on disk), and each such file says why. Files that the tests import are not listed or shown.
 
 ## 0.3.4 - 2026-12-11
 

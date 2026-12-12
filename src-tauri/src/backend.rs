@@ -7,9 +7,9 @@ use std::sync::Mutex;
 use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
-use crate::reader::{evidence_page, evidence_size, existing_for_write, read_file_page, Existing, READ_PAGE_BYTES};
+use crate::reader::{describe_test_run, evidence_page, evidence_size, existing_for_write, read_file_page, Existing, READ_PAGE_BYTES};
 use crate::sandbox::{
-    check_chat_folder, describe_test_files, list_test_files, make_chat_folder, resolve_in_sandbox, run_node_tests, run_tests_tool_definition,
+    check_chat_folder, list_test_files, make_chat_folder, resolve_in_sandbox, run_node_tests, run_tests_tool_definition,
     write_file_in_sandbox, write_file_tool_definition, write_new_file_in_sandbox, NO_TEST_FILES,
 };
 use crate::sse::StreamDecoder;
@@ -254,7 +254,7 @@ impl Backend for RealBackend<'_> {
 
     fn details(&mut self, call: &ToolCall) -> Option<String> {
         match call {
-            ToolCall::RunTests => list_test_files(&self.sandbox_root).ok().map(|files| describe_test_files(&files)),
+            ToolCall::RunTests => list_test_files(&self.sandbox_root).ok().map(|files| describe_test_run(&self.sandbox_root, &files)),
             ToolCall::ReadFile { path, offset } => read_file_page(&self.sandbox_root, path, *offset)
                 .ok()
                 .map(|page| format!("{} bytes in the file; reads up to {READ_PAGE_BYTES} bytes from byte {}", page.total_bytes, page.offset)),

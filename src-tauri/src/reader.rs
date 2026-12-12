@@ -1,7 +1,7 @@
 //! Reading text for the model, one page at a time. Two things can be read: a text file in this chat's sandbox folder (`read_file`),
 //! and the saved Evidence of an analysis, named by its number and never by a path (`read_evidence`).
 
-use crate::sandbox::{check_chat_folder, describe_test_files, resolve_in_sandbox, TestFile};
+use crate::sandbox::{check_chat_folder, describe_test_files, is_invisible_or_direction, resolve_in_sandbox, TestFile};
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -237,11 +237,70 @@ pub fn read_file_tool_definition() -> serde_json::Value {
 /// The most bytes of file text that the run-tests Allow card shows in all (one file shows at most `READ_PAGE_BYTES` of its text).
 pub const TEST_CARD_BYTES: usize = 64_000;
 
-/// The text of the run-tests Allow card: what the card says about the files a run will start.
-/// RED stub: names and sizes only, as before.
-#[allow(dead_code)]
-pub fn describe_test_run(_root: &Path, files: &[TestFile]) -> String {
-    describe_test_files(files)
+/// Text for the card: a control character other than a tab, and an invisible or direction-changing one, is shown as `<U+XXXX>`.
+/// Test files are code that the person is asked to allow, so what is on the card must be what is in the file.
+fn visible(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c != '\t' && (c.is_control() || is_invisible_or_direction(c)) {
+            out.push_str(&format!("<U+{:04X}>", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The text of a file as card lines, each starting with `| ` so that no line of a file can pass as a line the app wrote.
+/// A final line break does not make a line of its own, and a line break of two characters (`\r\n`) is one line break.
+fn text_lines(text: &str) -> Vec<String> {
+    if text.is_empty() {
+        return vec!["(empty file)".to_string()];
+    }
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    body.split('\n').map(|line| format!("| {}", visible(line.strip_suffix('\r').unwrap_or(line)))).collect()
+}
+
+/// The text of the run-tests Allow card: a first line that says whether all of the text is shown, then for each file in the given
+/// order a header (`=== path (N bytes) ===`) and its text. A file is read like `read_file` reads it (same path rules, no links, text only),
+/// so at most `READ_PAGE_BYTES` of one file are shown, and at most `TEST_CARD_BYTES` in all; what is cut off or left out, and why a file
+/// is not shown, is written on the card, and the first line says so. Nothing is read when there are no files.
+pub fn describe_test_run(root: &Path, files: &[TestFile]) -> String {
+    if files.is_empty() {
+        return String::new();
+    }
+    let mut blocks: Vec<String> = Vec::new();
+    let mut shown = 0usize;
+    let mut not_whole = 0usize;
+    for file in files {
+        let mut block = vec![format!("=== {} ===", visible(&describe_test_files(std::slice::from_ref(file))))];
+        match read_file_page(root, &file.path, 0) {
+            Err(why) => {
+                block.push(format!("=== not shown: {} ===", visible(&why)));
+                not_whole += 1;
+            }
+            Ok(page) if shown + page.text.len() > TEST_CARD_BYTES => {
+                block.push(format!("=== not shown: the card is full (at most {TEST_CARD_BYTES} bytes of text are shown in all) ==="));
+                not_whole += 1;
+            }
+            Ok(page) => {
+                shown += page.text.len();
+                block.extend(text_lines(&page.text));
+                if page.next_offset.is_some() {
+                    block.push(format!("=== cut off: the first {} of {} bytes are shown ===", page.text.len(), page.total_bytes));
+                    not_whole += 1;
+                }
+            }
+        }
+        blocks.push(block.join("\n"));
+    }
+    let summary = match (not_whole, files.len()) {
+        (0, 1) => "The 1 test file is shown in full below.".to_string(),
+        (0, n) => format!("All {n} test files are shown in full below."),
+        (_, 1) => "NOT ALL OF THE TEXT IS SHOWN (the file is cut off or left out). Deny unless you trust what is not shown.".to_string(),
+        (k, n) => format!("NOT ALL OF THE TEXT IS SHOWN ({k} of {n} files are cut off or left out). Deny unless you trust what is not shown."),
+    };
+    format!("{summary}\n\n{}", blocks.join("\n\n"))
 }
 
 #[cfg(test)]

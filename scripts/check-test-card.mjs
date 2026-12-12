@@ -18,7 +18,7 @@ const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const entry = changed.split('\n').find((l) => /run-tests card/i.test(l) && /text/i.test(l)) || '';
 const row = readme.split('\n').find((l) => l.startsWith('| Allow cards')) || '';
-const secLine = security.split('\n').find((l) => l.startsWith('- **The run-tests card')) || '';
+const secLine = security.split('\n').find((l) => l.startsWith('- **The run-tests card shows')) || '';
 
 const checks = [
   ['reader.rs defines describe_test_run and the 64,000-byte limit of the text on one card', /pub fn describe_test_run\(/.test(code) && /pub const TEST_CARD_BYTES: usize = 64_000;/.test(code)],

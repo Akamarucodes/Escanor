@@ -89,7 +89,7 @@ function approvalBody(req) {
   if (name === RUN_TESTS) {
     return { title: "Escanor wants to run the tests in this chat's sandbox folder", path: "",
       content: req && typeof req.content === "string" && req.content ? req.content : null,
-      note: "Runs node --test on exactly the files listed below, nothing else. They can write only inside this chat's folder, cannot read your home folder or external drives, cannot use the network and cannot signal other programs (macOS enforces this). Nothing runs until you allow it." };
+      note: "Runs node --test on exactly the files listed below, nothing else. Below is the text of each file, and every line of a file's text starts with `| `: a line without it was written by Escanor, such as a note that text is cut off or not shown, so read those. Files that these tests import are not listed or shown. They can write only inside this chat's folder, cannot read your home folder or external drives, cannot use the network and cannot signal other programs (macOS enforces this). Nothing runs until you allow it." };
   }
   if (name === REMEMBER) {
     return { title: "Escanor wants to remember this", path: "",

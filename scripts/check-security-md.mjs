@@ -47,7 +47,7 @@ const checks = [
   ['it no longer says hidden files are not blocked', !/hidden files are not blocked/i.test(text)],
   ['limit: other file names are accepted, so the path and content on the Allow card matter', has(/other (file )?names are accepted/i)],
   ['protected: the run-tests card lists every *.test.js file with its size and the run starts only those files', has(/run[- ]tests card lists/i) && has(/\*\.test\.js/) && has(/only those files/i)],
-  ['limit: the run-tests card shows file names and sizes, not what is inside the files', has(/names and sizes[^.]*not[^.]*(content|inside)/i)],
+  ['limit: the run-tests card shows the text of each test file but not the files that they import', has(/run-tests card shows the text of each test file, but not the files that they import/i)],
   ['it no longer says the run-tests card lists no files', !/does not list which files|shows no path or file list/i.test(text)],
   ['limit: REA runs through npx -y with the inherited environment', has(/npx -y/) && has(/environment/i)],
   ['protected: a content-security policy limits the window to the app itself and Tauri IPC', has(/content-security policy/i) && has(/IPC/) && !/There is no content-security policy/i.test(text)],
