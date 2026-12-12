@@ -415,6 +415,19 @@ await check('deleting the analysis that is shown while another is selected later
   click(buttonsOf(s)[0]); press(s, 'Delete'); s.key('ArrowRight'); d.resolve({ removed: true, evidence: 'removed' }); await settle();
   return same(DELETE_CALLS(s), [['delete_analysis', { id: 3 }]]) && s.ctl.selected() === 0 && s.shown()[3] === 'note:Deleted. Its evidence file is deleted too.';
 });
+await check('while a delete waits, Keep it does nothing: the question and the disabled buttons stay', async () => {
+  const d = deferred(); const s = await withDelete([d.promise, Promise.resolve(A.slice(1))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); press(s, 'Keep it');
+  const stays = same(labelsOf(s), ['Delete', 'Keep it']) && partOf(s, 'ask') === ASK && buttonsOf(s).every((b) => b.disabled === true);
+  d.resolve({ removed: true, evidence: 'removed' }); await settle();
+  return stays;
+});
+await check('after a successful delete another analysis can be deleted (the one-at-a-time guard is released)', async () => {
+  const s = await withDelete([Promise.resolve({ removed: true, evidence: 'removed' }), Promise.resolve(A.slice(1)), Promise.resolve({ removed: true, evidence: 'missing' }), Promise.resolve(A.slice(2))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  s.key('ArrowRight'); click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  return same(DELETE_CALLS(s), [['delete_analysis', { id: 3 }], ['delete_analysis', { id: 2 }]]) && s.ctl.graph().nodes.length === 2 && s.shown()[3] === 'note:Deleted. Its evidence file was already gone.';
+});
 
 const failed = checks.filter(([, ok]) => !ok).length;
 for (const [name, ok] of checks) console.log((ok ? 'ok   ' : 'FAIL ') + name);

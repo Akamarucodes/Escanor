@@ -59,12 +59,12 @@ export function createMap(o) {
     var v = analysisDetail(nd.a, nd.label);
     k.textContent = v.kind; h.textContent = v.title;
     v.lines.forEach(function (t) { var p = o.doc.createElement("p"); p.textContent = t; d.appendChild(p); });
-    d.appendChild(deleteArea(nd.a, i));
+    d.appendChild(deleteArea(nd.a));
   }
 
   /* The actions area of a saved analysis: one button, or the question with Delete and Keep it, or the reason a delete failed above the button. */
-  function deleteArea(a, index) {
-    var box = o.doc.createElement("div"), graph = G;
+  function deleteArea(a) {
+    var box = o.doc.createElement("div");
     box.className = "actions";
     function add(tag, cls, text, onClick) {
       var el = o.doc.createElement(tag);
@@ -96,7 +96,7 @@ export function createMap(o) {
       }, function (e) {
         deleting = false;
         o.log("delete_analysis failed", e);
-        if (graph === G && selected === index) first("Could not delete: " + String((e && e.message) || e));
+        first("Could not delete: " + String((e && e.message) || e)); /* box is no longer on the page when another analysis was chosen meanwhile: nothing shows */
       });
     }
     first();
