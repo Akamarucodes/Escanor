@@ -849,6 +849,25 @@ mod test_card_tests {
     }
 
     #[test]
+    fn the_card_holds_exactly_the_limit_and_not_one_byte_more() {
+        let (base, chat) = temp("limit");
+        let page = format!("{}\n", "z".repeat(15_999)); // 16,000 bytes: one whole page
+        let mut files: Vec<TestFile> = (1..=4).map(|n| put(&chat, &format!("f{n}.test.js"), page.as_bytes())).collect();
+        let card = describe_test_run(&chat, &files);
+        assert!(card.starts_with("All 4 test files are shown in full below."), "{}", &card[..card.len().min(120)]);
+        assert_eq!(card.matches("=== not shown").count(), 0, "64000 bytes of text fit on the card");
+        files.push(put(&chat, "f5.test.js", b"q"));
+        let card = describe_test_run(&chat, &files);
+        assert!(card.starts_with("NOT ALL OF THE TEXT IS SHOWN (1 of 5 files are cut off or left out)."), "{}", &card[..card.len().min(120)]);
+        assert!(
+            card.ends_with("=== f5.test.js (1 byte) ===\n=== not shown: the card is full (at most 64000 bytes of text are shown in all) ==="),
+            "{}",
+            &card[card.len().saturating_sub(160)..]
+        );
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
     fn a_file_that_is_not_text_is_named_with_the_reason_and_the_card_says_not_all_is_shown() {
         let (base, chat) = temp("binary");
         let f = put(&chat, "a.test.js", &[0xff, 0xfe, 0x00]);
