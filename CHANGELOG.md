@@ -4,6 +4,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Added
+
+- A Delete this analysis button in the Skills map. Choose a saved analysis, press it, confirm with Delete, and the saved analysis and its evidence file (in the `analyses` folder) are deleted; the map loads again without it and a note says what happened to the file. Until now a saved analysis could not be deleted at all. Escanor now keeps the number of the evidence file with each new saved analysis, which is how it finds the file; an analysis saved before this version has no number, so deleting it leaves its file in the folder (the note says so). The chats that showed the card keep their own copy. The button is not a tool, so the model cannot use it, and it takes only the number of the saved analysis, never a path.
+
 ### Changed
 
 - The run-tests card now shows the text of every test file it will run, not only the names and sizes, so you can read the code before you allow it. Every line of a file's text starts with `| `, so no line of a file can look like a line Escanor wrote, and invisible and direction-changing characters are shown as code points such as `<U+202E>`. At most 16,000 bytes of one file and 64,000 bytes of text on the whole card are shown. The first line of the card says when not all of the text is shown (a file is cut off, left out because the card is full, not text, or has a second name on disk), and each such file says why. Files that the tests import are not listed or shown.

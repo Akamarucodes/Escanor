@@ -365,6 +365,25 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// The card of the saved analysis `id`, or None when there is no such analysis.
+    fn analysis_card(&self, id: i64) -> R<Option<serde_json::Value>> {
+        let mut stmt = self.conn.prepare("SELECT card FROM analyses WHERE id = ?1").map_err(err)?;
+        let mut rows = stmt.query(params![id]).map_err(err)?;
+        match rows.next().map_err(err)? {
+            Some(row) => {
+                let text: String = row.get(0).map_err(err)?;
+                Ok(Some(serde_json::from_str(&text).map_err(err)?))
+            }
+            None => Ok(None),
+        }
+    }
+
+    /// Deletes the row of the saved analysis `id`; false when there was none.
+    fn delete_analysis_row(&self, id: i64) -> R<bool> {
+        let changed = self.conn.execute("DELETE FROM analyses WHERE id = ?1", params![id]).map_err(err)?;
+        Ok(changed > 0)
+    }
+
     pub fn list_analyses(&self) -> R<Vec<StoredAnalysis>> {
         let mut stmt = self
             .conn
@@ -708,8 +727,35 @@ pub struct DeletedAnalysis {
 
 /// Deletes one saved analysis and, when its card names one, its evidence file in `analyses_dir`.
 pub fn delete_saved_analysis(store: &Store, analyses_dir: &Path, id: i64) -> R<DeletedAnalysis> {
-    let _ = (store, analyses_dir, id);
-    Ok(DeletedAnalysis { removed: false, evidence: "none".to_string() })
+    let Some(card) = store.analysis_card(id)? else {
+        return Ok(DeletedAnalysis { removed: false, evidence: "none".to_string() });
+    };
+    // The file goes first: when it cannot be deleted the row stays, so the delete can be tried again. The name is built from a whole number only.
+    let evidence = match card["analysis_id"].as_u64() {
+        None => "not_kept",
+        Some(number) => remove_evidence_file(&crate::rea::evidence_path(analyses_dir, u128::from(number)))?,
+    };
+    let removed = store.delete_analysis_row(id)?;
+    Ok(DeletedAnalysis { removed, evidence: evidence.to_string() })
+}
+
+/// Deletes one evidence file: "removed", or "missing" when there is none. A link with that name is removed itself, never what it points to;
+/// a folder with that name is left alone and is an error.
+fn remove_evidence_file(path: &Path) -> R<&'static str> {
+    match std::fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok("missing"),
+        Err(e) => Err(format!("cannot look at the evidence file: {e}")),
+        Ok(meta) if meta.is_dir() => Err("the name of the evidence file belongs to something that is not a file, so nothing was deleted".to_string()),
+        Ok(_) => std::fs::remove_file(path).map(|_| "removed").map_err(|e| format!("cannot delete the evidence file: {e}")),
+    }
+}
+
+#[tauri::command]
+pub fn delete_analysis(app: tauri::AppHandle, store: tauri::State<'_, Mutex<Store>>, id: i64) -> R<DeletedAnalysis> {
+    use tauri::Manager;
+    let analyses_dir = app.path().app_data_dir().map_err(err)?.join("analyses");
+    let guard = locked(&store)?;
+    delete_saved_analysis(&guard, &analyses_dir, id)
 }
 
 #[cfg(test)]

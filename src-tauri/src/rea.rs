@@ -141,7 +141,7 @@ pub fn evidence_card(summary: &Value) -> Value {
         text(&cov["examined"]).unwrap_or_else(|| "?".to_string()),
         text(&cov["total"]).unwrap_or_else(|| "?".to_string())
     );
-    json!({
+    let mut card = json!({
         "subject": summary["subject"],
         "rows": rows,
         "confidence": summary["confidence"],
@@ -150,7 +150,13 @@ pub fn evidence_card(summary: &Value) -> Value {
         "limitations": summary["limitations"],
         "unknowns": summary["unknowns"],
         "bundle": summary["evidence_bundle"],
-    })
+    });
+    // The number of the evidence file (`analysis-<number>.json`) that Escanor made for this run. A saved analysis keeps it so that deleting the analysis
+    // can find its file again. Only a whole number is kept: it becomes part of a file name.
+    if let Some(number) = summary["analysis_id"].as_u64() {
+        card["analysis_id"] = json!(number);
+    }
+    card
 }
 
 #[cfg(test)]

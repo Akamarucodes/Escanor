@@ -334,7 +334,7 @@ const ASK = 'Delete this saved analysis and its evidence file? The chats that sh
 const DELETE_CALLS = (s) => s.ui.calls.filter((c) => c[0] === 'delete_analysis');
 // A map with the three analyses of A loaded, the first analysis (id 3) shown, and scripted answers for what follows.
 async function withDelete(then) {
-  const s = setup({ answers: [Promise.resolve(A), ...then] }); await s.ctl.open(); s.ctl.showDetail(1); return s;
+  const s = setup({ answers: [Promise.resolve(A), ...then] }); await s.ctl.open(); s.key('ArrowRight'); return s; // selects node 1 the way the page does
 }
 
 await check('the panel of a saved analysis ends with an actions area holding one enabled button, Delete this analysis; the core has none', async () => {

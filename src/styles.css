@@ -199,6 +199,13 @@ button { cursor: pointer; }
 .detail .kind { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-dim); }
 .detail h3 { margin: 2px 0 4px; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
 .detail p { margin: 0; color: var(--ink-dim); font-size: 13px; }
+.detail .actions { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.detail .actions button { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 5px 12px; font-size: 13px; }
+.detail .actions button:hover:not(:disabled) { border-color: var(--glow); }
+.detail .actions button:disabled { opacity: 0.5; cursor: default; }
+.detail .ask, .detail .error { flex-basis: 100%; }
+.detail .error { color: var(--bad); }
+.detail .note { margin-top: 8px; color: var(--ink); }
 
 @media (max-width: 760px) {
   body { padding-block: 8px; }

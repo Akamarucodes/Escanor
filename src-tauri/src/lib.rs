@@ -60,6 +60,7 @@ pub fn run() {
             store::set_tabs,
             store::delete_chat,
             store::load_analyses,
+            store::delete_analysis,
             store::load_actions,
             store::load_permissions,
             store::revoke_always_grant,

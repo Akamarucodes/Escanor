@@ -9,16 +9,29 @@
      invoke(command)  talks to the app (load_analyses); now() the time in milliseconds; random() a number from 0 up to 1
      onGraph() is called after a new graph is in place (the page then restarts its layout scale); log(message, error) reports a failure
    Returned: graph() { nodes, links }, selected(), grabbed() (the grabbed node's index, -1 for none), revealAt() (ms), open() (loads the analyses;
-   returns the promise) and showDetail(index). Opening the map twice quickly can make two requests; only the newest one's answer is used. */
+   returns the promise) and showDetail(index). Opening the map twice quickly can make two requests; only the newest one's answer is used.
+   The detail panel of a saved analysis ends with a Delete this analysis button (an "actions" area). It asks first (Delete or Keep it), then calls
+   invoke("delete_analysis", { id }) with the row number of the analysis shown and nothing else, loads the map again and says what happened to the
+   evidence file. When the delete fails the map stays as it was and the panel says why. Only one delete runs at a time. */
 
 import { mapTree, analysisDetail } from "./tools-ui.js";
 import { nextNode } from "./map-keys.js";
 
 var TAU = Math.PI * 2;
 var KIND_R = { pkg: 11 };
+var ASK = "Delete this saved analysis and its evidence file? The chats that showed it keep their own copy of the card.";
+
+/* What the app answered to delete_analysis, in words. */
+function deleteNote(r) {
+  if (r && r.removed === false) return "That analysis was already deleted.";
+  if (r && r.evidence === "removed") return "Deleted. Its evidence file is deleted too.";
+  if (r && r.evidence === "missing") return "Deleted. Its evidence file was already gone.";
+  if (r && r.evidence === "not_kept") return "Deleted. This analysis was saved before Escanor kept the link to its evidence file, so that file stays in the analyses folder.";
+  return "Deleted.";
+}
 
 export function createMap(o) {
-  var G, selected = 0, grabbed = -1, reveal = 0, ticket = 0;
+  var G, selected = 0, grabbed = -1, reveal = 0, ticket = 0, deleting = false;
 
   function buildMap(analyses) {
     var nodes = [{ id: "core", label: "Escanor", k: "core", x: 0, y: 0, hx: 0, hy: 0, vx: 0, vy: 0, r: 22 }], links = [];
@@ -46,6 +59,48 @@ export function createMap(o) {
     var v = analysisDetail(nd.a, nd.label);
     k.textContent = v.kind; h.textContent = v.title;
     v.lines.forEach(function (t) { var p = o.doc.createElement("p"); p.textContent = t; d.appendChild(p); });
+    d.appendChild(deleteArea(nd.a, i));
+  }
+
+  /* The actions area of a saved analysis: one button, or the question with Delete and Keep it, or the reason a delete failed above the button. */
+  function deleteArea(a, index) {
+    var box = o.doc.createElement("div"), graph = G;
+    box.className = "actions";
+    function add(tag, cls, text, onClick) {
+      var el = o.doc.createElement(tag);
+      if (cls) el.className = cls;
+      el.textContent = text;
+      if (tag === "button") { el.type = "button"; el.addEventListener("click", onClick); }
+      box.appendChild(el);
+      return el;
+    }
+    function first(error) {
+      box.textContent = "";
+      if (error) add("p", "error", error);
+      add("button", "", "Delete this analysis", ask);
+    }
+    function ask() {
+      box.textContent = "";
+      add("p", "ask", ASK);
+      var yes = add("button", "", "Delete", function () { go(yes, no); });
+      var no = add("button", "", "Keep it", function () { if (!deleting) first(); });
+    }
+    function go(yes, no) {
+      if (deleting) return;
+      deleting = true; yes.disabled = true; no.disabled = true;
+      o.invoke("delete_analysis", { id: a.id }).then(function (result) {
+        deleting = false;
+        return open().then(function () {
+          var p = o.doc.createElement("p"); p.className = "note"; p.textContent = deleteNote(result); o.detail.appendChild(p);
+        });
+      }, function (e) {
+        deleting = false;
+        o.log("delete_analysis failed", e);
+        if (graph === G && selected === index) first("Could not delete: " + String((e && e.message) || e));
+      });
+    }
+    first();
+    return box;
   }
 
   function open() {

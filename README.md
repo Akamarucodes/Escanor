@@ -29,7 +29,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 
 | Feature | What you get |
 |---|---|
-| Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. |
+| Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. Choose a node and press Delete this analysis to remove that saved analysis and its evidence file. |
 | Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude also has an optional Workspace ID field, needed only for a personal or service account key that is not tied to a workspace. Claude and OpenAI have not been tried with a working chat yet. |
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and are not saved in the chat, only a note that a picture was attached. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
@@ -87,7 +87,7 @@ The first time you use the microphone, macOS asks for permission.
 |---|---|
 | The API keys | One small file per provider in `~/Library/Application Support/com.vivekkumar.escanor/keys/` (`com.vivekkumar.escanor__gemini-api-key.key`, `com.vivekkumar.escanor__anthropic-api-key.key` and `com.vivekkumar.escanor__openai-api-key.key`), readable only by your macOS user. The files are not encrypted, and the app does not use the macOS Keychain, so macOS never asks for your login password for a key. A key is never shown again in the app. If you used an older version, which kept keys in the Keychain, paste your key again once; the old Keychain item is left alone. |
 | The optional Claude Workspace ID | The app's database (`escanor.db`), not the key folder: it names a workspace and is not a secret. It is sent only to Anthropic, only when you saved one. |
-| Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder with the full evidence file of each finished analysis, and the `voice` folder). REA's own output file for a run is deleted when the run ends, a run that fails or is stopped leaves no files, and output files that older versions left behind are deleted at start-up. |
+| Chats, facts, saved analyses, the activity log | `~/Library/Application Support/com.vivekkumar.escanor/` (`escanor.db`, an `analyses` folder with the full evidence file of each finished analysis (Delete this analysis in the Skills map removes one), and the `voice` folder). REA's own output file for a run is deleted when the run ends, a run that fails or is stopped leaves no files, and output files that older versions left behind are deleted at start-up. |
 | Files the agent writes | Only the folder of the chat that asked, `~/Projects/escanor-sandbox/chat-<number>`. The app creates the sandbox folder if it is missing, and a chat's folder when that chat first writes a file. Names that start with a dot (hidden files and folders) are refused. |
 
 ## Build it yourself
