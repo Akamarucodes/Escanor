@@ -1221,3 +1221,37 @@ mod own_data_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod card_number_tests {
+    use super::*;
+
+    fn summary() -> Value {
+        json!({"subject": {"name": "x"}, "statistics": {"findings": 2}, "coverage": {"status": "complete", "examined": 1, "total": 1}})
+    }
+
+    #[test]
+    fn the_card_keeps_the_number_of_the_evidence_file() {
+        let mut s = summary();
+        s["analysis_id"] = json!(1234);
+        let card = evidence_card(&s);
+        assert_eq!(card["analysis_id"], json!(1234));
+        assert_eq!(card["rows"], json!([["Findings", "2"]]), "the rest of the card is unchanged");
+    }
+
+    #[test]
+    fn a_summary_without_a_number_gives_a_card_without_one() {
+        let card = evidence_card(&summary());
+        assert!(!card.as_object().unwrap().contains_key("analysis_id"), "{card}");
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_whole_number_is_not_kept() {
+        for bad in [json!("1234"), json!("../x"), json!(-5), json!(1.5), json!(null), json!([1]), json!(true)] {
+            let mut s = summary();
+            s["analysis_id"] = bad.clone();
+            let card = evidence_card(&s);
+            assert!(!card.as_object().unwrap().contains_key("analysis_id"), "{bad}: {card}");
+        }
+    }
+}

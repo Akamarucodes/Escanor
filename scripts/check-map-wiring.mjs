@@ -7,6 +7,9 @@ const main = readFileSync('src/main.js', 'utf8');
 const ctl = (() => { try { return readFileSync('src/map-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const log = readFileSync('CHANGELOG.md', 'utf8');
+const css = readFileSync('src/styles.css', 'utf8');
+const readme = readFileSync('README.md', 'utf8');
+const security = readFileSync('SECURITY.md', 'utf8');
 const unreleased = log.split(/\n## 0\.3\.0 - /)[0]; // everything since 0.3.0: Unreleased plus the 0.3.1 section (entries move there at a release)
 
 const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
@@ -36,6 +39,11 @@ const checks = [
   ['main.js: the controller is used only through graph, selected, grabbed, revealAt, open and showDetail, and every one of them is used', used.every((n) => ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].includes(n)) && ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].every((n) => used.includes(n))],
   ['main.js: the page does not assign selection or grab state any more (no "selected =" or "grabbed =")', !/\bselected = |\bgrabbed = /.test(noComments(main))],
   ['package.json lists check:map-ctl and check:map-wiring', pkg.scripts['check:map-ctl'] === 'node scripts/check-map-ctl.mjs' && pkg.scripts['check:map-wiring'] === 'node scripts/check-map-wiring.mjs'],
+  ['styles.css styles the buttons of the detail panel (.detail .actions button), the question (.ask), the note and the error', /\.detail \.actions button/.test(css) && /\.detail \.ask\b/.test(css) && /\.detail \.note\b/.test(css) && /\.detail \.error\b/.test(css)],
+  ['map-ctl.js calls delete_analysis with { id: ... } (the row number only) and nothing else about the analysis', /o\.invoke\("delete_analysis", \{ id: [\w.]+ \}\)/.test(ctl)],
+  ['README.md says that a saved analysis can be deleted in the Skills map, with its evidence file', /Delete this analysis[^\n]*evidence file/.test(readme)],
+  ['SECURITY.md says that deleting a saved analysis is the user\'s own button, not a tool the model can call', /\*\*Deleting a saved analysis is yours alone\.\*\*[^\n]*not a tool/.test(security)],
+  ['CHANGELOG.md (changes since 0.3.0): says in Added that the Skills map can delete a saved analysis with its evidence file', /### Added[\s\S]*Delete this analysis[^\n]*evidence file/.test(unreleased)],
   ['CHANGELOG.md (changes since 0.3.0): says in Fixed that the Skills map no longer lets an older, slower answer replace a newer one', /### Fixed[\s\S]*Skills map[^\n]*(older|slower|late)/i.test(unreleased)],
 ];
 

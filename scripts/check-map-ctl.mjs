@@ -4,6 +4,8 @@
 // It runs the real code against a small stand-in for the page (a canvas with real event bubbling, a detail panel) and scripted answers from the
 // app, so what is checked is what ends up on the page, not what the source says. New in P70: an answer to an older "load the analyses" request that
 // arrives after a newer one is thrown away (before, it replaced the newer graph and put the selection back on the core).
+// New in P114: the detail panel of a saved analysis ends with an actions area holding a Delete this analysis button. It asks first (Delete or Keep it), calls
+// delete_analysis with the row id of the analysis shown, reloads the map afterwards and says what happened to the evidence file; a failure leaves the map as it was.
 let createMap, analysisDetail;
 try {
   ({ createMap } = await import('../src/map-ctl.js'));
@@ -67,7 +69,7 @@ function setup(opts = {}) {
   let r = 0; const seq = opts.random;
   const random = () => (seq ? seq[r++ % seq.length] : 0.5);
   const ctl = createMap({ canvas, detail, doc, invoke, now: () => ui.t, random, onGraph: () => { ui.graphs++; }, log: (m, e) => { ui.logs.push([m, String(e && e.message || e)]); } });
-  const shown = () => detail.children.map((c) => c.className + ':' + c.textContent);
+  const shown = () => detail.children.filter((c) => c.className !== 'actions').map((c) => c.className + ':' + c.textContent);
   // put the nodes where the page's layout would have them: pixels from the centre
   const place = (spots) => { spots.forEach((s, i) => { const nd = ctl.graph().nodes[i + 1]; nd.x = s[0]; nd.y = s[1]; }); };
   const down = (x, y, extra = {}) => fire(canvas, 'pointerdown', Object.assign({ clientX: 300 + x, clientY: 200 + y, pointerId: 7 }, extra));
@@ -319,6 +321,99 @@ await check('selecting with the keyboard does not grab anything', async () => {
 });
 await check('after a keyboard move a click on empty space leaves that selection alone', async () => {
   const s = await loaded(); s.place([[100, 0], [0, 100], [-100, 0]]); s.key('End'); s.down(-150, -120); return s.ctl.selected() === 3 && s.shown()[1] === ':notes.txt';
+});
+
+// ---------- deleting a saved analysis (P114) ----------
+const actionsOf = (s) => s.detail.children.find((c) => c.className === 'actions');
+const buttonsOf = (s) => { const a = actionsOf(s); return a ? a.children.filter((c) => c.tag === 'button') : []; };
+const labelsOf = (s) => buttonsOf(s).map((b) => b.textContent);
+const partOf = (s, cls) => { const a = actionsOf(s); const p = a && a.children.find((c) => c.className === cls); return p ? p.textContent : null; };
+const click = (b) => { if (!b) throw new Error('that button is not on the page'); return fire(b, 'click'); };
+const press = (s, label) => click(buttonsOf(s).find((b) => b.textContent === label));
+const ASK = 'Delete this saved analysis and its evidence file? The chats that showed it keep their own copy of the card.';
+const DELETE_CALLS = (s) => s.ui.calls.filter((c) => c[0] === 'delete_analysis');
+// A map with the three analyses of A loaded, the first analysis (id 3) shown, and scripted answers for what follows.
+async function withDelete(then) {
+  const s = setup({ answers: [Promise.resolve(A), ...then] }); await s.ctl.open(); s.ctl.showDetail(1); return s;
+}
+
+await check('the panel of a saved analysis ends with an actions area holding one enabled button, Delete this analysis; the core has none', async () => {
+  const s = await loaded(); s.ctl.showDetail(1);
+  const a = actionsOf(s), b = buttonsOf(s);
+  const last = s.detail.children[s.detail.children.length - 1] === a;
+  s.ctl.showDetail(0);
+  return !!a && last && same(b.map((x) => x.textContent), ['Delete this analysis']) && b[0].type === 'button' && !b[0].disabled && actionsOf(s) === undefined;
+});
+await check('clicking Delete this analysis asks first: the question, Delete and Keep it, and nothing is sent to the app', async () => {
+  const s = await withDelete([]); click(buttonsOf(s)[0]);
+  const noMarkup = actionsOf(s).children.every((c) => !('innerHTML' in c)) && !('innerHTML' in actionsOf(s));
+  return same(labelsOf(s), ['Delete', 'Keep it']) && partOf(s, 'ask') === ASK && DELETE_CALLS(s).length === 0 && s.ui.calls.length === 1 && noMarkup;
+});
+await check('Keep it goes back to the single button and deletes nothing', async () => {
+  const s = await withDelete([]); click(buttonsOf(s)[0]); press(s, 'Keep it');
+  return same(labelsOf(s), ['Delete this analysis']) && partOf(s, 'ask') === null && s.ui.calls.length === 1 && !buttonsOf(s)[0].disabled;
+});
+await check('Delete calls delete_analysis once with the row id of the analysis shown, and both buttons are disabled while it waits', async () => {
+  const d = deferred(); const s = await withDelete([d.promise, Promise.resolve(A.slice(1))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete');
+  const first = same(DELETE_CALLS(s), [['delete_analysis', { id: 3 }]]) && buttonsOf(s).every((b) => b.disabled === true);
+  click(buttonsOf(s)[0]); click(buttonsOf(s)[1]);
+  const guarded = DELETE_CALLS(s).length === 1 && s.ui.calls.length === 2;
+  d.resolve({ removed: true, evidence: 'removed' }); await settle();
+  return first && guarded;
+});
+await check('after a successful delete the map is loaded again with one analysis fewer, the core is selected and a note says its evidence file is deleted too', async () => {
+  const s = await withDelete([Promise.resolve({ removed: true, evidence: 'removed' }), Promise.resolve(A.slice(1))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  return same(s.ui.calls.map((c) => c[0]), ['load_analyses', 'delete_analysis', 'load_analyses']) && s.ctl.graph().nodes.length === 3 && s.ctl.selected() === 0
+    && same(s.shown(), ['kind:Core', ':Escanor', ':' + CORE_TEXT, 'note:Deleted. Its evidence file is deleted too.']) && s.ui.logs.length === 0;
+});
+for (const [result, note] of [
+  [{ removed: true, evidence: 'missing' }, 'Deleted. Its evidence file was already gone.'],
+  [{ removed: true, evidence: 'not_kept' }, 'Deleted. This analysis was saved before Escanor kept the link to its evidence file, so that file stays in the analyses folder.'],
+  [{ removed: false, evidence: 'none' }, 'That analysis was already deleted.'],
+  [{ removed: true, evidence: 'something new' }, 'Deleted.'],
+  [undefined, 'Deleted.'],
+]) {
+  await check('the note after a delete says what happened: ' + JSON.stringify(result), async () => {
+    const s = await withDelete([Promise.resolve(result), Promise.resolve(A.slice(1))]);
+    click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+    return s.shown()[3] === 'note:' + note && s.shown().length === 4 && s.ctl.graph().nodes.length === 3;
+  });
+}
+await check('a failed delete leaves the map as it was, says why in the panel, logs it and offers the button again', async () => {
+  const s = await withDelete([Promise.reject(new Error('disk full'))]); const g = s.ctl.graph(), shown = s.shown();
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  return s.ctl.graph() === g && s.ctl.selected() === 1 && same(s.shown(), shown) && s.ui.calls.length === 2
+    && partOf(s, 'error') === 'Could not delete: disk full' && same(labelsOf(s), ['Delete this analysis']) && !buttonsOf(s)[0].disabled
+    && same(s.ui.logs, [['delete_analysis failed', 'disk full']]);
+});
+await check('an error that arrives as plain text (as the app sends it) is shown as it is', async () => {
+  const s = await withDelete([Promise.reject('the database is locked')]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  return partOf(s, 'error') === 'Could not delete: the database is locked';
+});
+await check('after a failure the same button asks again and can delete (the state is not stuck)', async () => {
+  const s = await withDelete([Promise.reject('busy'), Promise.resolve({ removed: true, evidence: 'removed' }), Promise.resolve(A.slice(1))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle(); click(buttonsOf(s)[0]);
+  const asks = partOf(s, 'ask') === ASK && partOf(s, 'error') === null;
+  press(s, 'Delete'); await settle();
+  return asks && DELETE_CALLS(s).length === 2 && s.ctl.graph().nodes.length === 3;
+});
+await check('moving the selection drops the question: the next analysis shows the single button again', async () => {
+  const s = await withDelete([]); click(buttonsOf(s)[0]); s.key('ArrowRight');
+  return s.ctl.selected() === 2 && same(labelsOf(s), ['Delete this analysis']) && partOf(s, 'ask') === null;
+});
+await check('a failure that arrives after the selection moved is not painted on the panel of another analysis', async () => {
+  const d = deferred(); const s = await withDelete([d.promise]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); s.key('ArrowRight');
+  d.reject(new Error('late')); await settle();
+  return s.ctl.selected() === 2 && same(labelsOf(s), ['Delete this analysis']) && partOf(s, 'error') === null && !buttonsOf(s)[0].disabled && s.ui.logs.length === 1;
+});
+await check('deleting the analysis that is shown while another is selected later: the delete used the id of the one that was shown', async () => {
+  const d = deferred(); const s = await withDelete([d.promise, Promise.resolve(A.filter((a) => a.id !== 3))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); s.key('ArrowRight'); d.resolve({ removed: true, evidence: 'removed' }); await settle();
+  return same(DELETE_CALLS(s), [['delete_analysis', { id: 3 }]]) && s.ctl.selected() === 0 && s.shown()[3] === 'note:Deleted. Its evidence file is deleted too.';
 });
 
 const failed = checks.filter(([, ok]) => !ok).length;

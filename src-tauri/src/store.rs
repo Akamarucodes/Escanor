@@ -696,6 +696,22 @@ pub fn set_tabs(store: tauri::State<'_, Mutex<Store>>, open: Vec<i64>, active: O
     locked(&store)?.set_tabs(&open, active)
 }
 
+/// What deleting a saved analysis did, as the Skills map is told.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DeletedAnalysis {
+    /// False when no saved analysis had this id (it was deleted already).
+    pub removed: bool,
+    /// "removed": its evidence file was deleted. "missing": the card names a file that is not there. "not_kept": the card names none (saved before the
+    /// number was kept), so no file was touched. "none": nothing was deleted.
+    pub evidence: String,
+}
+
+/// Deletes one saved analysis and, when its card names one, its evidence file in `analyses_dir`.
+pub fn delete_saved_analysis(store: &Store, analyses_dir: &Path, id: i64) -> R<DeletedAnalysis> {
+    let _ = (store, analyses_dir, id);
+    Ok(DeletedAnalysis { removed: false, evidence: "none".to_string() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2094,5 +2110,182 @@ mod tool_permission_tests {
         for name in ["store::load_permissions", "store::revoke_always_grant", "store::set_tool_blocked"] {
             assert!(lib.contains(name), "{name}");
         }
+    }
+}
+
+#[cfg(test)]
+mod delete_analysis_tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::path::PathBuf;
+
+    fn folder(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("escanor-delete-analysis-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+    fn evidence(dir: &Path, n: u64) -> PathBuf {
+        dir.join(format!("analysis-{n}.json"))
+    }
+    fn card(n: Option<u64>) -> Value {
+        let mut c = json!({"rows": [["Findings", "3"]]});
+        if let Some(n) = n {
+            c["analysis_id"] = json!(n);
+        }
+        c
+    }
+    fn names(store: &Store) -> Vec<String> {
+        store.list_analyses().unwrap().into_iter().map(|a| a.name).collect()
+    }
+    fn done(removed: bool, evidence: &str) -> DeletedAnalysis {
+        DeletedAnalysis { removed, evidence: evidence.to_string() }
+    }
+
+    #[test]
+    fn deleting_a_saved_analysis_removes_its_row_and_its_evidence_file_and_no_other() {
+        let dir = folder("both");
+        std::fs::write(evidence(&dir, 7), "the full evidence of a").unwrap();
+        std::fs::write(evidence(&dir, 8), "the full evidence of b").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(7)), 10).unwrap();
+        store.add_analysis("b", "/b", &card(Some(8)), 20).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "removed"));
+        assert_eq!(names(&store), vec!["b".to_string()]);
+        assert!(!evidence(&dir, 7).exists(), "the evidence file of the deleted analysis is gone");
+        assert_eq!(std::fs::read_to_string(evidence(&dir, 8)).unwrap(), "the full evidence of b");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_id_that_is_not_saved_deletes_nothing() {
+        let dir = folder("unknown");
+        std::fs::write(evidence(&dir, 7), "x").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        store.add_analysis("a", "/a", &card(Some(7)), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, 999).unwrap(), done(false, "none"));
+        assert_eq!(names(&store), vec!["a".to_string()]);
+        assert!(evidence(&dir, 7).exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn deleting_the_same_analysis_twice_says_it_was_already_gone() {
+        let dir = folder("twice");
+        std::fs::write(evidence(&dir, 7), "x").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(7)), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "removed"));
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(false, "none"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_card_that_names_a_file_that_is_gone_still_deletes_the_row() {
+        let dir = folder("missing");
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(5)), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "missing"));
+        assert_eq!(names(&store), Vec::<String>::new());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_missing_analyses_folder_counts_as_a_missing_file() {
+        let dir = std::env::temp_dir().join(format!("escanor-delete-analysis-{}-no-folder", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(3)), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "missing"));
+        assert_eq!(names(&store), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_card_without_a_number_deletes_the_row_and_touches_no_file() {
+        let dir = folder("not-kept");
+        std::fs::write(evidence(&dir, 5), "belongs to some other analysis").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("old", "/old", &card(None), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "not_kept"));
+        assert_eq!(names(&store), Vec::<String>::new());
+        assert_eq!(std::fs::read_to_string(evidence(&dir, 5)).unwrap(), "belongs to some other analysis");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_number_that_is_not_a_whole_number_is_never_turned_into_a_file_name() {
+        let dir = folder("bad-number");
+        std::fs::write(evidence(&dir, 5), "five").unwrap();
+        std::fs::write(dir.join("keep.txt"), "keep").unwrap();
+        for bad in [json!("5"), json!("../keep"), json!("5.json"), json!(-1), json!(1.5), json!(null), json!([5]), json!({"n": 5})] {
+            let store = Store::open_in_memory().unwrap();
+            let mut c = card(None);
+            c["analysis_id"] = bad.clone();
+            let a = store.add_analysis("odd", "/odd", &c, 10).unwrap();
+            assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "not_kept"), "{bad}");
+            assert_eq!(names(&store), Vec::<String>::new(), "{bad}");
+        }
+        assert_eq!(std::fs::read_to_string(evidence(&dir, 5)).unwrap(), "five");
+        assert_eq!(std::fs::read_to_string(dir.join("keep.txt")).unwrap(), "keep");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_named_like_the_evidence_file_is_removed_but_not_what_it_points_to() {
+        let dir = folder("link");
+        std::fs::write(dir.join("other.txt"), "not evidence").unwrap();
+        std::os::unix::fs::symlink(dir.join("other.txt"), evidence(&dir, 9)).unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(9)), 10).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "removed"));
+        assert!(std::fs::symlink_metadata(evidence(&dir, 9)).is_err(), "the link itself is gone");
+        assert_eq!(std::fs::read_to_string(dir.join("other.txt")).unwrap(), "not evidence");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_evidence_name_that_is_a_folder_is_an_error_and_the_row_stays_so_it_can_be_tried_again() {
+        let dir = folder("folder");
+        std::fs::create_dir(evidence(&dir, 4)).unwrap();
+        std::fs::write(evidence(&dir, 4).join("inside.txt"), "inside").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(4)), 10).unwrap();
+        let result = delete_saved_analysis(&store, &dir, a);
+        assert!(result.as_ref().is_err_and(|e| e.contains("not a file")), "{result:?}");
+        assert_eq!(names(&store), vec!["a".to_string()], "the row stays when the file could not be deleted");
+        assert_eq!(std::fs::read_to_string(evidence(&dir, 4).join("inside.txt")).unwrap(), "inside");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn deleting_an_analysis_leaves_chats_facts_and_other_analyses_alone() {
+        let dir = folder("others");
+        std::fs::write(evidence(&dir, 1), "one").unwrap();
+        let store = Store::open_in_memory().unwrap();
+        let chat = store.create_chat("first").unwrap();
+        store.add_fact("The master likes tea.", 1).unwrap();
+        let a = store.add_analysis("a", "/a", &card(Some(1)), 10).unwrap();
+        store.add_analysis("b", "/b", &card(None), 20).unwrap();
+        assert_eq!(delete_saved_analysis(&store, &dir, a).unwrap(), done(true, "removed"));
+        assert_eq!(names(&store), vec!["b".to_string()]);
+        assert_eq!(store.list_facts().unwrap().len(), 1);
+        assert_eq!(store.load_state().unwrap().chats.iter().map(|c| c.id).collect::<Vec<_>>(), vec![chat]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_delete_command_takes_only_the_row_number_and_is_registered() {
+        let source = include_str!("store.rs");
+        let at = source.find("pub fn delete_analysis(").expect("a delete_analysis command");
+        let command = &source[at..source.len().min(at + 700)];
+        assert!(source[..at].trim_end().ends_with("#[tauri::command]"), "it is a command");
+        assert!(command.contains("id: i64"), "{command}");
+        assert!(command.contains("app.path().app_data_dir()"), "{command}");
+        assert!(command.contains(".join(\"analyses\")"), "{command}");
+        assert!(command.contains("delete_saved_analysis("), "{command}");
+        let header = &command[..command.find('{').unwrap()];
+        assert!(!header.contains("path") && !header.contains("name") && !header.contains("folder"), "no path, name or folder comes in: {header}");
+        assert!(include_str!("lib.rs").contains("store::delete_analysis,"), "lib.rs registers the command");
     }
 }

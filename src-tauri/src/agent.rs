@@ -2105,3 +2105,19 @@ mod read_evidence_agent_tests {
         assert_eq!(tool_name_of(&evidence(5, 0, None)), "read_evidence");
     }
 }
+
+#[cfg(test)]
+mod saved_card_number_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_saved_analysis_keeps_the_number_of_its_evidence_file() {
+        let request = AgentEvent::ToolRequest { id: "c1".into(), name: TOOL_NAME.into(), path: "/Apps/X/app".into(), content: None, scopes: vec![], auto: false, outside: false, always: false, replaces: None };
+        let summary = json!({"subject": {"name": "app"}, "statistics": {"findings": 2}, "analysis_id": 77});
+        let mut recorder = AnalysisRecorder::new();
+        assert_eq!(recorder.observe(&ui_event(request)), None);
+        let saved = recorder.observe(&ui_event(AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary })).expect("a saved analysis");
+        assert_eq!(saved.card["analysis_id"], json!(77), "{}", saved.card);
+    }
+}
