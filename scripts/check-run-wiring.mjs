@@ -14,7 +14,7 @@ const checks = [
   ['main.js imports createRun from ./run-ctl.js', mainImport('createRun', 'run-ctl.js')],
   ['main.js no longer imports what only the run handler used (ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence, overlayStart, overlayProgress, overlayDone, overlayFail, showRunFailure)',
     !['ANALYZE', 'toolLabel', 'doneLabel', 'statusFor', 'testView', 'savedEvidence', 'overlayStart', 'overlayProgress', 'overlayDone', 'overlayFail', 'showRunFailure'].some((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from').test(main))],
-  ['main.js still imports messageParts from ./tools-ui.js and renderOverlay from ./overlay.js (approvalView moved to approval-ctl.js in P71)', !mainImport('approvalView', 'tools-ui.js') && mainImport('messageParts', 'tools-ui.js') && mainImport('renderOverlay', 'overlay.js')],
+  ['main.js imports nothing from ./tools-ui.js any more (approvalView moved to approval-ctl.js in P71, messageParts to msgs-ui.js in P116) and still imports renderOverlay from ./overlay.js', !/from\s*"\.\/tools-ui\.js"/.test(main) && mainImport('renderOverlay', 'overlay.js')],
   ['run-ctl.js imports its tool and overlay helpers from ./tools-ui.js, ./overlay.js and ./failure.js',
     runImport('ANALYZE', 'tools-ui.js') && runImport('toolLabel', 'tools-ui.js') && runImport('doneLabel', 'tools-ui.js') && runImport('statusFor', 'tools-ui.js') && runImport('testView', 'tools-ui.js') && runImport('savedEvidence', 'tools-ui.js')
       && runImport('overlayStart', 'overlay.js') && runImport('overlayProgress', 'overlay.js') && runImport('overlayDone', 'overlay.js') && runImport('overlayFail', 'overlay.js') && runImport('showRunFailure', 'failure.js')],

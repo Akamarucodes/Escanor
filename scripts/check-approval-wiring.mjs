@@ -17,7 +17,7 @@ const block = start >= 0 ? main.slice(start, main.indexOf('\n  }\n', start)) : '
 
 const checks = [
   ['main.js imports createApprovalCard from ./approval-ctl.js', imports(main, 'approval-ctl.js', 'createApprovalCard')],
-  ['main.js takes only messageParts from ./tools-ui.js (approvalView moved to approval-ctl.js)', JSON.stringify(names(importLine(main, 'tools-ui.js'))) === JSON.stringify(['messageParts'])],
+  ['main.js takes nothing from ./tools-ui.js (approvalView moved to approval-ctl.js, messageParts to msgs-ui.js)', !/from\s*"\.\/tools-ui\.js"/.test(main)],
   ['approval-ctl.js imports approvalView from ./tools-ui.js', imports(ctl, 'tools-ui.js', 'approvalView')],
   ['approval-ctl.js does not touch the page or the app itself: no document, window, $(, T.invoke, console, localStorage and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(noComments(ctl))],
   ['approval-ctl.js asks the app with approve_tool and keeps no state outside createApprovalCard', /approve_tool/.test(ctl) && !/^(var|let|const) /m.test(noComments(ctl))],

@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 
 const main = readFileSync('src/main.js', 'utf8');
+const msgsUi = (() => { try { return readFileSync('src/msgs-ui.js', 'utf8'); } catch (e) { return ''; } })();
 const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const css = readFileSync('src/styles.css', 'utf8');
 
 const checks = [
   ['main.js: imports renderMarkdown from ./markdown.js', /import\s*\{[^}]*renderMarkdown[^}]*\}\s*from\s*"\.\/markdown\.js"/.test(main)],
-  ['main.js: saved bot messages render into a div.md with renderMarkdown(p, m.t)', main.includes('var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);')],
+  ['msgs-ui.js: saved bot messages render into a div.md with renderMarkdown(p, m.t) (main.js hands drawMessages renderMarkdown)', msgsUi.includes('var p = doc.createElement("div"); p.className = "md"; o.renderMarkdown(p, m.t); el.appendChild(p);') && /renderMarkdown: renderMarkdown \}\);/.test(main)],
   ['send-ctl.js: the live reply container is a div.md', /var body = o\.doc\.createElement\("div"\); body\.className = "md"; el\.appendChild\(body\);/.test(sendCtl)],
   ['main.js: the run re-renders the streaming reply with renderMarkdown (the whole reply is redrawn on each chunk: check-run-ctl.mjs)', /renderMarkdown: renderMarkdown,/.test(main)],
   ['main.js: the old streaming textContent line is gone', !main.includes('reply += ev.text; p.textContent = reply;')],

@@ -1,4 +1,3 @@
-import { messageParts } from "./tools-ui.js";
 import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
 import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
@@ -14,11 +13,11 @@ import { createKeyController } from "./key-ctl.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
-import { splitMessage, chipText } from "./attach.js";
 import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
+import { drawMessages } from "./msgs-ui.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -273,33 +272,10 @@ import { createMicController } from "./mic-ctl.js";
     return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); } });
   }
   function evidenceEl(ev) { return evidenceCard(document, ev); }
+  /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs() {
-    var c = chatsCtl.current(), box = $("msgs"); box.textContent = "";
-    c.msgs.forEach(function (m) {
-      var el = document.createElement("div");
-      if (m.r === "u") {
-        el.className = "msg user";
-        var parts = splitMessage(m.t);
-        if (!parts.files.length && !parts.images.length) el.textContent = m.t;
-        else {
-          if (parts.text) { var tx = document.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
-          (m.imgs || []).forEach(function (im) { var pic = document.createElement("img"); pic.className = "msg-img"; pic.alt = im.name; pic.src = im.dataUrl; el.appendChild(pic); });
-          var row = document.createElement("div");
-          parts.images.concat(parts.files).forEach(function (f) { var chip = document.createElement("span"); chip.className = "att-chip"; var lab = document.createElement("span"); lab.textContent = chipText(f); chip.appendChild(lab); row.appendChild(chip); });
-          el.appendChild(row);
-        }
-      }
-      else {
-        el.className = "msg bot";
-        (m.steps || []).forEach(function (s) { el.appendChild(chipEl(s, true)); });
-        var parts = messageParts(m.ev);
-        parts.tests.forEach(function (tv) { el.appendChild(testResultEl(tv)); });
-        var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);
-        if (parts.evidence) el.appendChild(evidenceEl(parts.evidence));
-        if (parts.note) { var cn = document.createElement("div"); cn.className = "cut-note"; cn.textContent = parts.note; el.appendChild(cn); }
-      }
-      box.appendChild(el);
-    });
+    var c = chatsCtl.current(), box = $("msgs");
+    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown });
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
   }

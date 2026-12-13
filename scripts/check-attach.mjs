@@ -17,6 +17,7 @@ if (existsSync(file)) { try { m = await import(pathToFileURL(file).href); } catc
 const html = readFileSync('src/index.html', 'utf8');
 const css = readFileSync('src/styles.css', 'utf8');
 const main = readFileSync('src/main.js', 'utf8');
+const msgsUi = (() => { try { return readFileSync('src/msgs-ui.js', 'utf8'); } catch (e) { return ''; } })();
 const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 const composer = html.slice(html.indexOf('class="composer-wrap"'), html.indexOf('id="viewMap"'));
@@ -117,15 +118,15 @@ const checks = [
   ['styles.css: tray, chip, remove button and note rules, and the hidden attribute really hides the tray', ['.attach-tray {', '.att-chip {', '.att-x {', '.attach-note {'].every((x) => css.includes(x)) && /\.attach-tray\[hidden\] \{\s*display: none/.test(css)],
   ['styles.css: chips inside a sent message are styled', /\.msg\.user \.att-chip/.test(css) || /\.msg \.att-chip/.test(css)],
   // main.js
-  ['main.js and send-ctl.js: still import the helpers they use from attach.js (reading and adding files moved to attach-ctl.js in P68, sending to send-ctl.js in P115)', ['splitMessage', 'chipText'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(main)) && ['formatMessage', 'buildHistory', 'titleSource'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(sendCtl))],
+  ['msgs-ui.js and send-ctl.js: import the helpers they use from attach.js (reading and adding files moved to attach-ctl.js in P68, sending to send-ctl.js in P115, drawing messages to msgs-ui.js in P116); main.js imports nothing from it', ['splitMessage', 'chipText'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(msgsUi)) && ['formatMessage', 'buildHistory', 'titleSource'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(sendCtl)) && !/from\s*"\.\/attach\.js"/.test(main)],
   ['send-ctl.js: send builds the message with formatMessage and can send files with no typed text', /function send\(text\) \{[\s\S]{0,300}!text && !atts\.length/.test(sendCtl) && /formatMessage\(text, atts\)/.test(sendCtl)],
   ['send-ctl.js: send uses titleSource for a new chat title', /titleSource\(text, atts\)/.test(sendCtl)],
   ['send-ctl.js: the model history comes from buildHistory so old files collapse', /var history = buildHistory\(c\.msgs\)/.test(sendCtl) && !/var history = c\.msgs\.map/.test(sendCtl)],
-  ['main.js: a sent user message shows the typed text and a chip per file, not the file body', /splitMessage\(m\.t\)/.test(main) && /att-chip/.test(main)],
+  ['msgs-ui.js: a sent user message shows the typed text and a chip per file, not the file body', /splitMessage\(m\.t\)/.test(msgsUi) && /att-chip/.test(msgsUi)],
   ['src/image.js exists, exports loadImage, and shrinks with createImageBitmap, a canvas with a white background and toDataURL image/jpeg', t(() => { const src = readFileSync('src/image.js', 'utf8'); return /export (async )?function loadImage\(/.test(src) && /createImageBitmap/.test(src) && /toDataURL\("image\/jpeg"/.test(src) && /fillStyle = "#fff(fff)?"/.test(src) && /import\s*\{[^}]*\bfitWithin\b[^}]*\}\s*from\s*"\.\/attach\.js"/.test(src) && !/innerHTML|outerHTML|insertAdjacentHTML/.test(src); })],
   ['main.js: imports loadImage from ./image.js (the controller gets it as an argument)', /import\s*\{[^}]*\bloadImage\b[^}]*\}\s*from\s*"\.\/image\.js"/.test(main)],
   ['send-ctl.js: send keeps the pictures in memory on the message (imgs) and still saves only the text', /imgs: atts\.filter\(/.test(sendCtl) && /\{ r: "u", t: text, steps: \[\], ev: null \}/.test(sendCtl)],
-  ['main.js: a sent message shows its picture while it is in memory, and the user message chips come from splitMessage images', /m\.imgs/.test(main) && /msg-img/.test(main) && /parts\.images/.test(main)],
+  ['msgs-ui.js: a sent message shows its picture while it is in memory, and the user message chips come from splitMessage images', /m\.imgs/.test(msgsUi) && /msg-img/.test(msgsUi) && /parts\.images/.test(msgsUi)],
   ['styles.css: thumbnail and in-chat picture rules', /\.att-thumb \{/.test(css) && /\.msg-img \{/.test(css)],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['main.js: the word that check:port forbids is not used', !/greet/.test(main) && !/greet/.test(html) && !/greet/.test(css)],

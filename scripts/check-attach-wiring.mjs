@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 // chosen file is still being read), and the module must stay free of the page. What the module does is tested by running it (check-attach-ctl.mjs);
 // these checks only look at how the two are joined.
 const main = readFileSync('src/main.js', 'utf8');
+const msgsUi = (() => { try { return readFileSync('src/msgs-ui.js', 'utf8'); } catch (e) { return ''; } })();
 const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const ctl = (() => { try { return readFileSync('src/attach-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -17,7 +18,7 @@ const gone = ['var pending', 'function renderTray', 'renderTray(', 'att-x', 'att
 
 const checks = [
   ['main.js imports createAttach from ./attach-ctl.js', imports(main, 'attach-ctl.js', 'createAttach')],
-  ['main.js takes only splitMessage and chipText from ./attach.js (reading and adding files moved to attach-ctl.js, sending to send-ctl.js, which takes formatMessage, buildHistory and titleSource)', JSON.stringify(names(importLine(main, 'attach.js'))) === JSON.stringify(['chipText', 'splitMessage']) && JSON.stringify(names(importLine(sendCtl, 'attach.js'))) === JSON.stringify(['buildHistory', 'formatMessage', 'titleSource'])],
+  ['main.js takes nothing from ./attach.js (reading and adding files moved to attach-ctl.js, sending to send-ctl.js, which takes formatMessage, buildHistory and titleSource, and drawing messages to msgs-ui.js, which takes splitMessage and chipText)', !/from\s*"\.\/attach\.js"/.test(main) && JSON.stringify(names(importLine(sendCtl, 'attach.js'))) === JSON.stringify(['buildHistory', 'formatMessage', 'titleSource']) && JSON.stringify(names(importLine(msgsUi, 'attach.js'))) === JSON.stringify(['chipText', 'splitMessage'])],
   ['attach-ctl.js imports readAttachment, addPending, chipText and ACCEPT from ./attach.js', imports(ctl, 'attach.js', 'readAttachment') && imports(ctl, 'attach.js', 'addPending') && imports(ctl, 'attach.js', 'chipText') && imports(ctl, 'attach.js', 'ACCEPT')],
   ['attach-ctl.js does not touch the page or the app itself: no document, window, $(, T.invoke, console, localStorage and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(ctl.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''))],
   ['main.js: the controller is built in the file upload section', block.length > 200 && /var attachCtl = createAttach\(\{/.test(block)],
