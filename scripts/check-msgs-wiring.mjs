@@ -1,0 +1,32 @@
+import { readFileSync } from 'node:fs';
+
+// Wiring checks for P116: src/main.js hands drawing the chat's messages to src/msgs-ui.js and keeps only the parts that touch the page around
+// the list. What the module draws is tested by running it (check-msgs-ui.mjs); these checks only look at how the two are joined.
+const read = (p) => { try { return readFileSync(p, 'utf8'); } catch (e) { return ''; } };
+const main = read('src/main.js');
+const ui = read('src/msgs-ui.js');
+const pkg = JSON.parse(read('package.json'));
+
+const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
+const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sort();
+const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+const code = stripComments(ui);
+const start = main.indexOf('function renderMsgs() {');
+const render = start >= 0 ? main.slice(start, main.indexOf('\n  }\n', start) + 4) : '';
+
+const checks = [
+  ['main.js imports drawMessages from ./msgs-ui.js', /import\s*\{\s*drawMessages\s*\}\s*from\s*"\.\/msgs-ui\.js";/.test(main)],
+  ['main.js: renderMsgs asks the controller for the open chat, draws its messages with drawMessages, then toggles the chatting class and scrolls to the end', /function renderMsgs\(\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\);\s*drawMessages\(\{/.test(render) && /\$\("viewChat"\)\.classList\.toggle\("chatting", c\.msgs\.length > 0\);\s*\$\("scroll"\)\.scrollTop = \$\("scroll"\)\.scrollHeight;/.test(render)],
+  ['main.js: drawMessages gets the page, the box, the messages, the three card makers and renderMarkdown', /drawMessages\(\{ doc: document, box: box, msgs: c\.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown \}\);/.test(render)],
+  ['main.js: none of the drawing code is left (no msg user, att-chip, att-text, msg-img or cut-note in main.js)', !/msg user|att-chip|att-text|msg-img|cut-note|splitMessage|chipText|messageParts/.test(main)],
+  ['main.js takes nothing from ./attach.js and nothing from ./tools-ui.js any more', !/from\s*"\.\/attach\.js"/.test(main) && !/from\s*"\.\/tools-ui\.js"/.test(main)],
+  ['msgs-ui.js imports only splitMessage and chipText from ./attach.js and messageParts from ./tools-ui.js', JSON.stringify(names(importLine(ui, 'attach.js'))) === JSON.stringify(['chipText', 'splitMessage']) && JSON.stringify(names(importLine(ui, 'tools-ui.js'))) === JSON.stringify(['messageParts']) && (ui.match(/^import /gm) || []).length === 2],
+  ['msgs-ui.js does not touch the page by itself: no document, window, localStorage, performance or $( and no innerHTML, outerHTML or insertAdjacentHTML', !/\b(document|window|localStorage|performance)\b|\$\(/.test(code) && !/innerHTML|outerHTML|insertAdjacentHTML/.test(code)],
+  ['msgs-ui.js writes the user text and the cut-off note as text (textContent), never as markup', /el\.textContent = m\.t;/.test(ui) && /cn\.textContent = bits\.note;/.test(ui)],
+  ['package.json lists check:msgs-ui and check:msgs-wiring', pkg.scripts['check:msgs-ui'] === 'node scripts/check-msgs-ui.mjs' && pkg.scripts['check:msgs-wiring'] === 'node scripts/check-msgs-wiring.mjs'],
+];
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);

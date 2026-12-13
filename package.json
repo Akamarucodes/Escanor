@@ -41,6 +41,8 @@
     "check:stop-wiring": "node scripts/check-stop-wiring.mjs",
     "check:send-ctl": "node scripts/check-send-ctl.mjs",
     "check:send-wiring": "node scripts/check-send-wiring.mjs",
+    "check:msgs-ui": "node scripts/check-msgs-ui.mjs",
+    "check:msgs-wiring": "node scripts/check-msgs-wiring.mjs",
     "check:failure": "node scripts/check-failure.mjs",
     "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:composer": "node scripts/check-composer.mjs",
