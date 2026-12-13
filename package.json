@@ -39,6 +39,8 @@
     "check:run-wiring": "node scripts/check-run-wiring.mjs",
     "check:stop-ctl": "node scripts/check-stop-ctl.mjs",
     "check:stop-wiring": "node scripts/check-stop-wiring.mjs",
+    "check:send-ctl": "node scripts/check-send-ctl.mjs",
+    "check:send-wiring": "node scripts/check-send-wiring.mjs",
     "check:failure": "node scripts/check-failure.mjs",
     "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:composer": "node scripts/check-composer.mjs",
