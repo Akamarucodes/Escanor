@@ -19,7 +19,7 @@
                                release() when it ends
      channel()                 a new event channel with an onmessage property
      chatAgent({ chatId, messages, onEvent })
-                               starts the model run; answers true when the run was stopped, false when it finished
+                               starts the model run; returns a promise of true when the run was stopped, false when it finished
      stop                      { show(), hide() }: Stop in the place of Send while a run is going
      log(text, error)          records a failure
    If something inside a send throws, the chat is given back and the status line says COULD NOT SEND with the reason (before, the
@@ -74,7 +74,7 @@ export function createSender(o) {
       var channel = o.channel();
       channel.onmessage = run.onEvent;
       o.stop.show();
-      new Promise(function (resolve) { resolve(o.chatAgent({ chatId: c.id, messages: history, onEvent: channel })); })
+      o.chatAgent({ chatId: c.id, messages: history, onEvent: channel })
         .then(function (wasStopped) { run.complete(wasStopped); })
         .catch(function (err) { run.fail(err); });
     } catch (e) {

@@ -15,7 +15,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
-- If something inside Send failed part way, the chat stayed marked as busy and every later Send did nothing until Escanor was restarted. Now the chat is given back, the reply box is not left empty, and the status line says COULD NOT SEND with the reason (cut to 80 characters). This was found by reading the code and tested with a pretend page; it was not seen in the app. The code that sends a message also moved out of `src/main.js` into `src/send-ctl.js`, so it is now checked by running it (28 checks) instead of by reading its text.
+- If something inside Send failed part way, the chat stayed marked as busy and every later Send did nothing until Escanor was restarted. Now the chat is given back, the reply box is not left empty, and the status line says COULD NOT SEND with the reason (cut to 80 characters). This was found by reading the code and tested with a pretend page; it was not seen in the app. The code that sends a message also moved out of `src/main.js` into `src/send-ctl.js`, so it is now checked by running it (29 checks) instead of by reading its text.
 
 ## 0.3.4 - 2026-12-11
 

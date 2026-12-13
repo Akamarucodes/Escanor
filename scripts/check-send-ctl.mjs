@@ -10,6 +10,9 @@ try {
 }
 const attach = await import('../src/attach.js');
 
+let unhandled = 0;
+process.on('unhandledRejection', () => { unhandled++; });
+
 const checks = [];
 async function check(name, fn) {
   let ok = false;
@@ -64,7 +67,7 @@ function setup(over = {}) {
       if (over.invoke) return over.invoke(cmd, args);
       return Promise.resolve(true);
     },
-    composer: { clear: () => log.push('composer.clear') },
+    composer: { clear: () => { log.push('composer.clear'); if (over.composerClear) over.composerClear(); } },
     doc, msgs, world,
     makeRun: (r) => { log.push('makeRun'); seen.run = r; return over.makeRun ? over.makeRun(r) : run; },
     channel: () => { log.push('channel'); return over.channel ? over.channel() : channel; },
@@ -223,9 +226,16 @@ await check('when the channel cannot be made, the run fails with that error (it 
   const s = setup({ channel: () => { throw new Error('no channel'); } }); s.send('x');
   return s.log.filter((x) => x.startsWith('run.')).join() === 'run.fail:no channel' && !s.log.includes('chat_agent') && !s.log.includes('stop.show');
 });
-await check('when chat_agent throws at once (not a rejected promise) the run fails with that error', async () => {
+await check('when chat_agent throws at once (not a rejected promise) the run fails with that error, once, and the failure is logged', async () => {
   const s = setup({ chatAgent: () => { throw new Error('gone'); } }); s.send('x'); await settle();
-  return s.log.filter((x) => x.startsWith('run.')).join() === 'run.fail:gone';
+  return s.log.filter((x) => x.startsWith('run.')).join() === 'run.fail:gone' && s.errors.length === 1 && s.errors[0][0] === 'send failed';
+});
+await check('a failed save of the user message after the send itself failed (no reply box yet) is only logged: nothing is shown, nothing is left unhandled', async () => {
+  const before = unhandled;
+  const s = setup({ invoke: () => Promise.reject(new Error('disk full')), composerClear: () => { throw new Error('boom'); } });
+  s.send('x'); await settle(); await settle();
+  return s.status[s.status.length - 1] === 'COULD NOT SEND: boom' && s.state.busy === false && s.msgs.children.length === 0
+    && s.errors.map((e) => e[0]).sort().join() === 'add_message failed,send failed' && unhandled === before;
 });
 await check('the reason on the status line is cut to 80 characters', () => {
   const s = setup({ render: () => { throw new Error('x'.repeat(200)); } }); s.send('x');
