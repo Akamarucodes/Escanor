@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 // Wiring checks for P57: src/main.js must hand the microphone to src/mic-ctl.js, and the module must stay free of the page.
 // What the module does is tested by running it (check-mic-ctl.mjs); these checks only look at how the two are joined.
 const main = readFileSync('src/main.js', 'utf8');
+const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const ctl = (() => { try { return readFileSync('src/mic-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const css = readFileSync('src/styles.css', 'utf8');
 const html = readFileSync('src/index.html', 'utf8');
@@ -35,7 +36,7 @@ const checks = [
   ['main.js: the mic code never sends the message (no send( in the mic section)', !/\bsend\(/.test(mic)],
   ['mic-ctl.js does not touch the page: no document, window, navigator, performance, localStorage, $( or timers of its own', ctl.length > 0 && !/\b(document|window|navigator|performance|localStorage)\b/.test(ctl) && !/\$\(/.test(ctl) && !/\b(setTimeout|setInterval)\(/.test(ctl)],
   ['mic-ctl.js never sends the message, and throws a take away only when the page says so (cancel(), when a message is sent): exactly two recorder.cancel() calls, none for a take that ends by itself (that one goes to Whisper, which decides)', ctl.length > 0 && !/\bsend\(/.test(ctl) && (ctl.match(/recorder\.cancel\(/g) || []).length === 2 && /return \{[^}]*cancel: cancel/.test(ctl)],
-  ['main.js: sending a message throws an open mic take away (micCtl.cancel() right after the busy lock, the orb clear and the speech stop)', /busy = true; clearOrbActivity\(\); stopSpeech\(\); micCtl\.cancel\(\);/.test(main)],
+  ['send-ctl.js: sending a message throws an open mic take away (cancelMic right after the orb clear and the speech stop; main.js wires it to micCtl.cancel(); the order is tested in check-send-ctl.mjs)', /o\.clearActivity\(\); o\.stopSpeech\(\); o\.cancelMic\(\);/.test(sendCtl) && /cancelMic: function \(\) \{ micCtl\.cancel\(\); \},/.test(main)],
   ['mic-ctl.js: the take is judged before it is normalized, so a silent take is still refused as silent', ctl.indexOf('judgeTake(samples)') > 0 && ctl.indexOf('judgeTake(samples)') < ctl.indexOf('normalizePeak(samples)')],
   ['mic-ctl.js: the Tauri command is called with its camelCase argument name (wavBase64), and wav_base64 is nowhere', /wavBase64/.test(ctl) && !/wav_base64/.test(main + ctl)],
   ['main.js and mic-ctl.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main + ctl)],

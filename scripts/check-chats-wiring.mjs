@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 // Wiring checks for P60: src/main.js must hand the chat list (the chats, the tabs, the history list) to src/chats-ctl.js, and the module must
 // stay free of the page. What the module does is tested by running it (check-chats-ctl.mjs); these checks only look at how the two are joined.
 const main = readFileSync('src/main.js', 'utf8');
+const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const ctl = (() => { try { return readFileSync('src/chats-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 
@@ -18,7 +19,7 @@ const gone = ['byId', 'persistTabs', 'confirmingDelete', 'deleteChat', 'function
 
 const checks = [
   ['main.js imports createChats from ./chats-ctl.js', imports(main, 'chats-ctl.js', 'createChats')],
-  ['main.js no longer imports afterDelete (chats-ctl.js does) and takes only noChatMessage and showSaveFailure (P75) from ./failure.js', !/chat-state\.js/.test(main) && importLine(main, 'failure.js').trim() === 'noChatMessage, showSaveFailure'],
+  ['main.js no longer imports afterDelete (chats-ctl.js does) and takes nothing from ./failure.js any more (send-ctl.js does, since P115)', !/chat-state\.js/.test(main) && !/from\s*"\.\/failure\.js"/.test(main)],
   ['chats-ctl.js imports afterDelete from ./chat-state.js and startupFailure and newChatFailure from ./failure.js', imports(ctl, 'chat-state.js', 'afterDelete') && imports(ctl, 'failure.js', 'startupFailure') && imports(ctl, 'failure.js', 'newChatFailure')],
   ['chats-ctl.js does not touch the page or the app itself: no document, window, $(, T.invoke, console, localStorage and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(code)],
   ['main.js: the controller is built in its own banner section', block.length > 200 && /var chatsCtl = createChats\(\{/.test(block)],
@@ -28,8 +29,8 @@ const checks = [
   ['main.js: setView redraws the history list and the tabs through the controller (the controller relies on that after openChat and newChat)', /function setView\(v\) \{[\s\S]{0,700}chatsCtl\.renderRail\(\); chatsCtl\.renderTabs\(\);/.test(main)],
   ['main.js: none of the old chat list code is left (' + gone.join(', ') + ')', gone.every((s) => !main.includes(s))],
   ['main.js: the chats and tabs are no longer kept in main.js (no chats, open or active variables)', !/\bvar chats\b|\bvar open\b|\bactive = /.test(main) && /var busy = false, view = "chat";/.test(main)],
-  ['main.js: the message list and send ask the controller for the active chat', /function renderMsgs\(\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\)/.test(main) && /var c = chatsCtl\.current\(\);\s*if \(!c\) \{ setStatus\(noChatMessage\(\)\); return; \}/.test(main)],
-  ['main.js: the first message names a new chat through chatsCtl.autoTitle(c, title)', /titleSource\(text, atts\);[^\n]*attachCtl\.take\(\);\s*chatsCtl\.autoTitle\(c, title\);/.test(main)],
+  ['main.js: the message list and send ask the controller for the active chat', /function renderMsgs\(\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\)/.test(main) && /var c = o\.chats\.current\(\);\s*if \(!c\) \{ o\.setStatus\(noChatMessage\(\)\); return; \}/.test(sendCtl) && /chats: chatsCtl,/.test(main)],
+  ['send-ctl.js: the first message names a new chat through chats.autoTitle(c, title) (main.js hands over chatsCtl)', /titleSource\(text, atts\);[^\n]*o\.attach\.take\(\);\s*o\.chats\.autoTitle\(c, title\);/.test(sendCtl) && /chats: chatsCtl,/.test(main)],
   ['main.js: Escape puts a "Delete this chat?" row back through the controller, after the Settings check', /ev\.key === "Escape" && settingsModal\.isOpen\(\)[\s\S]{0,120}else if \(ev\.key === "Escape" && chatsCtl\.isConfirming\(\)\) \{ chatsCtl\.cancelConfirm\(\); \}/.test(main)],
   ['main.js: the New chat button makes a chat through the controller and then closes the sidebar', /\$\("newChat"\)\.addEventListener\("click", function \(\) \{ chatsCtl\.newChat\(\); \$\("app"\)\.classList\.remove\("open"\); \}\);/.test(main)],
   ['main.js: the saved chats are loaded once, by chatsCtl.load()', (main.match(/chatsCtl\.load\(\)/g) || []).length === 1],

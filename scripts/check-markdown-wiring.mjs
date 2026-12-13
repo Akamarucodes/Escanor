@@ -1,15 +1,16 @@
 import { readFileSync } from 'node:fs';
 
 const main = readFileSync('src/main.js', 'utf8');
+const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const css = readFileSync('src/styles.css', 'utf8');
 
 const checks = [
   ['main.js: imports renderMarkdown from ./markdown.js', /import\s*\{[^}]*renderMarkdown[^}]*\}\s*from\s*"\.\/markdown\.js"/.test(main)],
   ['main.js: saved bot messages render into a div.md with renderMarkdown(p, m.t)', main.includes('var p = document.createElement("div"); p.className = "md"; renderMarkdown(p, m.t); el.appendChild(p);')],
-  ['main.js: the live reply container is a div.md', main.includes('var p = document.createElement("div"); p.className = "md"; el.appendChild(p);')],
+  ['send-ctl.js: the live reply container is a div.md', /var body = o\.doc\.createElement\("div"\); body\.className = "md"; el\.appendChild\(body\);/.test(sendCtl)],
   ['main.js: the run re-renders the streaming reply with renderMarkdown (the whole reply is redrawn on each chunk: check-run-ctl.mjs)', /renderMarkdown: renderMarkdown,/.test(main)],
   ['main.js: the old streaming textContent line is gone', !main.includes('reply += ev.text; p.textContent = reply;')],
-  ['main.js: a failed run goes through run.fail, which shows the error as plain text and keeps a half answer (src/failure.js)', main.includes('run.fail(err)') && !main.includes('p.textContent = "Error: "')],
+  ['send-ctl.js: a failed run goes through run.fail, which shows the error as plain text and keeps a half answer (src/failure.js)', sendCtl.includes('run.fail(err)') && !main.includes('p.textContent = "Error: "') && !sendCtl.includes('textContent = "Error: "')],
   ['main.js: no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['main.js: a click on a link inside #msgs is prevented (the app window cannot navigate)', /\$\("msgs"\)\.addEventListener\("click"[\s\S]{0,300}preventDefault\(\)/.test(main)],
   ['styles.css: spacing between blocks (.md > * + *)', css.includes('.md > * + * {')],

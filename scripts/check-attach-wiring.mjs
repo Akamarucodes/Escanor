@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 // chosen file is still being read), and the module must stay free of the page. What the module does is tested by running it (check-attach-ctl.mjs);
 // these checks only look at how the two are joined.
 const main = readFileSync('src/main.js', 'utf8');
+const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const ctl = (() => { try { return readFileSync('src/attach-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 
@@ -16,16 +17,16 @@ const gone = ['var pending', 'function renderTray', 'renderTray(', 'att-x', 'att
 
 const checks = [
   ['main.js imports createAttach from ./attach-ctl.js', imports(main, 'attach-ctl.js', 'createAttach')],
-  ['main.js takes only formatMessage, splitMessage, buildHistory, chipText and titleSource from ./attach.js (reading and adding files moved to attach-ctl.js)', JSON.stringify(names(importLine(main, 'attach.js'))) === JSON.stringify(['buildHistory', 'chipText', 'formatMessage', 'splitMessage', 'titleSource'])],
+  ['main.js takes only splitMessage and chipText from ./attach.js (reading and adding files moved to attach-ctl.js, sending to send-ctl.js, which takes formatMessage, buildHistory and titleSource)', JSON.stringify(names(importLine(main, 'attach.js'))) === JSON.stringify(['chipText', 'splitMessage']) && JSON.stringify(names(importLine(sendCtl, 'attach.js'))) === JSON.stringify(['buildHistory', 'formatMessage', 'titleSource'])],
   ['attach-ctl.js imports readAttachment, addPending, chipText and ACCEPT from ./attach.js', imports(ctl, 'attach.js', 'readAttachment') && imports(ctl, 'attach.js', 'addPending') && imports(ctl, 'attach.js', 'chipText') && imports(ctl, 'attach.js', 'ACCEPT')],
   ['attach-ctl.js does not touch the page or the app itself: no document, window, $(, T.invoke, console, localStorage and no innerHTML (everything comes in as an argument)', ctl.length > 0 && !/\bdocument\b|\bwindow\b|\$\(|\bT\.invoke|\bconsole\b|\blocalStorage\b|innerHTML|outerHTML|insertAdjacentHTML/.test(ctl.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''))],
   ['main.js: the controller is built in the file upload section', block.length > 200 && /var attachCtl = createAttach\(\{/.test(block)],
   ['main.js: the controller gets the page document, #attachTray, #fileInput and #attach', /doc: document, tray: \$\("attachTray"\), fileInput: \$\("fileInput"\), button: \$\("attach"\),/.test(block)],
   ['main.js: the controller gets the shared busy lock (to read), the cursor for the message box, loadImage and a log', /busy: function \(\) \{ return busy; \},\s*focusInput: function \(\) \{ \$\("input"\)\.focus\(\); \},\s*loadImage: loadImage,\s*log: function \(m, e\) \{ console\.error\(m, e\); \}/.test(block)],
   ['main.js: none of the old tray and picker code is left (' + gone.join(', ') + ')', gone.every((s) => !main.includes(s))],
-  ['main.js: send stops while an answer is being made or a chosen file is still being read, before it takes anything', /function send\(text\) \{\s*text = \(text \|\| ""\)\.trim\(\);\s*if \(busy \|\| !attachCtl\.ready\(\)\) return;\s*var atts = attachCtl\.list\(\);\s*if \(!text && !atts\.length\) return;/.test(main)],
-  ['main.js: send hands the files over with attachCtl.take() after the title and the message text are made, and nowhere else', /titleSource\(text, atts\);[^\n]*formatMessage\(text, atts\);\s*attachCtl\.take\(\);/.test(main) && (main.match(/attachCtl\.take\(\)/g) || []).length === 1],
-  ['main.js: the controller is asked about the files only through ready, list and take', (main.match(/attachCtl\.(\w+)/g) || []).every((s) => ['attachCtl.ready', 'attachCtl.list', 'attachCtl.take'].includes(s))],
+  ['send-ctl.js: send stops while an answer is being made or a chosen file is still being read, before it takes anything (tested in check-send-ctl.mjs)', /function send\(text\) \{\s*text = \(text \|\| ""\)\.trim\(\);\s*if \(o\.busy\(\) \|\| !o\.attach\.ready\(\)\) return;\s*var atts = o\.attach\.list\(\);\s*if \(!text && !atts\.length\) return;/.test(sendCtl)],
+  ['send-ctl.js: send hands the files over with attach.take() after the title and the message text are made, and nowhere else', /titleSource\(text, atts\);[^\n]*formatMessage\(text, atts\);\s*o\.attach\.take\(\);/.test(sendCtl) && (sendCtl.match(/o\.attach\.take\(\)/g) || []).length === 1 && /attach: attachCtl,/.test(main)],
+  ['send-ctl.js: the controller is asked about the files only through ready, list and take, and main.js asks it nothing itself', JSON.stringify([...new Set(sendCtl.match(/o\.attach\.(\w+)/g) || [])].sort()) === JSON.stringify(['o.attach.list', 'o.attach.ready', 'o.attach.take']) && !/attachCtl\./.test(main)],
   ['package.json lists check:attach-ctl and check:attach-wiring', pkg.scripts['check:attach-ctl'] === 'node scripts/check-attach-ctl.mjs' && pkg.scripts['check:attach-wiring'] === 'node scripts/check-attach-wiring.mjs'],
 ];
 

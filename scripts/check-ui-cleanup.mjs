@@ -27,7 +27,7 @@ const checks = [
   ['main.js does not look up #preview buttons', !/#preview/.test(main)],
   ['main.js has no made-up tool status lines (Notes.app BUNDLE)', !/Notes\.app BUNDLE/.test(main)],
   ['main.js has no cancelTake (only the orb Preview buttons used it)', !/cancelTake/.test(main)],
-  ['main.js clears the orb tool and status through clearOrbActivity when a message is sent', /busy = true; clearOrbActivity\(\); stopSpeech\(\);/.test(main)],
+  ['send-ctl.js clears the orb tool and status when a message is sent (clearActivity, which main.js wires to clearOrbActivity; the order is tested in check-send-ctl.mjs)', /o\.clearActivity\(\); o\.stopSpeech\(\); o\.cancelMic\(\);/.test(read('src/send-ctl.js')) && /clearActivity: clearOrbActivity,/.test(main)],
   ['main.js hands the mic controller clearOrbActivity and stopSpeech (the controller clears the orb, then stops speech, when a take starts: check-mic-ctl.mjs)', /createMicController\(\{[\s\S]{0,1200}clearActivity: clearOrbActivity,\s*stopSpeech: stopSpeech,/.test(main)],
   ['main.js defines clearOrbActivity as orb.clearTool plus an empty status', /function clearOrbActivity\(\) \{\s*orb\.clearTool\(performance\.now\(\)\); setStatus\(""\);\s*\}/.test(main)],
   ['main.js hands the run the shared orb state, the status line and the orb (the run sets the speaking state for a streamed reply: check-run-ctl.mjs)', /world: world, setStatus: setStatus, orb: orb,/.test(main)],

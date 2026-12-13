@@ -14,11 +14,11 @@ import { createKeyController } from "./key-ctl.js";
 import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
-import { formatMessage, splitMessage, buildHistory, chipText, titleSource } from "./attach.js";
+import { splitMessage, chipText } from "./attach.js";
 import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
-import { noChatMessage, showSaveFailure } from "./failure.js";
 import { createRun } from "./run-ctl.js";
+import { createSender } from "./send-ctl.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -320,50 +320,8 @@ import { createMicController } from "./mic-ctl.js";
     log: function (m, e) { console.error(m, e); }
   });
 
-  function send(text) {
-    text = (text || "").trim();
-    if (busy || !attachCtl.ready()) return;
-    var atts = attachCtl.list();
-    if (!text && !atts.length) return;
-    if (view !== "chat") setView("chat");
-    var c = chatsCtl.current();
-    if (!c) { setStatus(noChatMessage()); return; }
-    busy = true; clearOrbActivity(); stopSpeech(); micCtl.cancel();
-    var title = titleSource(text, atts); text = formatMessage(text, atts); attachCtl.take();
-    chatsCtl.autoTitle(c, title);
-    c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) }); renderMsgs();
-    T.invoke("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }).catch(function (e) { console.error("add_message failed", e); showSaveFailure(document, el, "your message", e); });
-    $("input").value = ""; $("input").style.height = "auto";
-    var history = buildHistory(c.msgs);
-    var el = document.createElement("div"); el.className = "msg bot"; $("msgs").appendChild(el);
-    var p = document.createElement("div"); p.className = "md"; el.appendChild(p);
-    var scr = $("scroll");
-    world.mode = "processing"; setStatus("THINKING...");
-    var run = createRun({
-      el: el, body: p, doc: document, now: function () { return performance.now(); },
-      timers: { setInterval: function (fn, ms) { return setInterval(fn, ms); }, clearInterval: function (id) { clearInterval(id); } },
-      world: world, setStatus: setStatus, orb: orb,
-      ui: {
-        approvalEl: approvalEl, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl,
-        overlayEl: function () { return document.createElement("div"); },
-        drawOverlay: renderOverlay,
-        renderMarkdown: renderMarkdown,
-        scrollToEnd: function () { scr.scrollTop = scr.scrollHeight; }
-      },
-      speech: { isOn: function () { return voiceCtl.isOn(); }, speak: speakReply },
-      save: function (msg) {
-        c.msgs.push(msg);
-        T.invoke("add_message", { chatId: c.id, msg: { r: "b", t: msg.t, steps: msg.steps, ev: msg.ev } }).catch(function (e) { console.error("add_message failed", e); showSaveFailure(document, el, "this reply", e); });
-      },
-      release: function () { busy = false; stopCtl.hide(); }
-    });
-    var channel = new window.__TAURI__.core.Channel();
-    channel.onmessage = run.onEvent;
-    stopCtl.show();
-    window.__TAURI__.core.invoke("chat_agent", { chatId: c.id, messages: history, onEvent: channel })
-      .then(function (wasStopped) { run.complete(wasStopped); })
-      .catch(function (err) { run.fail(err); });
-  }
+  /* Sending a message: the checks, the lock, the saved message, the reply box and the start of the run. The logic is in send-ctl.js (the sender is built in the wiring section below). */
+  function send(text) { return sender.send(text); }
 
   /* links never open here; the Copy button next to one puts its address on the clipboard (link-ctl.js) */
   var copyLink = createLinkCopy({
@@ -507,6 +465,44 @@ import { createMicController } from "./mic-ctl.js";
     busy: function () { return busy; },
     focusInput: function () { $("input").focus(); },
     loadImage: loadImage,
+    log: function (m, e) { console.error(m, e); }
+  });
+  var sender = createSender({
+    busy: function () { return busy; },
+    setBusy: function (on) { busy = on; },
+    attach: attachCtl,
+    view: function () { return view; },
+    setView: function (v) { setView(v); },
+    chats: chatsCtl,
+    setStatus: setStatus,
+    clearActivity: clearOrbActivity,
+    stopSpeech: stopSpeech,
+    cancelMic: function () { micCtl.cancel(); },
+    renderMessages: function () { renderMsgs(); },
+    invoke: function (c, a) { return T.invoke(c, a); },
+    composer: { clear: function () { $("input").value = ""; $("input").style.height = "auto"; } },
+    doc: document,
+    msgs: $("msgs"),
+    world: world,
+    makeRun: function (r) {
+      return createRun({
+        el: r.el, body: r.body, doc: document, now: function () { return performance.now(); },
+        timers: { setInterval: function (fn, ms) { return setInterval(fn, ms); }, clearInterval: function (id) { clearInterval(id); } },
+        world: world, setStatus: setStatus, orb: orb,
+        ui: {
+          approvalEl: approvalEl, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl,
+          overlayEl: function () { return document.createElement("div"); },
+          drawOverlay: renderOverlay,
+          renderMarkdown: renderMarkdown,
+          scrollToEnd: function () { var scr = $("scroll"); scr.scrollTop = scr.scrollHeight; }
+        },
+        speech: { isOn: function () { return voiceCtl.isOn(); }, speak: speakReply },
+        save: r.save, release: r.release
+      });
+    },
+    channel: function () { return new window.__TAURI__.core.Channel(); },
+    chatAgent: function (a) { return window.__TAURI__.core.invoke("chat_agent", a); },
+    stop: stopCtl,
     log: function (m, e) { console.error(m, e); }
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
