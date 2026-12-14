@@ -73,10 +73,12 @@ check('the tool names in the Rust code (the constants in agent.rs) are exactly t
 check('a tool name that is not in the table is matched by its words, as before', () => {
   const want = { take_screenshot: 'camera', web_search: 'search', fetch_page: 'globe', decompile_apk: 'code', run_command: 'terminal', describe_image: 'eye', create_skill: 'sparkle',
     inspect_binary: 'search', trace_calls: 'code', verify_build: 'flask', exec_shell: 'terminal', see_screen: 'eye', new_thing: 'sparkle', capture_window: 'camera',
-    lookup_symbol: 'search', url_open: 'globe', draft_text: 'pencil', implement_x: 'pencil', check_it: 'flask' };
+    lookup_symbol: 'search', url_open: 'globe', draft_text: 'pencil', implement_x: 'pencil', check_it: 'flask', find_in_files: 'search', exec_it: 'terminal', computer_vision: 'eye' };
   return Object.entries(want).every(([name, key]) => m.iconFor(name) === ICON[key]);
 });
 check('a tool name with no known word gets the gear', () => m.iconFor('zzz') === ICON.gear && m.iconFor('') === ICON.gear);
+check('names every object has (constructor, toString, hasOwnProperty, __proto__) get the gear, not something inherited from the table', () =>
+  ['constructor', 'toString', 'hasOwnProperty', '__proto__', 'valueOf'].every((n) => m.iconFor(n) === ICON.gear));
 
 // ---- the pretend sound levels
 check('simProcessing has the same values as before and stays between 0.35 and 0.9', () => {
