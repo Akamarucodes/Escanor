@@ -18,6 +18,7 @@ import { createChats } from "./chats-ctl.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
 import { drawMessages } from "./msgs-ui.js";
+import { createLoop } from "./loop-ctl.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -525,17 +526,21 @@ import { createMicController } from "./mic-ctl.js";
   $("railToggle").addEventListener("click", function () { toggleRail($("app"), $("brandToggle"), railStorage(), true); });
   Array.prototype.forEach.call(document.querySelectorAll("#chips .chip"), function (b) { b.addEventListener("click", function () { send(b.textContent); }); });
 
-  var last = performance.now();
-  function loop(now) {
-    var dt = Math.min(0.05, (now - last) / 1000); last = now;
-    if (view === "chat") {
-      orb.S.t += 0; orb.frame(dt, now);
-      var secs = Math.floor((now - status.t0) / 1000 * 22), el = $("status");
-      if (status.text) { var tx = status.text.slice(0, Math.max(0, secs)); if (el.textContent !== tx) el.textContent = tx; }
-    } else mapFrame(dt, now);
-    brand.frame(dt, now);
-    requestAnimationFrame(loop);
-  }
+  /* The animation loop: a frame for the orb (or the map), the typed status line and the brand orb. The logic is in loop-ctl.js. */
+  var loopCtl = createLoop({
+    now: function () { return performance.now(); },
+    raf: function (fn) { return requestAnimationFrame(fn); },
+    view: function () { return view; },
+    orbFrame: function (dt, now) { orb.frame(dt, now); },
+    mapFrame: mapFrame,
+    brandFrame: function (dt, now) { brand.frame(dt, now); },
+    status: {
+      read: function () { return status; },
+      shown: function () { return $("status").textContent; },
+      show: function (text) { $("status").textContent = text; }
+    },
+    log: function (m, e) { console.error(m, e); }
+  });
   /* ================= Opening (P11): Rust shows this window after the splash window; the app then fades in ================= */
   function revealEnv() {
     var ev = window.__TAURI__ && window.__TAURI__.event;
@@ -549,7 +554,7 @@ import { createMicController } from "./mic-ctl.js";
 
   setStatus("");
   mapCtl.showDetail(0);
-  requestAnimationFrame(loop);
+  loopCtl.start();
   loadVoices();
   chatsCtl.load().then(function () { return chatsCtl.startFresh(); });
 })();
