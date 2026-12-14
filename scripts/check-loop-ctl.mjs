@@ -46,7 +46,7 @@ check('typedStatus: counts from the moment the text was set, not from zero', () 
 check('typedStatus: a short text shows whole once it is typed, and stays whole', () =>
   m.typedStatus('abc', 0, 100000) === 'abc' && m.typedStatus('THINKING...', 0, 1000) === 'THINKING...');
 check('typedStatus: no text gives an empty string; a time before the start gives an empty string, not a cut from the end', () =>
-  m.typedStatus('', 0, 5000) === '' && m.typedStatus(undefined, 0, 5000) === '' && m.typedStatus('ABC', 500, 100) === '');
+  m.typedStatus('', 0, 5000) === '' && m.typedStatus(undefined, 0, 5000) === '' && m.typedStatus('ABCDEFGHIJ', 500, 100) === '');
 
 // ---- starting
 check('nothing is scheduled until start; start asks the screen for one frame', () => {
@@ -100,6 +100,12 @@ check('the map frame gets the same step and time as the orb frame would', () => 
   s.frame(1020);
   const e = s.events[0];
   return e[0] === 'map' && Math.abs(e[1] - 0.02) < 1e-9 && e[2] === 1020;
+});
+check('the brand orb gets the same step and time in both views', () => {
+  const s = setup(); s.ctl.start();
+  s.frame(1020); s.st.view = 'map'; s.frame(1050);
+  const brand = s.events.filter((e) => e[0] === 'brand');
+  return brand.length === 2 && Math.abs(brand[0][1] - 0.02) < 1e-9 && brand[0][2] === 1020 && Math.abs(brand[1][1] - 0.03) < 1e-9 && brand[1][2] === 1050;
 });
 
 // ---- the typed status line on screen
