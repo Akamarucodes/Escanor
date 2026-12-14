@@ -45,6 +45,8 @@
     "check:msgs-wiring": "node scripts/check-msgs-wiring.mjs",
     "check:loop-ctl": "node scripts/check-loop-ctl.mjs",
     "check:loop-wiring": "node scripts/check-loop-wiring.mjs",
+    "check:orb-engine": "node scripts/check-orb-engine.mjs",
+    "check:orb-wiring": "node scripts/check-orb-wiring.mjs",
     "check:failure": "node scripts/check-failure.mjs",
     "check:failure-wiring": "node scripts/check-failure-wiring.mjs",
     "check:composer": "node scripts/check-composer.mjs",
