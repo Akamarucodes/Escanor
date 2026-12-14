@@ -65,11 +65,9 @@ check('the real tools each have their own icon: analyze code, write_file pencil,
   m.iconFor('analyze_javascript_application') === ICON.code && m.iconFor('write_file') === ICON.pencil && m.iconFor('run_tests') === ICON.flask
   && m.iconFor('remember') === ICON.gear && m.iconFor('forget') === ICON.gear && m.iconFor('read_file') === ICON.gear && m.iconFor('read_evidence') === ICON.gear);
 check('forget does not get the create sparkle (its name contains "forge")', () => m.iconFor('forget') !== ICON.sparkle);
-check('the tool names in the Rust code (agent.rs, rea.rs) are exactly the names the icon table lists', () => {
-  const agent = readFileSync('src-tauri/src/agent.rs', 'utf8'), rea = readFileSync('src-tauri/src/rea.rs', 'utf8');
-  const names = [...agent.matchAll(/pub const (?:WRITE_FILE|RUN_TESTS|REMEMBER|FORGET|READ_FILE|READ_EVIDENCE): &str = "([a-z_]+)";/g)].map((x) => x[1]);
-  const one = rea.match(/pub const TOOL_NAME: &str = "([a-z_]+)";/);
-  if (one) names.push(one[1]);
+check('the tool names in the Rust code (the constants in agent.rs) are exactly the names the icon table lists', () => {
+  const agent = readFileSync('src-tauri/src/agent.rs', 'utf8');
+  const names = [...agent.matchAll(/pub const (?:TOOL_NAME|WRITE_FILE|RUN_TESTS|REMEMBER|FORGET|READ_FILE|READ_EVIDENCE): &str = "([a-z_]+)";/g)].map((x) => x[1]);
   return names.length === 7 && JSON.stringify(names.slice().sort()) === JSON.stringify(Object.keys(m.TOOL_ICONS).sort());
 });
 check('a tool name that is not in the table is matched by its words, as before', () => {

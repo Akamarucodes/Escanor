@@ -2,7 +2,7 @@
 
 ## Elfie assistant (the orb animation)
 
-Escanor's orb (icosahedron wireframe, rays and rings, drawn in `src/main.js`) is ported from the overlay of the Elfie assistant:
+Escanor's orb (icosahedron wireframe, rays and rings, drawn in `src/orb-engine.js`) is ported from the overlay of the Elfie assistant:
 github.com/izumiishikawa/elfie-assistant, file `daemon/overlay/great_sage.html`. The Elfie repository is MIT-licensed. Its LICENSE file,
 read on 2026-11-20 at https://raw.githubusercontent.com/izumiishikawa/elfie-assistant/main/LICENSE, is reproduced here unchanged:
 
