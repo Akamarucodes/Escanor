@@ -198,6 +198,15 @@ check('two nodes on the very same spot (closer than 1) are pushed apart in a dir
   m.stepPhysics(apart, -1, 0.01, 150, () => { calls++; return 0.5; });
   return asked.length === 2 && away && calls === 0;
 });
+check('only nodes closer than 1 are treated as being on the same spot: at a distance of exactly 1 or 1.2 random is not asked', () => {
+  const asks = (gap) => { let calls = 0; m.stepPhysics(bare([node(0, 0), node(100, 100, { r: 0 }), node(100 + gap, 100, { r: 0 })]), -1, 0.01, 150, () => { calls++; return 0.5; }); return calls; };
+  return asks(1) === 0 && asks(1.2) === 0 && asks(0.9) === 2;
+});
+check('a spring whose two ends are on the same spot does not turn anything into NaN', () => {
+  const G = bare([node(0, 0), node(100, 100, { r: 0 }), node(100, 100, { r: 0 })], [{ a: 1, b: 2, rest: 50 }]);
+  step(G, -1, 0.01, 150, () => 0.9);
+  return G.nodes.every((n) => Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.vx) && Number.isFinite(n.vy));
+});
 check('a node with no neighbour near it just settles toward home: it stops when it is home and not moving', () => {
   const G = bare([node(0, 0), node(100, 100, { hx: 100, hy: 100, r: 0 })]);
   step(G, -1, 0.02, 1e-9);
@@ -302,6 +311,12 @@ check('a node is drawn only once it is bigger than 0.01 (halo and disc) and its 
   const edge = sceneAt(0.0101), under = sceneAt(0.0099), under4 = sceneAt(0.3999999);
   return !disc(faint, 0.005) && disc(low, 0.3) && labels(low).length === 0 && disc(mid, 0.5) && labels(mid).length === 1
     && disc(edge, 0.0101) && !disc(under, 0.0099) && labels(top).length === 1 && labels(under4).length === 0;
+});
+check('a node or a link whose scale is exactly 0.01 is still hidden (this time makes smooth() give exactly 0.01)', () => {
+  const t = make({ G: graph(1, 3) }); t.env.G.nodes.forEach((n) => { n.rev = 0; }); t.env.reveal = 0;
+  withRandom(() => t.view.frame(1 / 60, 12.958689871202957), seeded());
+  const sc = t.env.G.nodes.map((n) => n.scale);
+  return sc[0] === 0.01 && sc[1] === 0.01 && !t.rec.log.some((l) => l.startsWith('quadraticCurveTo(')) && !t.rec.log.some((l) => l.startsWith('createRadialGradient('));
 });
 check('a link is drawn only once both of its ends are bigger than 0.01: one end still hidden means no curve', () => {
   const t = make({ G: graph(2, 3) }); const G = t.env.G; G.nodes.forEach((n) => { n.rev = 0; });

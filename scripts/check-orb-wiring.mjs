@@ -16,11 +16,11 @@ const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sor
 const exported = [...code.matchAll(/^export (?:const|var|function) ([A-Za-z_]+)/gm)].map((x) => x[1]).sort();
 
 const checks = [
-  ['main.js imports Orb, coreState and drawCore from ./orb-engine.js, and nothing else from it', JSON.stringify(names(importLine(main, 'orb-engine.js'))) === JSON.stringify(['Orb', 'coreState', 'drawCore'])],
+  ['main.js imports only Orb from ./orb-engine.js (the Skills map draws its core in map-engine.js)', JSON.stringify(names(importLine(main, 'orb-engine.js'))) === JSON.stringify(['Orb'])],
   ['main.js keeps the shared mode object and passes it with the reduced-motion setting and the pixel ratio to the orbs', /var world = \{ mode: "idle" \};/.test(main) && /var orbEnv = \{ world: world, reduce: reduce, devicePixelRatio: function \(\) \{ return window\.devicePixelRatio; \} \};/.test(main)],
   ['main.js creates the big orb on #orb (not fixed) and the brand orb on #brandOrb (fixed), both with the same environment', /var orb = new Orb\(\$\("orb"\), false, orbEnv\);/.test(main) && /var brand = new Orb\(\$\("brandOrb"\), true, orbEnv\);/.test(main)],
   ['main.js: none of the engine code is left (no vertices, edges, rotation, rings, icons, tool patterns, sound levels, Orb function or prototype)', !/\b(PHI|VERTS|EDGES|rotatePoint|drawRing|drawToolDiamond|ICON|TOOL_PATTERNS|iconFor|simProcessing|simSpeaking|Orb\.prototype)\b|function Orb\b|function coreState|function drawCore/.test(main)],
-  ['main.js: the Skills map still draws its core with drawCore on its own coreState', /var mapState = coreState\(\)/.test(main) && /drawCore\(c, mapState, /.test(main)],
+  ['map-engine.js: the Skills map still draws its core with drawCore on its own coreState (imported from ./orb-engine.js)', /mapState = coreState\(\)/.test(read('src/map-engine.js')) && /drawCore\(c, mapState, /.test(read('src/map-engine.js')) && /import \{ coreState, drawCore \} from "\.\/orb-engine\.js"/.test(read('src/map-engine.js'))],
   ['orb-engine.js does not touch the page or the app: no document, window, performance, requestAnimationFrame, localStorage, console or $(', !/\b(document|window|performance|requestAnimationFrame|localStorage|console)\b|\$\(/.test(code)],
   ['orb-engine.js has no imports', (eng.match(/^import /gm) || []).length === 0],
   ['orb-engine.js exports exactly Orb, ICON, TOOL_ICONS, iconFor, coreState, drawCore, drawToolDiamond, simProcessing, simSpeaking', JSON.stringify(exported) === JSON.stringify(['ICON', 'Orb', 'TOOL_ICONS', 'coreState', 'drawCore', 'drawToolDiamond', 'iconFor', 'simProcessing', 'simSpeaking'].sort())],

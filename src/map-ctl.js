@@ -1,6 +1,6 @@
 /* Skills map (P70): what the map does with the mouse, the keyboard and the saved analyses, kept out of main.js so it can be tested. The graph is the
    Escanor core plus one node per saved analysis (newest first, at most 12). Clicking a node selects it and shows its details; dragging one moves it;
-   the arrow keys, Home and End move the selection (map-map-keys.js nextNode). The physics and the drawing stay in main.js: every frame it asks this module for
+   the arrow keys, Home and End move the selection (map-map-keys.js nextNode). The physics and the drawing are in map-engine.js (P119): every frame it asks this module, through the ports main.js gives it, for
    the graph, the selected node, the grabbed node and the moment the map was opened (for the reveal), and moves the nodes itself. Everything the module
    needs comes in as an argument:
      canvas    the map canvas: addEventListener, getBoundingClientRect, setPointerCapture and classList (the "dragging" look)

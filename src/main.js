@@ -19,7 +19,8 @@ import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
 import { drawMessages } from "./msgs-ui.js";
 import { createLoop } from "./loop-ctl.js";
-import { Orb, coreState, drawCore } from "./orb-engine.js";
+import { Orb } from "./orb-engine.js";
+import { createMapView } from "./map-engine.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
@@ -32,7 +33,6 @@ import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
 
 (function () {
-  var TAU = Math.PI * 2;
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   function $(id) { return document.getElementById(id); }
 
@@ -200,95 +200,26 @@ import { createMicController } from "./mic-ctl.js";
   $("mic").addEventListener("click", function () { micCtl.click(); });
 
   /* ================= Skills map ================= */
-  var COLORS = { pkg: [207, 233, 255], skill: [180, 186, 196], proj: [242, 184, 75], file: [201, 149, 79], int: [255, 255, 255], tool: [122, 162, 247], leaf: [160, 200, 235] };
-  var KIND_LABEL = { pkg: "Saved analysis", skill: "Skill", proj: "Project", file: "Project file", int: "Connection", tool: "Tool", leaf: "Finding" };
-  var mapCanvas = $("mapCanvas"), mctx = mapCanvas.getContext("2d");
-  var mapState = coreState(), mdpr = 1, mw = 0, mh = 0;
+  var mapCanvas = $("mapCanvas");
 
-  /* The graph, the selection, the detail panel, the mouse and the keyboard live in map-ctl.js; the physics and the drawing below read the graph from it. */
+  /* The graph, the selection, the detail panel, the mouse and the keyboard live in map-ctl.js; the physics and the drawing live in map-engine.js and read the graph from it. */
   var mapCtl = createMap({
     canvas: mapCanvas, detail: $("detail"), doc: document,
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     now: function () { return performance.now(); },
     random: function () { return Math.random(); },
-    onGraph: function () { UNIT = 1; },
+    onGraph: function () { mapView.resetScale(); },
     log: function (m, e) { console.error(m, e); }
   });
-  var UNIT = 1; /* px per layout unit, set from canvas size */
-  function layoutUnits() {
-    var G = mapCtl.graph(), u = Math.min(mw, mh) * 0.30; if (!u) return;
-    if (u !== UNIT) {
-      var k = u / UNIT;
-      G.nodes.forEach(function (nd) { nd.x *= k; nd.y *= k; nd.hx *= k; nd.hy *= k; nd.vx *= k; nd.vy *= k; });
-      G.links.forEach(function (l) { l.rest = null; });
-      UNIT = u;
-    }
-    G.links.forEach(function (l) { if (!l.rest) { var a = G.nodes[l.a], b = G.nodes[l.b]; l.rest = Math.hypot(b.hx - a.hx, b.hy - a.hy); } });
-  }
-  function stepPhysics(dt) {
-    var G = mapCtl.graph(), held = mapCtl.grabbed(), N = G.nodes, n = N.length, i, j, REP = 5500 * (UNIT * UNIT) / 22500;
-    dt = Math.min(dt, 0.033);
-    for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-      var a = N[i], b = N[j], dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy;
-      if (d2 < 1) { dx = Math.random() - 0.5; dy = Math.random() - 0.5; d2 = dx * dx + dy * dy + 0.01; }
-      var d = Math.sqrt(d2), minD = a.r + b.r + 14, f = REP / d2 + (d < minD ? (minD - d) * 60 : 0), fx = dx / d * f, fy = dy / d * f;
-      if (i !== 0 && i !== held) { a.vx -= fx * dt; a.vy -= fy * dt; }
-      if (j !== held) { b.vx += fx * dt; b.vy += fy * dt; }
-    }
-    G.links.forEach(function (l) {
-      var a = N[l.a], b = N[l.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.0001, s = (d - l.rest) * 9, fx = dx / d * s, fy = dy / d * s;
-      if (l.a !== 0 && l.a !== held) { a.vx += fx * dt; a.vy += fy * dt; }
-      if (l.b !== held) { b.vx -= fx * dt; b.vy -= fy * dt; }
-    });
-    var damp = Math.exp(-5 * dt);
-    for (i = 1; i < n; i++) {
-      var nd = N[i]; if (i === held) continue;
-      nd.vx += (nd.hx - nd.x) * 4 * dt; nd.vy += (nd.hy - nd.y) * 4 * dt;
-      nd.vx *= damp; nd.vy *= damp;
-      var sp = Math.hypot(nd.vx, nd.vy), mx = 1500; if (sp > mx) { nd.vx = nd.vx / sp * mx; nd.vy = nd.vy / sp * mx; }
-      nd.x += nd.vx * dt; nd.y += nd.vy * dt;
-    }
-  }
-  function smooth(x) { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); }
-  function mapFrame(dt, now) {
-    var G = mapCtl.graph(), picked = mapCtl.selected(), cw = mapCanvas.clientWidth, ch = mapCanvas.clientHeight; if (!cw || !ch) return;
-    var dpr = Math.min(window.devicePixelRatio || 1, 2);
-    if (cw !== mw || ch !== mh || dpr !== mdpr) { mw = cw; mh = ch; mdpr = dpr; mapCanvas.width = Math.round(cw * dpr); mapCanvas.height = Math.round(ch * dpr); }
-    layoutUnits();
-    stepPhysics(dt);
-    var c = mctx, cx = cw / 2, cy = ch / 2, t = (now - mapCtl.revealAt()) / 1000;
-    c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, cw, ch);
-    c.globalCompositeOperation = "source-over";
-    var N = G.nodes, i;
-    N.forEach(function (nd) { nd.scale = smooth((t - nd.rev) / 0.22); });
-    G.links.forEach(function (l) {
-      var a = N[l.a], b = N[l.b], s = Math.min(a.scale, b.scale); if (s <= 0.01) return;
-      var x1 = cx + a.x, y1 = cy + a.y, x2 = cx + b.x, y2 = cy + b.y, dx = x2 - x1, dy = y2 - y1, bend = l.bend + Math.sin(now / 2800 + l.ph) * 0.03;
-      c.strokeStyle = "rgba(190,215,235," + (0.3 * s).toFixed(3) + ")"; c.lineWidth = 1.2; c.setLineDash([]);
-      c.beginPath(); c.moveTo(x1, y1); c.quadraticCurveTo((x1 + x2) / 2 + dy * bend, (y1 + y2) / 2 - dx * bend, x2, y2); c.stroke();
-    });
-    c.save(); c.translate(cx, cy); drawCore(c, mapState, Math.min(cw, ch) * 0.085 * smooth(t / 0.3), 0.22, 1, dt, 1); c.restore();
-    for (i = 1; i < N.length; i++) {
-      var nd = N[i]; if (nd.scale <= 0.01) continue;
-      var col = COLORS[nd.k] || [255, 255, 255], rad = nd.r * nd.scale, x = cx + nd.x, y = cy + nd.y, sel = i === picked;
-      c.globalCompositeOperation = "lighter";
-      var halo = c.createRadialGradient(x, y, 0, x, y, rad * 2.6);
-      halo.addColorStop(0, "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + ((sel ? 0.4 : 0.2) * nd.scale).toFixed(3) + ")"); halo.addColorStop(1, "rgba(255,255,255,0)");
-      c.fillStyle = halo; c.beginPath(); c.arc(x, y, rad * 2.6, 0, TAU); c.fill();
-      c.globalCompositeOperation = "source-over";
-      c.fillStyle = "rgba(" + col[0] + "," + col[1] + "," + col[2] + "," + (0.75 * nd.scale).toFixed(3) + ")";
-      c.beginPath(); c.arc(x, y, rad, 0, TAU); c.fill();
-      if (sel) { c.strokeStyle = "rgba(143,216,255,0.9)"; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, rad + 4, 0, TAU); c.stroke(); }
-      if (nd.scale > 0.4) {
-        var big = nd.k === "pkg" || nd.k === "proj" || nd.k === "int";
-        c.font = (big ? "600 11px " : "10px ") + "'IBM Plex Sans', system-ui, sans-serif"; c.textAlign = "center";
-        c.fillStyle = big ? "rgba(235,245,255," + (0.85 * nd.scale).toFixed(3) + ")" : "rgba(190,205,220," + (0.7 * nd.scale).toFixed(3) + ")";
-        c.fillText(nd.label, x, y - rad - 7);
-      }
-    }
-    c.fillStyle = "rgba(235,245,255," + (0.8 * smooth(t / 0.3)).toFixed(3) + ")"; c.font = "600 12px 'IBM Plex Sans', system-ui, sans-serif"; c.textAlign = "center";
-    c.fillText("Escanor", cx, cy + Math.min(cw, ch) * 0.085 * 1.5 + 14);
-  }
+  var mapView = createMapView({
+    canvas: mapCanvas,
+    graph: function () { return mapCtl.graph(); },
+    grabbed: function () { return mapCtl.grabbed(); },
+    selected: function () { return mapCtl.selected(); },
+    revealAt: function () { return mapCtl.revealAt(); },
+    devicePixelRatio: function () { return window.devicePixelRatio; },
+    random: function () { return Math.random(); }
+  });
 
   /* ================= wiring ================= */
   /* ---- file upload: text files and pictures are read in the page, shown as chips, and sent inside the message. The logic is in attach-ctl.js. ---- */
@@ -387,7 +318,7 @@ import { createMicController } from "./mic-ctl.js";
     raf: function (fn) { return requestAnimationFrame(fn); },
     view: function () { return view; },
     orbFrame: function (dt, now) { orb.frame(dt, now); },
-    mapFrame: mapFrame,
+    mapFrame: function (dt, now) { mapView.frame(dt, now); },
     brandFrame: function (dt, now) { brand.frame(dt, now); },
     status: {
       read: function () { return status; },

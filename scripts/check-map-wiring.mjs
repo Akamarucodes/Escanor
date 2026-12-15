@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 // Wiring checks for P70: src/main.js must hand the Skills map (the graph, the selection, the detail panel, mouse picking and dragging, the keyboard)
 // to src/map-ctl.js and read the graph, the selected node, the grabbed node and the reveal time back from it for the physics and the drawing, and the
-// module must stay free of the page. What the module does is tested by running it (check-map-ctl.mjs); these checks only look at how the two are joined.
+// module must stay free of the page. Since P119 the physics and the drawing are in src/map-engine.js and main.js reads the controller for them through the ports of the map view. What the module does is tested by running it (check-map-ctl.mjs); these checks only look at how the two are joined.
 const main = readFileSync('src/main.js', 'utf8');
 const ctl = (() => { try { return readFileSync('src/map-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -16,7 +16,6 @@ const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}
 const imports = (src, from, name) => new RegExp('\\b' + name + '\\b').test(importLine(src, from));
 const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sort();
 const noComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-const body = (name) => { const i = main.indexOf('function ' + name + '('); return i < 0 ? '' : main.slice(i, main.indexOf('\n  }\n', i)); };
 const start = main.indexOf('var mapCtl = createMap({');
 const block = start >= 0 ? main.slice(start, start + 600) : '';
 const gone = ['function buildMap', 'function showDetail', 'function loadMap', 'function pt(', 'function pick(', 'function endDrag', 'dragInfo', 'mapReveal', 'KIND_R', 'nextNode', '"load_analyses"', 'mapCanvas.addEventListener', 'setPointerCapture'];
@@ -30,12 +29,12 @@ const checks = [
   ['main.js: the controller is built in the Skills map section', block.length > 200 && /var mapCtl = createMap\(\{/.test(block)],
   ['main.js: the controller gets the canvas, the #detail panel and the page document', /canvas: mapCanvas, detail: \$\("detail"\), doc: document,/.test(block)],
   ['main.js: the controller talks to the app through T.invoke (with or without arguments), reads the clock with performance.now() and random numbers with Math.random()', /invoke: function \(c, a\) \{ return a === undefined \? T\.invoke\(c\) : T\.invoke\(c, a\); \},\s*now: function \(\) \{ return performance\.now\(\); \},\s*random: function \(\) \{ return Math\.random\(\); \},/.test(block)],
-  ['main.js: a new graph restarts the layout scale (onGraph sets UNIT = 1) and failures are logged to the console', /onGraph: function \(\) \{ UNIT = 1; \},\s*log: function \(m, e\) \{ console\.error\(m, e\); \}\s*\}\);/.test(block)],
+  ['main.js: a new graph restarts the layout scale of the map view in map-engine.js (onGraph calls mapView.resetScale()) and failures are logged to the console', /onGraph: function \(\) \{ mapView\.resetScale\(\); \},\s*log: function \(m, e\) \{ console\.error\(m, e\); \}\s*\}\);/.test(block)],
   ['main.js: none of the old map code is left (' + gone.join(', ') + ')', gone.every((s) => !main.includes(s))],
   ['main.js: opening the map view calls mapCtl.open() (it sets the reveal time and loads the analyses)', /if \(v === "map"\) \{ mapCtl\.open\(\); \}/.test(main)],
   ['main.js: at the start the detail panel is filled with mapCtl.showDetail(0) just before the loop starts (loopCtl.start())', /setStatus\(""\);\s*mapCtl\.showDetail\(0\);\s*loopCtl\.start\(\);/.test(main)],
-  ['main.js: layoutUnits, stepPhysics and mapFrame each take the graph from mapCtl.graph() at their start, and the page never assigns the graph itself', ['layoutUnits', 'stepPhysics', 'mapFrame'].every((f) => /^\s*function \w+\([^)]*\) \{\s*var [^;]*\bG = mapCtl\.graph\(\)/.test(body(f))) && !/\bG = (?!mapCtl\.graph\(\))/.test(noComments(main))],
-  ['main.js: stepPhysics reads the grabbed node from mapCtl.grabbed() and mapFrame reads the selection from mapCtl.selected() and the reveal time from mapCtl.revealAt()', /mapCtl\.grabbed\(\)/.test(body('stepPhysics')) && /mapCtl\.selected\(\)/.test(body('mapFrame')) && /mapCtl\.revealAt\(\)/.test(body('mapFrame'))],
+  ['main.js: the map view (map-engine.js) takes the graph from mapCtl.graph() each time it is asked, and the page never assigns the graph itself', /graph: function \(\) \{ return mapCtl\.graph\(\); \}/.test(main) && !/\bG = /.test(noComments(main))],
+  ['main.js: the map view reads the grabbed node from mapCtl.grabbed(), the selection from mapCtl.selected() and the reveal time from mapCtl.revealAt()', /grabbed: function \(\) \{ return mapCtl\.grabbed\(\); \}/.test(main) && /selected: function \(\) \{ return mapCtl\.selected\(\); \}/.test(main) && /revealAt: function \(\) \{ return mapCtl\.revealAt\(\); \}/.test(main)],
   ['main.js: the controller is used only through graph, selected, grabbed, revealAt, open and showDetail, and every one of them is used', used.every((n) => ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].includes(n)) && ['graph', 'selected', 'grabbed', 'revealAt', 'open', 'showDetail'].every((n) => used.includes(n))],
   ['main.js: the page does not assign selection or grab state any more (no "selected =" or "grabbed =")', !/\bselected = |\bgrabbed = /.test(noComments(main))],
   ['package.json lists check:map-ctl and check:map-wiring', pkg.scripts['check:map-ctl'] === 'node scripts/check-map-ctl.mjs' && pkg.scripts['check:map-wiring'] === 'node scripts/check-map-wiring.mjs'],
