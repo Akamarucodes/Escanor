@@ -14,7 +14,7 @@ const realImpl = (backend.split('impl Backend for RealBackend')[1] || '').split(
 const details = (realImpl.split('fn details(')[1] || '').split('\n    }\n')[0];
 const beforeTests = (text) => text.split(/\n#\[cfg\(test\)\]\nmod /)[0];
 const code = beforeTests(reader);
-const unreleased = (log.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const unreleased = (log.split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0]; // the 0.3.4 section (the entry moved there from Unreleased when 0.3.4 was finished)
 const changed = (unreleased.split('### Changed')[1] || '').split('### ')[0];
 const entry = changed.split('\n').find((l) => /run-tests card/i.test(l) && /text/i.test(l)) || '';
 const row = readme.split('\n').find((l) => l.startsWith('| Allow cards')) || '';
@@ -28,7 +28,7 @@ const checks = [
   ['README.md: the Allow cards row says the run-tests card shows the text of each test file and that cut-off text is marked', /text of (each|every) test file/i.test(row) && /(cut off|not shown)/i.test(row)],
   ['SECURITY.md: the run-tests line says the card shows the text of each test file, which marks are used for cut-off or missing text, and that files the tests import are not shown', /text of (each|every) (`\*\.test\.js` )?(test )?file/i.test(secLine) && /16,000 bytes/.test(secLine) && /64,000 bytes/.test(secLine) && /import/i.test(secLine) && /not shown/i.test(secLine)],
   ['SECURITY.md: the old limit "shows file names and sizes, not what is inside the files" is gone', !/shows file names and sizes, not what is inside/.test(security)],
-  ['CHANGELOG.md (Unreleased, Changed): says the run-tests card shows the text of every test file, with the 16,000 and 64,000 byte limits and a first line that says when not all text is shown', entry !== '' && /16,000/.test(entry) && /64,000/.test(entry) && /(not all|cut off)/i.test(entry)],
+  ['CHANGELOG.md (0.3.4, Changed): says the run-tests card shows the text of every test file, with the 16,000 and 64,000 byte limits and a first line that says when not all text is shown', entry !== '' && /16,000/.test(entry) && /64,000/.test(entry) && /(not all|cut off)/i.test(entry)],
   ['CHANGELOG.md: the entry says files that the tests import are not shown and that invisible characters are shown as code points', /import/i.test(entry) && /(code points?|U\+)/i.test(entry)],
   ['package.json lists check:test-card', /"check:test-card":\s*"node scripts\/check-test-card\.mjs"/.test(pkg)],
 ];

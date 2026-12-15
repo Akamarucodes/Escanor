@@ -6,7 +6,7 @@ const read = (p) => { try { return readFileSync(p, 'utf8'); } catch (e) { return
 const main = read('src/main.js');
 const ctl = read('src/send-ctl.js');
 const pkg = JSON.parse(read('package.json'));
-const unreleased = (read('CHANGELOG.md').split('\n## 0.3.4 - ')[0] || '');
+const unreleased = (read('CHANGELOG.md').split('\n## 0.3.4 - ')[1] || '').split('\n## ')[0]; // the 0.3.4 section (the entry moved there from Unreleased when 0.3.4 was finished)
 
 const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
 const names = (line) => line.split(',').map((s) => s.trim()).filter(Boolean).sort();
@@ -32,7 +32,7 @@ const checks = [
   ['send-ctl.js does not touch the page: no document, window, performance, localStorage, T., setTimeout or setInterval of its own', !/\b(document|window|performance|localStorage|setTimeout|setInterval)\b/.test(code) && !/\bT\./.test(code)],
   ['send-ctl.js and main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(ctl + main)],
   ['send-ctl.js: a failure inside a send gives the chat back and says COULD NOT SEND, and the end of the command goes to run.complete or run.fail', /COULD NOT SEND: /.test(ctl) && /run\.complete\(wasStopped\)/.test(ctl) && /run\.fail\(err\)/.test(ctl)],
-  ['CHANGELOG.md: Unreleased > Fixed says a failure inside Send now gives the chat back', /### Fixed/.test(unreleased) && /Send/.test(unreleased.split('### Fixed')[1] || '') && /COULD NOT SEND/.test(unreleased)],
+  ['CHANGELOG.md: 0.3.4 > Fixed says a failure inside Send now gives the chat back', /### Fixed/.test(unreleased) && /Send/.test(unreleased.split('### Fixed')[1] || '') && /COULD NOT SEND/.test(unreleased)],
   ['package.json lists check:send-ctl and check:send-wiring', pkg.scripts['check:send-ctl'] === 'node scripts/check-send-ctl.mjs' && pkg.scripts['check:send-wiring'] === 'node scripts/check-send-wiring.mjs'],
 ];
 
