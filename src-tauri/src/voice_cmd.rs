@@ -3,7 +3,7 @@
 // Tests are written before the code (red first).
 
 use crate::store::Store;
-use crate::tts::{self, Speaker, SpokenReply, VoiceInfo};
+use crate::tts::{self, Speaker, SpokenChunk, SpokenReply, VoiceInfo};
 use serde::Serialize;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -47,6 +47,21 @@ pub struct SpokenView {
 impl From<&SpokenReply> for SpokenView {
     fn from(r: &SpokenReply) -> SpokenView {
         SpokenView { spoken: r.spoken, voice_id: r.voice_id.to_string(), credit: r.credit.to_string() }
+    }
+}
+
+/// What `synthesize_chunk` tells the UI: whether there is audio to play, the stop count to play it with, and the voice.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ChunkView {
+    pub spoken: bool,
+    pub turn: u64,
+    pub voice_id: String,
+    pub credit: String,
+}
+
+impl From<&SpokenChunk> for ChunkView {
+    fn from(c: &SpokenChunk) -> ChunkView {
+        ChunkView { spoken: false, turn: 0, voice_id: c.voice_id.to_string(), credit: String::new() }
     }
 }
 
@@ -126,6 +141,13 @@ mod tests {
         let r = SpokenReply { spoken: false, voice_id: "en_GB-alba-medium", credit: "Voice: Alba.", pid: None };
         let v = serde_json::to_value(SpokenView::from(&r)).unwrap();
         assert_eq!(v["spoken"], json!(false));
+    }
+
+    #[test]
+    fn a_chunk_view_has_spoken_turn_voice_id_and_credit() {
+        let c = SpokenChunk { spoken: true, turn: 3, voice_id: "en_GB-alba-medium", credit: "Voice: Alba." };
+        let v = serde_json::to_value(ChunkView::from(&c)).unwrap();
+        assert_eq!(v, json!({"spoken": true, "turn": 3, "voice_id": "en_GB-alba-medium", "credit": "Voice: Alba."}));
     }
 
     #[test]

@@ -11,6 +11,7 @@ const tick = () => new Promise((r) => setTimeout(r, 0));
 const settle = async () => { for (let i = 0; i < 12; i++) await tick(); };
 const deferred = () => { let resolve; let reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const ALBA = { id: 'alba', name: 'Alba', installed: true, selected: true, credit: 'Alba by X' };
 const JENNY = { id: 'jenny', name: 'Jenny', installed: true, selected: false, credit: 'Jenny by Y' };
 
@@ -138,6 +139,110 @@ await check('stop calls stop_speaking; a failure is logged and nothing throws', 
   const ok = setup(base); ok.ctl.stop(); await settle();
   const bad = setup({ ...base, stop_speaking: new Error('nope') }); bad.ctl.stop(); await settle();
   return ok.names().join() === 'stop_speaking' && bad.logs.some((l) => l[0] === 'stop_speaking failed');
+});
+
+// ---- speaking while the reply streams (P121) ----
+const A = 'The first sentence of the reply is this one here.';
+const B = 'The second sentence is long enough to be a chunk of its own, yes.';
+const C = 'The third sentence is long enough to be a chunk of its own, too.';
+const D = 'The fourth sentence is long enough to be a chunk of its own, also.';
+const E = 'The fifth sentence is long enough to be a chunk of its own as well.';
+const reply = [A, B, C, D, E].join(' ') + ' ';
+// Every synthesize_chunk and play_chunk waits until the test answers it.
+function streaming(o = {}) {
+  const synths = [], plays = [];
+  const later = (list) => (args) => { const d = deferred(); list.push({ args, ...d }); return d.promise; };
+  const t = setup({ ...base, synthesize_chunk: later(synths), play_chunk: later(plays) }, { stored: o.off !== true });
+  const made = async (i, extra) => { synths[i].resolve({ spoken: true, turn: 7, credit: 'Alba by X', ...(extra || {}) }); await settle(); };
+  const played = async (i, finished = true) => { plays[i].resolve(finished); await settle(); };
+  const count = (name) => t.names().filter((n) => n === name).length;
+  return { ...t, synths, plays, made, played, count };
+}
+await check('with the switch off nothing is made or played', async () => {
+  const t = streaming({ off: true }); const v = t.ctl.begin({}); v.push(reply); v.end(); await settle();
+  return t.synths.length === 0 && t.plays.length === 0 && t.credits.length === 0;
+});
+await check('the first sentence is made while the reply is still arriving', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(A + ' The sec'); await settle();
+  return t.synths.length === 1 && t.synths[0].args.text === A && Number.isInteger(t.synths[0].args.id);
+});
+await check('one chunk is made at a time, and it is played with the id it was made with and the turn the app answered', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle();
+  const one = t.synths.length === 1 && t.plays.length === 0;
+  await t.made(0);
+  return one && t.synths.length === 2 && t.synths[1].args.text === B && t.synths[1].args.id !== t.synths[0].args.id
+    && t.plays.length === 1 && t.plays[0].args.id === t.synths[0].args.id && t.plays[0].args.turn === 7;
+});
+await check('at most three chunks are made and not yet played', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle();
+  await t.made(0); await t.made(1); await t.made(2);
+  return t.synths.length === 3 && t.plays.length === 1;
+});
+await check('chunks play one after another in order until the whole reply is spoken', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); v.end(); await settle();
+  for (let i = 0; i < 5; i++) { if (t.synths[i]) await t.made(i); if (t.synths[i + 1]) await t.made(i + 1); await t.played(i); }
+  return same(t.synths.map((s) => s.args.text), [A, B, C, D, E]) && same(t.plays.map((p) => p.args.id), t.synths.map((s) => s.args.id));
+});
+await check('end speaks what is left, also a last sentence with no space after it', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push('Done now'); await settle();
+  const none = t.synths.length === 0; v.end(); await settle();
+  return none && t.synths.length === 1 && t.synths[0].args.text === 'Done now';
+});
+await check('flush speaks a short sentence at once, before a tool card', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push('Let me check.'); v.flush(); await settle();
+  return t.synths.length === 1 && t.synths[0].args.text === 'Let me check.';
+});
+await check('the credit is shown once, under the given host, when the first chunk starts playing', async () => {
+  const t = streaming(); const host = { id: 'host' }; const v = t.ctl.begin(host); v.push(reply); v.end(); await settle();
+  const before = t.credits.length;
+  await t.made(0); await t.made(1); await t.played(0);
+  return before === 0 && t.credits.length === 1 && t.credits[0][0] === host && t.credits[0][1] === 'Alba by X';
+});
+await check('a chunk with nothing to say is skipped and the next one still plays', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle();
+  await t.made(0, { spoken: false }); await t.made(1);
+  return t.plays.length === 1 && t.plays[0].args.id === t.synths[1].args.id;
+});
+await check('stop ends the streamed speech: nothing more is made or played, even when a pending chunk arrives later', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); await t.made(0);
+  t.ctl.stop(); await t.made(1); await t.played(0); v.push(reply); v.end(); await settle();
+  return t.synths.length === 2 && t.plays.length === 1 && t.count('stop_speaking') === 1 && t.speakErrors.length === 0;
+});
+await check('turning the switch off ends the streamed speech', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.ctl.setAuto(false); await t.made(0);
+  return t.plays.length === 0 && t.synths.length === 1;
+});
+await check('cancel stops the audio once something was started, and not before', async () => {
+  const t = streaming(); t.ctl.begin({}).cancel(); await settle();
+  const quiet = t.count('stop_speaking') === 0;
+  const v = t.ctl.begin({}); v.push(reply); await settle(); v.cancel(); await t.made(0);
+  return quiet && t.count('stop_speaking') === 1 && t.plays.length === 0;
+});
+await check('a new reply drops the old one, and cancelling the old one does not silence the new one', async () => {
+  const t = streaming(); const old = t.ctl.begin({}); old.push(A + ' '); await settle();
+  const v = t.ctl.begin({}); v.push(B + ' '); await settle(); old.push(C + ' '); old.cancel(); await t.made(0); await t.made(1);
+  return t.count('stop_speaking') === 0 && t.synths.length === 2 && t.plays.length === 1 && t.plays[0].args.id === t.synths[1].args.id;
+});
+await check('Preview drops a streamed reply', async () => {
+  const t = streaming(); await t.ctl.load(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.ctl.preview(); await t.made(0);
+  return t.plays.length === 0 && t.count('speak') === 1;
+});
+await check('a switch turned on while the reply arrives speaks it from the start', async () => {
+  const t = streaming({ off: true }); const v = t.ctl.begin({}); v.push(A + ' '); t.ctl.setAuto(true); v.push(B + ' '); await settle();
+  return t.synths.length === 1 && t.synths[0].args.text === A;
+});
+await check('a failed chunk is logged and reported once, at the end of the reply, cut to 80 characters, and nothing more is made', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.synths[0].reject('x'.repeat(200)); await settle();
+  const held = t.speakErrors.length === 0; v.push(reply); v.end(); v.end(); await settle();
+  return held && t.synths.length === 1 && t.speakErrors.length === 1 && t.speakErrors[0].length === 80 && t.logs.some((l) => l[0] === 'synthesize_chunk failed');
+});
+await check('a player failure after the reply ended is reported at once', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(A); v.end(); await settle(); await t.made(0); t.plays[0].reject('no audio device'); await settle();
+  return t.speakErrors.length === 1 && t.speakErrors[0] === 'no audio device' && t.logs.some((l) => l[0] === 'play_chunk failed');
+});
+await check('a chunk the app refused to play (speech was stopped there) ends the streamed speech', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); await t.made(0); await t.made(1); await t.made(2); await t.played(0, false);
+  return t.plays.length === 1 && t.synths.length === 3 && t.speakErrors.length === 0;
 });
 
 let failed = 0;

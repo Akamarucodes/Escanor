@@ -372,6 +372,26 @@ impl Speaker {
         Ok(pid)
     }
 
+    /// How many times speech has been stopped. A chunk made before a stop is neither kept nor played after it.
+    pub fn turn(&self) -> u64 {
+        0
+    }
+
+    /// Like `play`, but only when nothing has been stopped since `turn` was read; None then.
+    pub fn play_if(&self, _turn: u64, _program: &Path, _args: &[String]) -> Result<Option<u32>, String> {
+        Ok(None)
+    }
+
+    /// Renames `from` to `to` when nothing has been stopped since `turn` was read, else removes `from`. True when renamed.
+    pub fn keep_if(&self, _turn: u64, _from: &Path, _to: &Path) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Waits until the player `pid` ends. True when it played to the end, false when it was cut off.
+    pub fn wait(&self, _pid: u32, _limit: std::time::Duration) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Stops the current playback. True when something was still playing.
     pub fn stop(&self) -> bool {
         match self.slot().take() {
@@ -391,6 +411,48 @@ impl Speaker {
         }
         running
     }
+}
+
+/// One piece of a reply that is spoken while the rest is still arriving: whether audio was made and kept, the stop count
+/// to play it with, the voice and its credit.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpokenChunk {
+    pub spoken: bool,
+    pub turn: u64,
+    pub voice_id: &'static str,
+    pub credit: &'static str,
+}
+
+/// The WAV file of chunk `id`.
+pub fn chunk_wav(voice_dir: &Path, _id: u32) -> PathBuf {
+    voice_dir.join("out")
+}
+
+/// Makes the audio of chunk `id` of a reply. `turn` is `speaker.turn()` from when the chunk was asked for.
+#[allow(clippy::too_many_arguments)]
+pub fn make_chunk(
+    _speaker: &Speaker,
+    turn: u64,
+    _voice_dir: &Path,
+    saved_voice: Option<&str>,
+    _id: u32,
+    _markdown: &str,
+    _timeout: std::time::Duration,
+) -> Result<SpokenChunk, String> {
+    let voice = voice_or_default(saved_voice);
+    Ok(SpokenChunk { spoken: false, turn, voice_id: voice.id, credit: voice.credit })
+}
+
+/// Plays chunk `id` and waits for it. False when speech was stopped before or while it played.
+pub fn play_chunk(
+    _speaker: &Speaker,
+    _turn: u64,
+    _voice_dir: &Path,
+    _id: u32,
+    _player: &Path,
+    _limit: std::time::Duration,
+) -> Result<bool, String> {
+    Ok(false)
 }
 
 /// What `speak_reply` did: whether anything was said, with which voice, the credit to show, and the player's process id.
@@ -1372,5 +1434,224 @@ mod speak_reply_tests {
         let e = speak_reply(&sp, &dir, None, "Hello master.", &player, TIMEOUT).unwrap_err();
         assert!(e.contains("boom") || e.contains('3'), "{e}");
         assert!(!sp.is_playing());
+    }
+
+    // ---- speaking while the reply streams (P121) ----
+
+    fn chunk_dir(tag: &str) -> PathBuf {
+        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("escanor-chunk-{tag}-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(dir.join("models")).unwrap();
+        std::fs::write(dir.join("models").join(format!("{DEFAULT_VOICE_ID}.onnx")), b"x").unwrap();
+        // the "Python": writes the text it is given into the output file; "fail" in the text makes it fail
+        chunk_script(
+            &dir.join("venv").join("bin").join("python3"),
+            "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"-f\" ]; then out=\"$2\"; fi; shift; done\n\
+             said=$(cat)\nprintf '%s' \"$said\" > \"$out\"\ncase \"$said\" in *fail*) echo broken >&2; exit 3;; esac",
+        );
+        dir
+    }
+
+    fn chunk_script(path: &Path, body: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn made(speaker: &Speaker, dir: &Path, id: u32, text: &str) -> Result<SpokenChunk, String> {
+        make_chunk(speaker, speaker.turn(), dir, None, id, text, std::time::Duration::from_secs(20))
+    }
+
+    fn out_files(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("out"))
+            .map(|d| d.map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect())
+            .unwrap_or_default();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn chunk_files_are_numbered_in_eight_slots() {
+        let dir = Path::new("/v");
+        assert_eq!(chunk_wav(dir, 0), Path::new("/v/out/chunk-0.wav"));
+        assert_eq!(chunk_wav(dir, 7), Path::new("/v/out/chunk-7.wav"));
+        assert_eq!(chunk_wav(dir, 8), Path::new("/v/out/chunk-0.wav"));
+        assert_eq!(chunk_wav(dir, 19), Path::new("/v/out/chunk-3.wav"));
+    }
+
+    #[test]
+    fn every_stop_adds_one_to_the_turn_and_playing_does_not() {
+        let speaker = Speaker::new();
+        assert_eq!(speaker.turn(), 0);
+        speaker.stop();
+        assert_eq!(speaker.turn(), 1);
+        speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        assert_eq!(speaker.turn(), 1);
+        speaker.stop();
+        assert_eq!(speaker.turn(), 2);
+    }
+
+    #[test]
+    fn play_if_starts_the_player_only_in_the_same_turn() {
+        let speaker = Speaker::new();
+        let turn = speaker.turn();
+        assert!(speaker.play_if(turn, Path::new("/bin/sleep"), &["30".to_string()]).unwrap().is_some());
+        assert!(speaker.is_playing());
+        speaker.stop();
+        assert_eq!(speaker.play_if(turn, Path::new("/bin/sleep"), &["30".to_string()]).unwrap(), None);
+        assert!(!speaker.is_playing());
+    }
+
+    #[test]
+    fn keep_if_renames_in_the_same_turn_and_removes_after_a_stop() {
+        let dir = chunk_dir("keep");
+        let (from, to) = (dir.join("a.tmp"), dir.join("a.wav"));
+        let speaker = Speaker::new();
+        std::fs::write(&from, b"one").unwrap();
+        assert!(speaker.keep_if(speaker.turn(), &from, &to).unwrap());
+        assert_eq!(std::fs::read(&to).unwrap(), b"one");
+        let turn = speaker.turn();
+        speaker.stop();
+        std::fs::write(&from, b"two").unwrap();
+        assert!(!speaker.keep_if(turn, &from, &to).unwrap());
+        assert!(!from.exists());
+        assert_eq!(std::fs::read(&to).unwrap(), b"one");
+    }
+
+    #[test]
+    fn wait_says_true_for_a_player_that_ran_to_the_end() {
+        let speaker = Speaker::new();
+        let pid = speaker.play(Path::new("/bin/sleep"), &["0.2".to_string()]).unwrap();
+        let started = std::time::Instant::now();
+        assert_eq!(speaker.wait(pid, std::time::Duration::from_secs(10)), Ok(true));
+        assert!(started.elapsed() >= std::time::Duration::from_millis(150), "did not wait for the end");
+    }
+
+    #[test]
+    fn wait_says_false_when_speech_is_stopped_while_it_plays() {
+        let speaker = Speaker::new();
+        let pid = speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        std::thread::scope(|s| {
+            let waiting = s.spawn(|| speaker.wait(pid, std::time::Duration::from_secs(20)));
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            assert!(!waiting.is_finished(), "returned while the player was still running");
+            assert!(speaker.stop());
+            assert_eq!(waiting.join().unwrap(), Ok(false));
+        });
+    }
+
+    #[test]
+    fn wait_says_false_for_a_player_that_another_one_replaced() {
+        let speaker = Speaker::new();
+        let first = speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        assert_eq!(speaker.wait(first, std::time::Duration::from_secs(5)), Ok(false));
+        assert!(speaker.is_playing(), "waiting for the old one must not touch the new one");
+        speaker.stop();
+    }
+
+    #[test]
+    fn wait_reports_a_player_that_failed() {
+        let speaker = Speaker::new();
+        let pid = speaker.play(Path::new("/bin/sh"), &["-c".to_string(), "exit 7".to_string()]).unwrap();
+        let e = speaker.wait(pid, std::time::Duration::from_secs(10)).unwrap_err();
+        assert!(e.contains("the audio player failed"), "{e}");
+    }
+
+    #[test]
+    fn wait_stops_a_player_that_runs_past_the_limit() {
+        let speaker = Speaker::new();
+        let pid = speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        let e = speaker.wait(pid, std::time::Duration::from_millis(200)).unwrap_err();
+        assert!(e.contains("took too long"), "{e}");
+        assert!(!speaker.is_playing());
+    }
+
+    #[test]
+    fn a_chunk_is_made_from_the_speakable_text_into_its_slot_and_no_temporary_file_stays() {
+        let dir = chunk_dir("make");
+        let speaker = Speaker::new();
+        speaker.stop();
+        let c = made(&speaker, &dir, 9, "**Hello** there.").unwrap();
+        assert!(c.spoken);
+        assert_eq!(c.turn, 1);
+        assert_eq!(c.voice_id, DEFAULT_VOICE_ID);
+        assert!(c.credit.contains("Alba"));
+        assert_eq!(std::fs::read_to_string(chunk_wav(&dir, 9)).unwrap(), "Hello there.");
+        assert_eq!(out_files(&dir), vec!["chunk-1.wav"]);
+    }
+
+    #[test]
+    fn a_chunk_with_nothing_to_say_makes_no_audio() {
+        let dir = chunk_dir("empty");
+        assert_eq!(made(&Speaker::new(), &dir, 1, " \n  \n").map(|c| c.spoken), Ok(false));
+        assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    #[test]
+    fn a_chunk_asked_for_before_a_stop_is_not_made() {
+        let dir = chunk_dir("stale");
+        let speaker = Speaker::new();
+        let turn = speaker.turn();
+        speaker.stop();
+        let c = make_chunk(&speaker, turn, &dir, None, 2, "Too late.", std::time::Duration::from_secs(20)).unwrap();
+        assert!(!c.spoken);
+        assert!(out_files(&dir).is_empty());
+    }
+
+    #[test]
+    fn a_stop_while_a_chunk_is_being_made_throws_the_audio_away() {
+        let dir = chunk_dir("race");
+        chunk_script(
+            &dir.join("venv").join("bin").join("python3"),
+            "out=\"\"\nwhile [ $# -gt 0 ]; do if [ \"$1\" = \"-f\" ]; then out=\"$2\"; fi; shift; done\ncat > /dev/null\n: > \"$out.started\"\nsleep 1\nprintf 'x' > \"$out\"\nrm \"$out.started\"",
+        );
+        let speaker = Speaker::new();
+        std::thread::scope(|s| {
+            let making = s.spawn(|| made(&speaker, &dir, 3, "Hello."));
+            for _ in 0..200 {
+                if out_files(&dir).iter().any(|n| n.ends_with(".started")) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            speaker.stop();
+            assert!(!making.join().unwrap().unwrap().spoken);
+        });
+        assert!(!chunk_wav(&dir, 3).exists());
+        assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    #[test]
+    fn a_chunk_that_piper_cannot_make_is_an_error_and_leaves_no_file() {
+        let dir = chunk_dir("broken");
+        let e = made(&Speaker::new(), &dir, 4, "please fail.").unwrap_err();
+        assert!(e.contains("broken"), "{e}");
+        assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    #[test]
+    fn play_chunk_plays_the_slot_file_to_the_end() {
+        let dir = chunk_dir("play");
+        let speaker = Speaker::new();
+        made(&speaker, &dir, 10, "Hello.").unwrap();
+        let player = dir.join("player.sh");
+        chunk_script(&player, "cp \"$1\" \"$1.played\"");
+        assert_eq!(play_chunk(&speaker, speaker.turn(), &dir, 10, &player, std::time::Duration::from_secs(10)), Ok(true));
+        assert_eq!(std::fs::read_to_string(dir.join("out").join("chunk-2.wav.played")).unwrap(), "Hello.");
+    }
+
+    #[test]
+    fn play_chunk_does_not_play_a_chunk_from_before_a_stop() {
+        let dir = chunk_dir("late");
+        let speaker = Speaker::new();
+        let turn = made(&speaker, &dir, 0, "Hello.").unwrap().turn;
+        speaker.stop();
+        let player = dir.join("player.sh");
+        chunk_script(&player, ": > \"$1.played\"");
+        assert_eq!(play_chunk(&speaker, turn, &dir, 0, &player, std::time::Duration::from_secs(10)), Ok(false));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!dir.join("out").join("chunk-0.wav.played").exists());
     }
 }

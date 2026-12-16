@@ -43,7 +43,7 @@ function setup(opts = {}) {
   const el = node('reply');
   const body = node('body');
   el.appendChild(body);
-  const log = { status: [], md: [], saved: [], spoken: [], released: 0, scrolls: 0, orb: [], draws: [], approvals: [], timers: [], cleared: [] };
+  const log = { status: [], md: [], saved: [], voices: [], released: 0, scrolls: 0, orb: [], draws: [], approvals: [], timers: [], cleared: [] };
   const live = new Map();
   let nextTimer = 1;
   let clock = 1000;
@@ -70,7 +70,11 @@ function setup(opts = {}) {
       renderMarkdown: (b, text) => log.md.push(text),
       scrollToEnd: () => { log.scrolls++; },
     },
-    speech: { isOn: () => opts.speakOn === true, speak: (text, host) => log.spoken.push([text, host]) },
+    speech: { begin: (host) => {
+      const v = { host, pushed: [], flushes: 0, ends: 0, cancels: 0, statusAtEnd: null };
+      log.voices.push(v);
+      return { push: (t) => v.pushed.push(t), flush: () => { v.flushes++; }, end: () => { v.ends++; v.statusAtEnd = log.status[log.status.length - 1]; }, cancel: () => { v.cancels++; } };
+    } },
     save: (msg) => log.saved.push(msg),
     release: () => { log.released++; },
   };
@@ -270,22 +274,52 @@ check('complete with an answer saves it once with its steps and evidence, goes i
   return s.log.saved.length === 1 && s.log.saved[0].r === 'b' && s.log.saved[0].t === 'The answer.' && same(s.log.saved[0].steps, []) && s.log.saved[0].ev === null
     && s.world.mode === 'idle' && s.log.status[s.log.status.length - 1] === '' && s.log.released === 1 && s.log.orb.some((x) => x[0] === 'clear');
 });
-check('a finished answer is spoken, with the reply box, only when the Speak switch is on', () => {
-  const on = setup({ speakOn: true }); on.ev(text('Say this.')); on.run.complete();
-  const off = setup({ speakOn: false }); off.ev(text('Say this.')); off.run.complete();
-  return on.log.spoken.length === 1 && on.log.spoken[0][0] === 'Say this.' && on.log.spoken[0][1] === on.el && off.log.spoken.length === 0;
+check('a run opens one voice under its reply box, and each piece of text goes to it as it arrives', () => {
+  const s = setup();
+  const one = s.log.voices.length === 1 && s.log.voices[0].host === s.el;
+  s.ev(text('Say ')); const early = same(s.log.voices[0].pushed, ['Say ']);
+  s.ev(text('this.'));
+  return one && early && same(s.log.voices[0].pushed, ['Say ', 'this.']);
+});
+check('the voice gets the blank line that separates text after a tool, so it has the whole reply', () => {
+  const s = setup();
+  s.ev(text('Before.')); s.ev(request('1', 'run_tests', '')); s.ev(start('1')); s.ev(done('1', 'run_tests', { passed: true })); s.ev(text('After.'));
+  return s.log.voices[0].pushed.join('') === s.run.reply() && s.run.reply() === 'Before.\n\nAfter.';
+});
+check('a tool request flushes the voice, so the words before an Allow card are spoken', () => {
+  const s = setup();
+  s.ev(text('May I?')); s.ev(request('1', 'run_tests', ''));
+  return s.log.voices[0].flushes === 1;
+});
+check('a finished answer ends the voice once, after the status line is cleared, and never cancels it', () => {
+  const s = setup();
+  s.ev(text('Say this.')); s.ev(request('1', 'run_tests', '')); s.run.complete();
+  const v = s.log.voices[0];
+  return v.ends === 1 && v.cancels === 0 && v.statusAtEnd === '';
+});
+check('a failed run cancels the voice and does not end it', () => {
+  const s = setup();
+  s.ev(text('Half')); s.run.fail(STALL);
+  return s.log.voices[0].cancels >= 1 && s.log.voices[0].ends === 0;
+});
+check('the stopped event cancels the voice at once, before the run has ended', () => {
+  const s = setup();
+  s.ev(text('Half')); s.ev({ type: 'stopped' });
+  const now = s.log.voices[0].cancels >= 1;
+  s.run.complete();
+  return now && s.log.voices[0].ends === 0;
 });
 check('complete with no answer writes "(the model returned no answer)" into the body, saves nothing, says nothing and still releases the chat', () => {
   const s = setup({ speakOn: true });
   s.run.complete();
-  return s.body.textContent === '(the model returned no answer)' && s.log.saved.length === 0 && s.log.spoken.length === 0 && s.log.released === 1 && s.world.mode === 'idle';
+  return s.body.textContent === '(the model returned no answer)' && s.log.saved.length === 0 && s.log.voices[0].pushed.length === 0 && s.log.released === 1 && s.world.mode === 'idle';
 });
 check('fail after part of an answer keeps the text on the page with the error note, saves it once marked as cut off, says nothing and releases the chat', () => {
   const s = setup({ speakOn: true });
   s.body.textContent = 'The first half.';
   s.ev(text('The first half.')); s.run.fail(STALL);
   const note = s.el.children.find((c) => c.className === 'run-error');
-  return !!note && note.textContent.includes('Error: ' + STALL) && s.body.textContent === 'The first half.' && same(s.log.saved, [{ r: 'b', steps: [], ev: { cut: 'failed' }, t: 'The first half.' }]) && s.log.spoken.length === 0
+  return !!note && note.textContent.includes('Error: ' + STALL) && s.body.textContent === 'The first half.' && same(s.log.saved, [{ r: 'b', steps: [], ev: { cut: 'failed' }, t: 'The first half.' }]) && s.log.voices[0].ends === 0
     && s.log.released === 1 && s.world.mode === 'idle' && s.log.status[s.log.status.length - 1] === '';
 });
 check('fail with no text shows the error in the body and releases the chat', () => {
@@ -340,7 +374,7 @@ check('stopped: the partial answer is saved once marked cut "stopped", the note 
   const s = setup({ speakOn: true });
   s.body.textContent = 'Half an';
   s.ev(text('Half an')); s.ev(STOPPED); s.run.complete();
-  return s.log.saved.length === 1 && s.log.saved[0].t === 'Half an' && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.spoken.length === 0
+  return s.log.saved.length === 1 && s.log.saved[0].t === 'Half an' && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.voices[0].ends === 0
     && notes(s).length === 1 && notes(s)[0].textContent === 'Incomplete reply: you stopped it.' && s.el.lastChild === notes(s)[0]
     && s.body.textContent === 'Half an' && s.log.released === 1 && s.world.mode === 'idle' && s.log.status[s.log.status.length - 1] === '';
 });
@@ -373,7 +407,7 @@ check('stopped: the scroll follows the note', () => {
 check('P94: the command answering that the run was stopped is enough, also when the stopped event has not arrived yet', () => {
   const s = setup({ speakOn: true });
   s.ev(text('Half an')); s.run.complete(true);
-  return s.log.saved.length === 1 && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.spoken.length === 0 && notes(s).length === 1;
+  return s.log.saved.length === 1 && same(s.log.saved[0].ev, { cut: 'stopped' }) && s.log.voices[0].ends === 0 && notes(s).length === 1;
 });
 check('P94: events that arrive after a stopped run has ended change nothing', () => {
   const s = setup();
@@ -385,7 +419,7 @@ check('P94: events that arrive after a stopped run has ended change nothing', ()
 check('P94: a command that answers false finishes the run as usual', () => {
   const s = setup({ speakOn: true });
   s.ev(text('All of it.')); s.run.complete(false);
-  return s.log.saved[0].ev === null && s.log.spoken.length === 1 && notes(s).length === 0;
+  return s.log.saved[0].ev === null && s.log.voices[0].ends === 1 && s.log.voices[0].cancels === 0 && notes(s).length === 0;
 });
 
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
