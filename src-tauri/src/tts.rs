@@ -332,11 +332,13 @@ pub fn synthesize(
 /// Plays one program at a time (the audio player). Starting a new one stops the one before; `stop` cuts it off.
 pub struct Speaker {
     child: std::sync::Mutex<Option<std::process::Child>>,
+    /// Counts the stops. It only changes while `child` is locked.
+    turn: std::sync::atomic::AtomicU64,
 }
 
 impl Speaker {
     pub fn new() -> Speaker {
-        Speaker { child: std::sync::Mutex::new(None) }
+        Speaker { child: std::sync::Mutex::new(None), turn: std::sync::atomic::AtomicU64::new(0) }
     }
 
     fn slot(&self) -> std::sync::MutexGuard<'_, Option<std::process::Child>> {
@@ -355,8 +357,11 @@ impl Speaker {
 
     /// Starts `program args` without waiting for it, stops whatever played before, and returns the new process id.
     pub fn play(&self, program: &Path, args: &[String]) -> Result<u32, String> {
+        Speaker::start(&mut self.slot(), program, args)
+    }
+
+    fn start(slot: &mut Option<std::process::Child>, program: &Path, args: &[String]) -> Result<u32, String> {
         use std::process::{Command, Stdio};
-        let mut slot = self.slot();
         if let Some(mut old) = slot.take() {
             Speaker::end(&mut old);
         }
@@ -374,27 +379,63 @@ impl Speaker {
 
     /// How many times speech has been stopped. A chunk made before a stop is neither kept nor played after it.
     pub fn turn(&self) -> u64 {
-        0
+        self.turn.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// Like `play`, but only when nothing has been stopped since `turn` was read; None then.
-    pub fn play_if(&self, _turn: u64, _program: &Path, _args: &[String]) -> Result<Option<u32>, String> {
-        Ok(None)
+    pub fn play_if(&self, turn: u64, program: &Path, args: &[String]) -> Result<Option<u32>, String> {
+        let mut slot = self.slot();
+        if self.turn() != turn {
+            return Ok(None);
+        }
+        Speaker::start(&mut slot, program, args).map(Some)
     }
 
     /// Renames `from` to `to` when nothing has been stopped since `turn` was read, else removes `from`. True when renamed.
-    pub fn keep_if(&self, _turn: u64, _from: &Path, _to: &Path) -> Result<bool, String> {
-        Ok(false)
+    pub fn keep_if(&self, turn: u64, from: &Path, to: &Path) -> Result<bool, String> {
+        let _slot = self.slot();
+        if self.turn() != turn {
+            let _ = std::fs::remove_file(from);
+            return Ok(false);
+        }
+        std::fs::rename(from, to).map(|()| true).map_err(|e| format!("cannot keep {}: {e}", to.display()))
     }
 
-    /// Waits until the player `pid` ends. True when it played to the end, false when it was cut off.
-    pub fn wait(&self, _pid: u32, _limit: std::time::Duration) -> Result<bool, String> {
-        Ok(false)
+    /// Waits until the player `pid` ends. True when it played to the end, false when it was stopped or replaced.
+    /// One that runs longer than `limit` is stopped.
+    pub fn wait(&self, pid: u32, limit: std::time::Duration) -> Result<bool, String> {
+        let started = std::time::Instant::now();
+        loop {
+            {
+                // the lock is held only to look, so stop() is never kept waiting
+                let mut slot = self.slot();
+                let Some(child) = slot.as_mut().filter(|c| c.id() == pid) else {
+                    return Ok(false);
+                };
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        *slot = None;
+                        return if status.success() { Ok(true) } else { Err(format!("the audio player failed: {status}")) };
+                    }
+                    Ok(None) => {}
+                    Err(e) => return Err(format!("cannot wait for the audio player: {e}")),
+                }
+                if started.elapsed() >= limit {
+                    if let Some(mut child) = slot.take() {
+                        Speaker::end(&mut child);
+                    }
+                    return Err("the audio player took too long and was stopped".to_string());
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     /// Stops the current playback. True when something was still playing.
     pub fn stop(&self) -> bool {
-        match self.slot().take() {
+        let mut slot = self.slot();
+        self.turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match slot.take() {
             Some(mut child) => Speaker::end(&mut child),
             None => false,
         }
@@ -423,36 +464,59 @@ pub struct SpokenChunk {
     pub credit: &'static str,
 }
 
+/// How many chunk files there are. A reply has at most three chunks waiting, so none is overwritten before it was played.
+const CHUNK_SLOTS: u32 = 8;
+
 /// The WAV file of chunk `id`.
-pub fn chunk_wav(voice_dir: &Path, _id: u32) -> PathBuf {
-    voice_dir.join("out")
+pub fn chunk_wav(voice_dir: &Path, id: u32) -> PathBuf {
+    voice_dir.join("out").join(format!("chunk-{}.wav", id % CHUNK_SLOTS))
 }
 
-/// Makes the audio of chunk `id` of a reply. `turn` is `speaker.turn()` from when the chunk was asked for.
+/// Makes the audio of chunk `id` of a reply with the saved voice (or the default). `turn` is `speaker.turn()` from when the
+/// chunk was asked for: after a stop the audio is not made, or thrown away. Piper writes a temporary file that is renamed
+/// into place, so a late chunk can never overwrite a newer one.
 #[allow(clippy::too_many_arguments)]
 pub fn make_chunk(
-    _speaker: &Speaker,
+    speaker: &Speaker,
     turn: u64,
-    _voice_dir: &Path,
+    voice_dir: &Path,
     saved_voice: Option<&str>,
-    _id: u32,
-    _markdown: &str,
-    _timeout: std::time::Duration,
+    id: u32,
+    markdown: &str,
+    timeout: std::time::Duration,
 ) -> Result<SpokenChunk, String> {
     let voice = voice_or_default(saved_voice);
-    Ok(SpokenChunk { spoken: false, turn, voice_id: voice.id, credit: voice.credit })
+    let chunk = |spoken| SpokenChunk { spoken, turn, voice_id: voice.id, credit: voice.credit };
+    let Some(text) = plan_speech(markdown) else {
+        return Ok(chunk(false));
+    };
+    if speaker.turn() != turn {
+        return Ok(chunk(false));
+    }
+    let wav = chunk_wav(voice_dir, id);
+    let part = wav.with_extension(format!("{id}-{turn}.part.wav"));
+    if let Err(e) = synthesize(voice_dir, voice.id, &text, &part, timeout) {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
+    }
+    Ok(chunk(speaker.keep_if(turn, &part, &wav)?))
 }
 
 /// Plays chunk `id` and waits for it. False when speech was stopped before or while it played.
 pub fn play_chunk(
-    _speaker: &Speaker,
-    _turn: u64,
-    _voice_dir: &Path,
-    _id: u32,
-    _player: &Path,
-    _limit: std::time::Duration,
+    speaker: &Speaker,
+    turn: u64,
+    voice_dir: &Path,
+    id: u32,
+    player: &Path,
+    limit: std::time::Duration,
 ) -> Result<bool, String> {
-    Ok(false)
+    let wav = chunk_wav(voice_dir, id);
+    let wav = wav.to_str().ok_or_else(|| "the audio path is not valid UTF-8".to_string())?;
+    match speaker.play_if(turn, player, &[wav.to_string()])? {
+        Some(pid) => speaker.wait(pid, limit),
+        None => Ok(false),
+    }
 }
 
 /// What `speak_reply` did: whether anything was said, with which voice, the credit to show, and the player's process id.

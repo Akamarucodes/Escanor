@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- With Speak replies on, a reply is now spoken sentence by sentence while it is still arriving, instead of after the whole answer is done. The first sentence starts as soon as it is complete; the audio of the next one is made while one plays. Stop, a new message, the microphone and turning the switch off silence it. Code blocks are still not read aloud, and at most 1,200 characters of a reply are spoken. How soon the first words are heard on a Mac has not been measured yet.
 
 ## 0.3.4 - 2026-12-15
 

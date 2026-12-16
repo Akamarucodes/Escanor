@@ -14,6 +14,9 @@ pub const PLAYER: &str = tts::AFPLAY;
 /// How long Piper may take to make one reply's audio before it is killed.
 pub const SPEAK_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long one chunk may play before the player is stopped. A chunk is at most 280 characters, well under a minute.
+pub const PLAY_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// One voice as the picker receives it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct VoiceView {
@@ -61,7 +64,7 @@ pub struct ChunkView {
 
 impl From<&SpokenChunk> for ChunkView {
     fn from(c: &SpokenChunk) -> ChunkView {
-        ChunkView { spoken: false, turn: 0, voice_id: c.voice_id.to_string(), credit: String::new() }
+        ChunkView { spoken: c.spoken, turn: c.turn, voice_id: c.voice_id.to_string(), credit: c.credit.to_string() }
     }
 }
 
@@ -90,6 +93,35 @@ pub async fn speak(app: tauri::AppHandle, text: String) -> Result<SpokenView, St
         let speaker = app.state::<Speaker>();
         let said = crate::voice::speak_text(store.inner(), speaker.inner(), &voice_dir, &text, std::path::Path::new(PLAYER), SPEAK_TIMEOUT);
         said.map(|r| SpokenView::from(&r))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Makes the audio of one chunk of a reply. The stop count is read now, so a stop that comes later throws the chunk away.
+#[tauri::command]
+pub async fn synthesize_chunk(app: tauri::AppHandle, id: u32, text: String) -> Result<ChunkView, String> {
+    use tauri::Manager;
+    let voice_dir = tts::voice_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?);
+    let turn = app.state::<Speaker>().turn();
+    tauri::async_runtime::spawn_blocking(move || {
+        let store = app.state::<Mutex<Store>>();
+        let speaker = app.state::<Speaker>();
+        let made = crate::voice::make_chunk(store.inner(), speaker.inner(), turn, &voice_dir, id, &text, SPEAK_TIMEOUT);
+        made.map(|c| ChunkView::from(&c))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Plays a chunk made by `synthesize_chunk` and answers when it has ended. False when speech was stopped.
+#[tauri::command]
+pub async fn play_chunk(app: tauri::AppHandle, id: u32, turn: u64) -> Result<bool, String> {
+    use tauri::Manager;
+    let voice_dir = tts::voice_dir(&app.path().app_data_dir().map_err(|e| e.to_string())?);
+    tauri::async_runtime::spawn_blocking(move || {
+        let speaker = app.state::<Speaker>();
+        tts::play_chunk(speaker.inner(), turn, &voice_dir, id, std::path::Path::new(PLAYER), PLAY_TIMEOUT)
     })
     .await
     .map_err(|e| e.to_string())?

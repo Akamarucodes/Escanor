@@ -67,7 +67,6 @@ import { createMicController } from "./mic-ctl.js";
   });
   function loadVoices() { return voiceCtl.load(); }
   function stopSpeech() { voiceCtl.stop(); }
-  function speakReply(text, host) { return voiceCtl.speak(text, host); }
   /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in a private file (keystore.rs). The logic is in key-ctl.js ================= */
   var keyCtl = createKeyController({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
@@ -259,7 +258,7 @@ import { createMicController } from "./mic-ctl.js";
           renderMarkdown: renderMarkdown,
           scrollToEnd: function () { var scr = $("scroll"); scr.scrollTop = scr.scrollHeight; }
         },
-        speech: { isOn: function () { return voiceCtl.isOn(); }, speak: speakReply },
+        speech: { begin: function (host) { return voiceCtl.begin(host); } },
         save: r.save, release: r.release
       });
     },

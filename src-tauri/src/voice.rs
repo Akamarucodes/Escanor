@@ -3,7 +3,7 @@
 // Tests are written before the code (red first).
 
 use crate::store::Store;
-use crate::tts::{self, Speaker, SpokenReply, VoiceInfo};
+use crate::tts::{self, Speaker, SpokenChunk, SpokenReply, VoiceInfo};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -40,6 +40,20 @@ pub fn speak_text(
 ) -> R<SpokenReply> {
     let choice = saved(store)?;
     tts::speak_reply(speaker, voice_dir, choice.as_deref(), markdown, player, timeout)
+}
+
+/// Makes one chunk of a reply that is spoken while it arrives. The store is not held while Piper makes the audio.
+pub fn make_chunk(
+    store: &Mutex<Store>,
+    speaker: &Speaker,
+    turn: u64,
+    voice_dir: &Path,
+    id: u32,
+    markdown: &str,
+    timeout: Duration,
+) -> R<SpokenChunk> {
+    let choice = saved(store)?;
+    tts::make_chunk(speaker, turn, voice_dir, choice.as_deref(), id, markdown, timeout)
 }
 
 /// Cuts off the current speech. True when something was still playing.

@@ -72,6 +72,8 @@ pub fn run() {
             voice_cmd::set_voice_choice,
             voice_cmd::speak,
             voice_cmd::stop_speaking,
+            voice_cmd::synthesize_chunk,
+            voice_cmd::play_chunk,
             voice_cmd::transcribe_audio,
             voice_setup_cmd::voice_setup_status,
             voice_setup_cmd::run_voice_setup,

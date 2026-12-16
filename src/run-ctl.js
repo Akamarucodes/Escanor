@@ -10,7 +10,7 @@
      world     the shared orb state ({ mode }); setStatus(text) writes the status line; orb { setTool(name, now), clearTool(now) }
      ui        { approvalEl(req), chipEl(label, done), testResultEl(view), evidenceEl(summary), overlayEl(),
                  drawOverlay(element, state, now), renderMarkdown(body, text), scrollToEnd() }
-     speech    { isOn(), speak(text, box) }
+     speech    { begin(box) } returns { push(text), flush(), end(), cancel() }: the reply is spoken while it arrives
      save(msg) keeps the answer in the chat (a cut off one carries ev.cut); release() gives the chat back (it is busy while a
      run is going)
    All state lives inside one run, nothing is kept in the module, so two runs never mix. */
@@ -23,6 +23,7 @@ export function createRun(o) {
   var el = o.el, p = o.body, ui = o.ui, world = o.world;
   var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [], stopped = false, ended = false;
   var ovState = null, ovEl = null, ovId = null, ovTimer = null;
+  var voice = o.speech.begin(el);
 
   function drawOverlay() { if (ovEl && ovState) ui.drawOverlay(ovEl, ovState, o.now()); }
   function stopTimer() { if (ovTimer !== null) { o.timers.clearInterval(ovTimer); ovTimer = null; } }
@@ -31,13 +32,15 @@ export function createRun(o) {
     if (!ev || ended) return; /* ended: a stopped run takes no more events */
     if (ev.type === "stopped") {
       stopped = true;
+      voice.cancel();
     } else if (ev.type === "text") {
-      if (afterTool && reply) reply += "\n\n";
+      var more = (afterTool && reply ? "\n\n" : "") + ev.text;
       afterTool = false;
       if (world.mode !== "speaking") { world.mode = "speaking"; o.setStatus(""); }
-      reply += ev.text; ui.renderMarkdown(p, reply);
+      reply += more; ui.renderMarkdown(p, reply); voice.push(more);
     } else if (ev.type === "toolRequest") {
       /* a call that a chat grant allowed (ev.auto, P97) needs no card: nobody is asked and its chip appears at toolStart */
+      voice.flush(); /* the words before a tool are said now, not after it */
       items[ev.id] = { name: ev.name, path: ev.path, card: ev.auto === true ? null : ui.approvalEl(ev), chip: null };
       afterTool = true;
       if (items[ev.id].card) { el.insertBefore(items[ev.id].card, p); world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL..."); }
@@ -82,15 +85,17 @@ export function createRun(o) {
   }
 
   /* The end of every run: a still-running overlay is closed as failed, the answer is kept, and the orb, the status line and
-     the chat go back to rest. `cut` is "" for a finished run, which is kept when it has text and spoken when the switch is on.
-     A run that was cut off is kept when it has text or finished tool steps, marked with `cut` (P92), and is not spoken. */
+     the chat go back to rest. `cut` is "" for a finished run, which is kept when it has text; the rest of it is then spoken.
+     A run that was cut off is kept when it has text or finished tool steps, marked with `cut` (P92), and its speech stops. */
   function finish(cut) {
     stopTimer();
     if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", o.now()); drawOverlay(); }
     if (cut ? reply.trim() || steps.length : reply) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews, cut), t: reply });
-    if (!cut && reply && o.speech.isOn()) o.speech.speak(reply, el);
+    if (cut) voice.cancel();
     o.orb.clearTool(o.now());
-    world.mode = "idle"; o.setStatus(""); o.release();
+    world.mode = "idle"; o.setStatus("");
+    if (!cut) voice.end(); /* after the status line is cleared, so a voice error stays on it */
+    o.release();
   }
 
   /* The end of a run the user stopped (P93): no card is left waiting, what had arrived is marked as incomplete on the page
