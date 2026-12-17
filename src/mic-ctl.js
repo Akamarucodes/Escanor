@@ -10,6 +10,7 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
+     taken(kind)  optional: told what became of a take, "text" (it is in the box), "nothing" or "failed" (hands-free, P122)
    The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
    that is still recording or still opening is thrown away, so it cannot go on while the reply is made and spoken, hear Escanor and
    put that in the composer; a take that is already being transcribed is left alone (its text still reaches the composer).
@@ -25,6 +26,8 @@ export function createMicController(o) {
 
   /* the status line belongs to a reply while one is being made */
   function say(text) { if (!o.busy()) o.setStatus(text); }
+
+  function report(kind) { if (o.taken) o.taken(kind); }
 
   function setState(next) {
     state = next;
@@ -54,6 +57,7 @@ export function createMicController(o) {
       o.log("mic start failed", err);
       setState("idle"); if (!o.busy()) world.mode = "idle";
       say(explainMicError(err));
+      report("failed");
     });
   }
 
@@ -62,16 +66,18 @@ export function createMicController(o) {
     if (!o.busy()) world.mode = "processing";
     recorder.stop().then(function (samples) {
       var verdict = judgeTake(samples);
-      if (!verdict.ok) { say(verdict.message); return null; }
+      if (!verdict.ok) { say(verdict.message); report("nothing"); return null; }
       return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
-        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
+        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); report("nothing"); return; }
         o.composer.put(joinTranscript(o.composer.read(), said));
         say("");
+        report("text");
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);
       say(explainTranscribeError(err));
+      report("failed");
     }).then(function () { setState("idle"); if (!o.busy()) world.mode = "idle"; });
   }
 

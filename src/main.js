@@ -31,6 +31,7 @@ import { permissionView, renderPermissions } from "./perm-ui.js";
 import { createPermissions } from "./perm-ctl.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
+import { createHandsfree } from "./handsfree-ctl.js";
 
 (function () {
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -194,9 +195,10 @@ import { createMicController } from "./mic-ctl.js";
       read: function () { return $("input").value; },
       put: function (text) { $("input").value = text; $("input").dispatchEvent(new Event("input")); $("input").focus(); }
     },
+    taken: function (kind) { handsfree.outcome(kind); },
     log: function (m, e) { console.error(m, e); }
   });
-  $("mic").addEventListener("click", function () { micCtl.click(); });
+  $("mic").addEventListener("click", function () { if (!handsfree.tap()) micCtl.click(); });
 
   /* ================= Skills map ================= */
   var mapCanvas = $("mapCanvas");
@@ -270,6 +272,25 @@ import { createMicController } from "./mic-ctl.js";
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
+  /* Hands-free conversation (P122): listen, send what was heard after a short wait, listen again once the answer has been spoken. The logic is in handsfree-ctl.js */
+  var handsfree = createHandsfree({
+    timers: { setInterval: function (fn, ms) { return setInterval(fn, ms); }, clearInterval: function (id) { clearInterval(id); } },
+    now: function () { return performance.now(); },
+    button: { setPressed: function (on) { $("handsfree").setAttribute("aria-pressed", on ? "true" : "false"); } },
+    mic: { state: function () { return micCtl.state(); }, click: function () { micCtl.click(); }, cancel: function () { micCtl.cancel(); } },
+    busy: function () { return busy; },
+    quiet: function () { return voiceCtl.isQuiet(); },
+    blocked: function () { return view !== "chat" || settingsModal.isOpen(); },
+    composer: { read: function () { return $("input").value; } },
+    chatId: function () { var c = chatsCtl.current(); return c ? c.id : null; },
+    send: function (text) { send(text); },
+    stopAnswer: function () { $("stop").click(); },
+    rest: function () { if (!busy) { world.mode = "idle"; setStatus(""); } },
+    setStatus: function (text) { if (!busy) setStatus(text); }
+  });
+  $("handsfree").addEventListener("click", function () { handsfree.toggle(); });
+  $("input").addEventListener("keydown", function () { handsfree.hold(); });
+  $("input").addEventListener("pointerdown", function () { handsfree.hold(); });
   /* The activity log in Settings: the logic (only the newest answer is drawn) is in actions-ctl.js. */
   var actionsCtl = createActionLog({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },

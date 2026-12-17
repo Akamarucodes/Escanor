@@ -7,6 +7,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 ### Added
 
 - With Speak replies on, a reply is now spoken sentence by sentence while it is still arriving, instead of after the whole answer is done. The first sentence starts as soon as it is complete; the audio of the next one is made while one plays. While an answer is being made, Stop or turning the switch off silences it; once the answer is complete, a new message, the microphone or the switch does. Code blocks are still not read aloud, and at most 1,200 characters of a reply are spoken. How soon the first words are heard on a Mac has not been measured yet.
+- A hands-free mode, turned on with the new button next to the microphone and off at every start. Escanor listens, puts what it heard in the message box and sends it after four seconds unless you touch the text, then listens again once the answer has been spoken. A tap on the microphone while an answer is being made stops the answer. Ten seconds of silence turns the mode off. Tool requests still wait for your click on the Allow card. It has not been tried with a real microphone on a Mac yet.
 
 ## 0.3.4 - 2026-12-15
 

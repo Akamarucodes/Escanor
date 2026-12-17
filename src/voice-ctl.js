@@ -1,7 +1,7 @@
 /* Voice controller (P9, P44): the logic behind Settings > Voice, kept out of main.js so it can be tested.
    It asks the app for the voice list, saves the chosen voice, keeps the "Speak replies" switch, previews the selected
    voice, speaks replies and stops speech. A reply is spoken while it arrives (P121): begin(host) returns
-   { push(text), flush(), end(), cancel() } for one reply; it is split into sentences (speech-stream.js), the app makes one
+   { push(text), flush(), end(), cancel() } for one reply (and isQuiet() says whether anything is still being said); it is split into sentences (speech-stream.js), the app makes one
    chunk of audio at a time, at most three wait to be played, and they play in order. stop(), a new begin() and Preview
    drop it for good. Everything it needs comes in as an argument: invoke(command, args) talks to
    the app, render(state) draws the panel, store.read() / store.write(on) keep the switch between runs (either may
@@ -36,9 +36,10 @@ export function createVoiceController(opts) {
   function begin(host) {
     drop();
     var splitter = createSpeechSplitter();
-    var me = { dead: false };
+    var me = { dead: false, quiet: null };
     var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, failure = null;
     current = me;
+    me.quiet = function () { return !playing && (me.dead || !speakOn || (ended && !making && !texts.length && !ready.length)); };
 
     /* a failure is shown when the reply has ended, so the reply's own status line does not wipe it */
     function report() { if (failure !== null && ended) { var message = failure; failure = null; opts.onSpeakError(message); } }
@@ -98,6 +99,8 @@ export function createVoiceController(opts) {
     };
   }
 
+  function isQuiet() { return !current || current.quiet(); }
+
   function speak(text, host) {
     drop();
     return invoke("speak", { text: text }).then(function (r) {
@@ -122,5 +125,5 @@ export function createVoiceController(opts) {
   }
   function isOn() { return speakOn; }
 
-  return { load: load, stop: stop, speak: speak, begin: begin, choose: choose, setAuto: setAuto, preview: preview, isOn: isOn };
+  return { load: load, stop: stop, speak: speak, begin: begin, isQuiet: isQuiet, choose: choose, setAuto: setAuto, preview: preview, isOn: isOn };
 }
