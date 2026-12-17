@@ -1627,9 +1627,13 @@ mod speak_reply_tests {
     fn wait_stops_a_player_that_runs_past_the_limit() {
         let speaker = Speaker::new();
         let pid = speaker.play(Path::new("/bin/sleep"), &["30".to_string()]).unwrap();
+        let started = std::time::Instant::now();
         let e = speaker.wait(pid, std::time::Duration::from_millis(200)).unwrap_err();
         assert!(e.contains("took too long"), "{e}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5), "the limit was not kept: {:?}", started.elapsed());
         assert!(!speaker.is_playing());
+        let alive = std::process::Command::new("/bin/kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap();
+        assert!(!alive.success(), "the player process is still there");
     }
 
     #[test]
@@ -1661,7 +1665,7 @@ mod speak_reply_tests {
         speaker.stop();
         let c = make_chunk(&speaker, turn, &dir, None, 2, "Too late.", std::time::Duration::from_secs(20)).unwrap();
         assert!(!c.spoken);
-        assert!(out_files(&dir).is_empty());
+        assert!(!dir.join("out").exists(), "Piper was run for a chunk nobody wants");
     }
 
     #[test]
