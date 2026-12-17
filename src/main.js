@@ -173,7 +173,7 @@ import { createHandsfree } from "./handsfree-ctl.js";
 
   /* ================= Mic input (P11) ================= */
   /* Click the mic, speak, click it again (or just pause): the take becomes text through the transcribe_audio command (Whisper) and is put
-     in the composer for the user to read, change and send. Nothing is sent automatically. The logic is in mic-ctl.js. */
+     in the composer for the user to read, change and send. Only hands-free (below) sends it by itself. The logic is in mic-ctl.js. */
   var micCtl = createMicController({
     makeRecorder: function (onLimit, onEnd) {
       return createRecorder({
