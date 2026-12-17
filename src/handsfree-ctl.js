@@ -57,6 +57,7 @@ export function createHandsfree(o) {
   return {
     toggle: function () {
       if (on) {
+        hold(); /* something waiting to be sent: say it will not be */
         turnOff();
         var state = o.mic.state();
         if (state === "recording" || state === "starting") { o.mic.cancel(); o.rest(); }
