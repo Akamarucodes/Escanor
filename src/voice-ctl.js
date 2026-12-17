@@ -39,7 +39,7 @@ export function createVoiceController(opts) {
     var me = { dead: false, quiet: null };
     var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, failure = null;
     current = me;
-    me.quiet = function () { return !playing && (me.dead || !speakOn || (ended && !making && !texts.length && !ready.length)); };
+    me.quiet = function () { return !playing && (me.dead || !speakOn || (ended && !making)); };
 
     /* a failure is shown when the reply has ended, so the reply's own status line does not wipe it */
     function report() { if (failure !== null && ended) { var message = failure; failure = null; opts.onSpeakError(message); } }

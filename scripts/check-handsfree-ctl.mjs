@@ -15,7 +15,7 @@ function setup() {
   const log = { clicks: 0, cancels: 0, sent: [], stops: 0, rests: 0, status: [], pressed: [], timers: 0, cleared: 0 };
   let tickFn = null;
   const h = m.createHandsfree({
-    timers: { setInterval: (fn) => { tickFn = fn; log.timers++; return log.timers; }, clearInterval: () => { tickFn = null; log.cleared++; } },
+    timers: { setInterval: (fn, ms) => { log.every = ms; tickFn = fn; log.timers++; return log.timers; }, clearInterval: () => { tickFn = null; log.cleared++; } },
     now: () => w.time,
     button: { setPressed: (on) => log.pressed.push(on) },
     mic: { state: () => w.mic, click: () => { log.clicks++; w.mic = 'recording'; }, cancel: () => { log.cancels++; w.mic = 'idle'; } },
@@ -165,6 +165,37 @@ check('the same for a take the person started with the mic button, and for one a
 check('an answer that starts during the wait drops the send, so it does not go out after that answer', () => {
   const s = on(); s.heard('later'); s.w.busy = true; s.pass(500); s.w.busy = false; s.pass(8000);
   return s.log.sent.length === 0;
+});
+check('it looks four times a second', () => on().log.every === 250);
+check('with text in the box but nothing waiting, touching the box writes no status', () => {
+  const s = on(); s.w.mic = 'idle'; s.w.text = 'typing my own'; const n = s.log.status.length; s.h.hold();
+  return s.log.status.length === n;
+});
+check('after moving to another chat, what is said there is sent', () => {
+  const s = on(); s.heard('first'); s.pass(4000); s.w.chat = 2; s.w.busy = false; s.pass(750); s.heard('second'); s.pass(4000);
+  return s.log.sent.join() === 'first,second';
+});
+check('a take belongs to the chat it was started in by a tap, and a tap that ends it does not move it', () => {
+  const a = setup(); a.w.text = 'x'; a.h.toggle(); a.w.text = ''; a.w.chat = 2; a.h.tap(); a.w.mic = 'recording'; a.heard('said in two'); a.pass(4000);
+  const b = on(); b.w.chat = 2; b.h.tap(); b.heard('said in one'); b.pass(10000);
+  return a.log.sent.join() === 'said in two' && b.log.sent.length === 0;
+});
+check('turned off and on again, it waits the half second again', () => {
+  const s = setup(); s.w.blocked = true; s.h.toggle(); s.w.blocked = false; s.pass(250); s.h.toggle();
+  s.w.time += 5000; s.w.blocked = true; s.h.toggle(); s.w.blocked = false; s.pass(250);
+  return s.log.clicks === 0;
+});
+check('turning it off while the mic is still starting throws the take away', () => {
+  const s = on(); s.w.mic = 'starting'; s.h.toggle();
+  return s.log.cancels === 1;
+});
+check('turned on during an answer with an empty box, it writes no status', () => {
+  const s = setup(); s.w.busy = true; s.h.toggle();
+  return s.log.status.length === 0;
+});
+check('a take from another chat is never announced as about to be sent', () => {
+  const s = on(); s.w.chat = 2; s.heard('for chat one');
+  return s.log.status.join() === 'NOT SENT. EDIT IT AND PRESS SEND';
 });
 check('turning it off during the wait sends nothing, also after turning it on again', () => {
   const s = on();

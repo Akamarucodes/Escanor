@@ -266,8 +266,8 @@ await check('quiet with no reply; not quiet from the start of a spoken reply unt
   return before === true && started === false && making === false && between === false && playing === false && t.ctl.isQuiet() === true;
 });
 await check('quiet when the switch is off', async () => {
-  const t = streaming({ off: true }); const v = t.ctl.begin({}); v.push(reply); v.end(); await settle();
-  return t.ctl.isQuiet() === true;
+  const t = streaming({ off: true }); const v = t.ctl.begin({}); v.push(reply); const during = t.ctl.isQuiet(); v.end(); await settle();
+  return during === true && t.ctl.isQuiet() === true;
 });
 await check('quiet after stop', async () => {
   const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.ctl.stop();

@@ -2,7 +2,7 @@
    A click on the mic starts a take (the orb is cleared and any speech stopped first, so the mic does not hear Escanor);
    a click while recording, the time limit, or a pause after speech ends it; the take is judged, sent to the transcribe_audio
    command as a 16 kHz WAV and the text is put in the composer for the person to read, change and send. Nothing is sent
-   automatically. Everything it needs comes in as an argument:
+   from here; hands-free (handsfree-ctl.js) sends it when that mode is on. Everything it needs comes in as an argument:
      makeRecorder(onLimit, onEnd)  builds the recorder (the page gives it its browser pieces) and hands it the two callbacks
      world        the shared orb state ({ mode }); busy() says whether a reply is being made; setStatus(text) writes the status line
                   (while a reply is being made the status line and the orb belong to the reply: the take still goes on and its text still

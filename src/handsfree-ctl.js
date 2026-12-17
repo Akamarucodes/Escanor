@@ -21,8 +21,9 @@ var SEND_AFTER_MS = 4000; /* time to read what was heard and stop the send */
 export function createHandsfree(o) {
   var on = false, timer = null, quietSince = null;
   var waiting = null; /* { text, chat, at }: heard and not sent yet */
+  var heardIn = null; /* the chat that was open when the take began: what was said there is not sent anywhere else */
 
-  function listen() { quietSince = null; o.mic.click(); }
+  function listen() { heardIn = o.chatId(); o.mic.click(); }
 
   function free() { return !o.busy() && o.quiet() && !o.blocked() && o.mic.state() === "idle" && !o.composer.read().trim(); }
 
@@ -34,12 +35,12 @@ export function createHandsfree(o) {
 
   function tick() {
     if (waiting) {
-      if (o.composer.read() !== waiting.text || o.chatId() !== waiting.chat || o.blocked()) { hold(); return; }
+      if (o.composer.read() !== waiting.text || o.chatId() !== waiting.chat || o.blocked() || o.busy()) { hold(); return; }
       if (o.now() < waiting.at) return;
       var text = waiting.text;
       waiting = null;
       o.send(text);
-      if (!o.busy() && o.composer.read() === text) o.setStatus("NOT SENT. PRESS SEND");
+      if (o.composer.read() === text) o.setStatus("NOT SENT. PRESS SEND");
       return;
     }
     if (!free()) { quietSince = null; return; }
@@ -63,6 +64,7 @@ export function createHandsfree(o) {
       }
       on = true;
       o.button.setPressed(true);
+      heardIn = o.chatId(); /* a take may be open already */
       timer = o.timers.setInterval(tick, TICK_MS);
       if (free()) listen();
       else if (o.composer.read().trim()) o.setStatus("HANDS-FREE ON. SEND OR CLEAR THE TEXT FIRST");
@@ -72,13 +74,15 @@ export function createHandsfree(o) {
       if (!on) return false;
       if (o.busy()) { o.stopAnswer(); return true; } /* interrupt: the loop listens once the answer has ended */
       waiting = null; /* the mic takes more, and it is added to what is in the box */
+      if (o.mic.state() === "idle") heardIn = o.chatId();
       return false;
     },
     outcome: function (kind) {
       if (!on) return;
       if (kind !== "text") { turnOff(); return; } /* the status line keeps what the mic said */
       if (o.busy()) return;
-      waiting = { text: o.composer.read(), chat: o.chatId(), at: o.now() + SEND_AFTER_MS };
+      if (o.chatId() !== heardIn) { o.setStatus("NOT SENT. EDIT IT AND PRESS SEND"); return; }
+      waiting = { text: o.composer.read(), chat: heardIn, at: o.now() + SEND_AFTER_MS };
       o.setStatus("SENDING SOON. TAP THE TEXT TO EDIT");
     },
     hold: hold,
