@@ -1,8 +1,9 @@
 /* Hands-free conversation (P122): while it is on, the mic opens by itself, what was heard is sent after a short wait, and
    once the answer has been written and spoken the mic opens again. createHandsfree(o) returns
    { toggle(), tap(), outcome(kind), hold(), isOn() }. It is off at every start of the app.
+     Only an outcome of "text" is sent by itself; "unsure" words stay in the box for the person.
      o.button { setPressed(on) }     the Hands-free button
-     o.mic { state(), click(), cancel() }  the mic controller; it reports every take with outcome("text" | "nothing" | "failed")
+     o.mic { state(), click(), cancel() }  the mic controller; it reports every take with outcome("text" | "unsure" | "nothing" | "failed")
      o.busy()      an answer is being made
      o.quiet()     nothing is being spoken
      o.blocked()   not the moment to listen (Settings is open, or the chat is not on screen)
@@ -27,10 +28,12 @@ export function createHandsfree(o) {
 
   function free() { return !o.busy() && o.quiet() && !o.blocked() && o.mic.state() === "idle" && !o.composer.read().trim(); }
 
+  function notSent() { o.setStatus("NOT SENT. EDIT IT AND PRESS SEND"); }
+
   function hold() {
     if (!waiting) return;
     waiting = null;
-    if (o.composer.read().trim()) o.setStatus("NOT SENT. EDIT IT AND PRESS SEND");
+    if (o.composer.read().trim()) notSent();
   }
 
   function tick() {
@@ -80,9 +83,9 @@ export function createHandsfree(o) {
     },
     outcome: function (kind) {
       if (!on) return;
-      if (kind !== "text") { turnOff(); return; } /* the status line keeps what the mic said */
+      if (kind === "nothing" || kind === "failed") { turnOff(); return; } /* the status line keeps what the mic said */
       if (o.busy()) return;
-      if (o.chatId() !== heardIn) { o.setStatus("NOT SENT. EDIT IT AND PRESS SEND"); return; }
+      if (kind === "unsure" || o.chatId() !== heardIn) { notSent(); return; }
       waiting = { text: o.composer.read(), chat: heardIn, at: o.now() + SEND_AFTER_MS };
       o.setStatus("SENDING SOON. TAP THE TEXT TO EDIT");
     },

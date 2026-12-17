@@ -10,7 +10,8 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
-     taken(kind)  optional: told what became of a take, "text" (it is in the box), "nothing" or "failed" (hands-free, P122)
+     taken(kind)  optional: told what became of a take (hands-free, P122): "text" (it is in the box), "unsure" (in the box, but the
+                  recorder had heard no speech, so the words may come from noise), "nothing" or "failed"
    The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
    that is still recording or still opening is thrown away, so it cannot go on while the reply is made and spoken, hear Escanor and
    put that in the composer; a take that is already being transcribed is left alone (its text still reaches the composer).
@@ -41,7 +42,7 @@ export function createMicController(o) {
      decides if words are in it and a misjudged quiet take must not be thrown away unheard */
   function onEnd(why) {
     if (state !== "recording") return;
-    endTake();
+    endTake(why);
   }
 
   function startTake() {
@@ -61,7 +62,7 @@ export function createMicController(o) {
     });
   }
 
-  function endTake() {
+  function endTake(why) {
     setState("transcribing"); say("TRANSCRIBING...");
     if (!o.busy()) world.mode = "processing";
     recorder.stop().then(function (samples) {
@@ -72,7 +73,7 @@ export function createMicController(o) {
         if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); report("nothing"); return; }
         o.composer.put(joinTranscript(o.composer.read(), said));
         say("");
-        report("text");
+        report(why === "no-speech" ? "unsure" : "text");
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);
