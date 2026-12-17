@@ -65,6 +65,7 @@ const checks = [
   ['package.json lists this check as check:security-md', /"check:security-md":\s*"node scripts\/check-security-md\.mjs"/.test(pkg)],
   ['protected: read_file waits for the Allow card, reads only a file in the folder of the chat, refuses links, hard links and non-text files, hands over at most 16,000 bytes a time and counts as text you did not write', (() => { const p = (text.split(/^## What is protected\s*$/m)[1] || '').split(/^## /m)[0]; const l = p.split('\n').find((x) => /\*\*Reading a file/.test(x)) || ''; return /Allow card/.test(l) && /folder of the chat/i.test(l) && /hard links?/i.test(l) && /symlinks?|links/i.test(l) && /16,000 bytes/.test(l) && /did not write/i.test(l); })()],
   ['protected: read_evidence waits for the Allow card, takes a number and never a path, reads only the saved evidence of that analysis, hands over at most 16,000 bytes and counts as text you did not write', (() => { const p = (text.split(/^## What is protected\s*$/m)[1] || '').split(/^## /m)[0]; const l = p.split('\n').find((x) => /\*\*Reading saved evidence/.test(x)) || ''; return /Allow card/.test(l) && /number/.test(l) && /never a path/i.test(l) && /16,000 bytes/.test(l) && /did not write/i.test(l) && /any chat/i.test(l); })()],
+  ['limit: hands-free sends what the microphone picked up without a click, so other people\'s speech can be sent', (() => { const k = (text.split(/^## Known limits\s*$/m)[1] || ''); return /hands-free[^\n]*without a click/i.test(k) && /other people|background/i.test(k); })()],
 ];
 
 let failed = 0;

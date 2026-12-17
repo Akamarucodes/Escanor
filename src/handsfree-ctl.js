@@ -49,7 +49,7 @@ export function createHandsfree(o) {
   }
 
   function turnOff() {
-    on = false; waiting = null; quietSince = null;
+    on = false; quietSince = null;
     o.timers.clearInterval(timer);
     o.button.setPressed(false);
   }
