@@ -152,6 +152,20 @@ check('what a take heard changes nothing while hands-free is off', () => {
   s.w.text = 'typed by the mic'; s.h.outcome('text'); s.h.outcome('nothing'); s.pass(8000);
   return s.log.sent.length === 0 && s.log.pressed.length === 0;
 });
+check('what was said in one chat is not sent into another opened while it was being said', () => {
+  const s = on(); s.w.chat = 2; s.heard('for chat one'); s.pass(10000);
+  return s.log.sent.length === 0 && /NOT SENT/.test(s.last()) && s.h.isOn() === true;
+});
+check('the same for a take the person started with the mic button, and for one already open when hands-free came on', () => {
+  const a = setup(); a.w.text = 'x'; a.h.toggle(); a.w.text = ''; a.h.tap(); a.w.mic = 'recording'; a.w.chat = 2; a.heard('said in one'); a.pass(10000);
+  const b = setup(); b.w.mic = 'recording'; b.h.toggle(); b.w.chat = 2; b.heard('said in one'); b.pass(10000);
+  const c = setup(); c.w.chat = 3; c.w.mic = 'recording'; c.h.toggle(); c.heard('said here'); c.pass(4000);
+  return a.log.sent.length === 0 && b.log.sent.length === 0 && c.log.sent.join() === 'said here';
+});
+check('an answer that starts during the wait drops the send, so it does not go out after that answer', () => {
+  const s = on(); s.heard('later'); s.w.busy = true; s.pass(500); s.w.busy = false; s.pass(8000);
+  return s.log.sent.length === 0;
+});
 check('turning it off during the wait sends nothing, also after turning it on again', () => {
   const s = on();
   s.heard('old words'); s.h.toggle(); s.h.toggle(); s.pass(8000);
