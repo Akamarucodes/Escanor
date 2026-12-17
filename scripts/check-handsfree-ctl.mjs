@@ -166,6 +166,10 @@ check('an answer that starts during the wait drops the send, so it does not go o
   const s = on(); s.heard('later'); s.w.busy = true; s.pass(500); s.w.busy = false; s.pass(8000);
   return s.log.sent.length === 0;
 });
+check('turning it off during the wait says the text was not sent, over the line that said it would be', () => {
+  const s = on(); s.heard('later'); s.h.toggle();
+  return s.last() === 'NOT SENT. EDIT IT AND PRESS SEND' && s.log.sent.length === 0;
+});
 check('it looks four times a second', () => on().log.every === 250);
 check('with text in the box but nothing waiting, touching the box writes no status', () => {
   const s = on(); s.w.mic = 'idle'; s.w.text = 'typing my own'; const n = s.log.status.length; s.h.hold();
