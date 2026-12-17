@@ -350,6 +350,10 @@ await check('a page that does not ask for reports still works', async () => {
   const t = setup({ noTaken: true }); await record(t); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
   return t.ctl.state() === 'idle' && t.logs.length === 0;
 });
+await check('words found in a take the recorder heard no speech in are reported as unsure, and still put in the box', async () => {
+  const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.end('no-speech'); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.taken.map((x) => x[0]).join() === 'unsure' && t.composer.puts[0] === 'hello world';
+});
 
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }

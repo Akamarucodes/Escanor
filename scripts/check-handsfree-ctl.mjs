@@ -170,6 +170,12 @@ check('turning it off during the wait says the text was not sent, over the line 
   const s = on(); s.heard('later'); s.h.toggle();
   return s.last() === 'NOT SENT. EDIT IT AND PRESS SEND' && s.log.sent.length === 0;
 });
+check('words the recorder was not sure were speech are never sent by themselves, and hands-free stays on', () => {
+  const s = on(); s.w.mic = 'idle'; s.w.text = 'thank you'; s.h.outcome('unsure'); s.pass(10000);
+  const held = s.log.sent.length === 0 && s.log.clicks === 1 && s.h.isOn() === true && s.last() === 'NOT SENT. EDIT IT AND PRESS SEND';
+  s.w.text = ''; s.pass(750);
+  return held && s.log.clicks === 2;
+});
 check('it looks four times a second', () => on().log.every === 250);
 check('with text in the box but nothing waiting, touching the box writes no status', () => {
   const s = on(); s.w.mic = 'idle'; s.w.text = 'typing my own'; const n = s.log.status.length; s.h.hold();
