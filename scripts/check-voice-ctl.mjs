@@ -173,6 +173,10 @@ await check('one chunk is made at a time, and it is played with the id it was ma
   return one && t.synths.length === 2 && t.synths[1].args.text === B && t.synths[1].args.id !== t.synths[0].args.id
     && t.plays.length === 1 && t.plays[0].args.id === t.synths[0].args.id && t.plays[0].args.turn === 7;
 });
+await check('text that arrives while a chunk is being made does not start a second one', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(A + ' '); v.push(B + ' '); v.push(C + ' '); await settle();
+  return t.synths.length === 1;
+});
 await check('at most three chunks are made and not yet played', async () => {
   const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle();
   await t.made(0); await t.made(1); await t.made(2);
@@ -222,6 +226,15 @@ await check('a new reply drops the old one, and cancelling the old one does not 
   const t = streaming(); const old = t.ctl.begin({}); old.push(A + ' '); await settle();
   const v = t.ctl.begin({}); v.push(B + ' '); await settle(); old.push(C + ' '); old.cancel(); await t.made(0); await t.made(1);
   return t.count('stop_speaking') === 0 && t.synths.length === 2 && t.plays.length === 1 && t.plays[0].args.id === t.synths[1].args.id;
+});
+await check('a new reply drops the one before even when nobody cancelled it', async () => {
+  const t = streaming(); const old = t.ctl.begin({}); old.push(A + ' '); await settle(); t.ctl.begin({}); await t.made(0);
+  return t.plays.length === 0;
+});
+await check('a failure of a chunk that was already stopped is not reported', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(A); v.end(); await settle(); await t.made(0);
+  t.ctl.stop(); t.plays[0].reject('killed'); await settle();
+  return t.speakErrors.length === 0 && t.logs.length === 0;
 });
 await check('Preview drops a streamed reply', async () => {
   const t = streaming(); await t.ctl.load(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.ctl.preview(); await t.made(0);

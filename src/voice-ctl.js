@@ -55,7 +55,6 @@ export function createVoiceController(opts) {
       making = true; started = true;
       invoke("synthesize_chunk", { id: id, text: texts.shift() }).then(function (r) {
         making = false;
-        if (me.dead) return;
         if (r && r.spoken) ready.push({ id: id, turn: r.turn, credit: r.credit });
         pump();
       }).catch(function (e) { fail("synthesize_chunk failed", e); });
@@ -67,8 +66,7 @@ export function createVoiceController(opts) {
       if (!credited && host) { credited = true; opts.showCredit(host, chunk.credit); }
       invoke("play_chunk", { id: chunk.id, turn: chunk.turn }).then(function (finished) {
         playing = false;
-        if (me.dead) return;
-        if (finished === false) { me.dead = true; return; } /* the app stopped speech */
+        if (finished === false) me.dead = true; /* the app stopped speech */
         pump();
       }).catch(function (e) { fail("play_chunk failed", e); });
     }
