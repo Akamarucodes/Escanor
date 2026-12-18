@@ -32,6 +32,7 @@
     "check:live-audio": "node scripts/check-live-audio.mjs",
     "check:live-play": "node scripts/check-live-play.mjs",
     "check:live-ctl": "node scripts/check-live-ctl.mjs",
+    "check:live-chat": "node scripts/check-live-chat.mjs",
     "check:live-wiring": "node scripts/check-live-wiring.mjs",
     "check:voice-ui": "node scripts/check-voice-ui.mjs",
     "check:voice-wiring": "node scripts/check-voice-wiring.mjs",
