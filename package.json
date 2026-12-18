@@ -102,6 +102,7 @@
     "check:web-store": "node scripts/check-web-store.mjs",
     "check:web-chat": "node scripts/check-web-chat.mjs",
     "check:web-stream": "node scripts/check-web-stream.mjs",
+    "check:web-agent": "node scripts/check-web-agent.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
