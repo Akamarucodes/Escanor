@@ -1,6 +1,8 @@
 mod keystore;
 mod launch;
 mod live;
+#[allow(dead_code)] // the commands are written in the green commit
+mod live_cmd;
 mod navguard;
 mod api_key;
 mod api_key_cmd;

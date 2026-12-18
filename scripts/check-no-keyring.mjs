@@ -84,7 +84,7 @@ const lockWord = (n) => (n.match(/^(\S+)/) || [])[1];
 
 const checks = [
   ['Cargo.toml no longer lists the keyring crate or the apple-native-keyring-store feature', !/^\s*keyring\s*=/m.test(toml) && !/apple-native-keyring-store/.test(toml)],
-  ['Cargo.toml still lists the other direct dependencies the code needs (tauri, serde, serde_json, reqwest, futures-util, rusqlite) and the build dependency tauri-build', JSON.stringify(tomlDeps(toml)) === JSON.stringify(['futures-util', 'reqwest', 'rusqlite', 'serde', 'serde_json', 'tauri', 'tauri-build'])],
+  ['Cargo.toml still lists the other direct dependencies the code needs (tauri, serde, serde_json, reqwest, futures-util, rusqlite, and since p123 tokio and tokio-tungstenite for the Live voice WebSocket) and the build dependency tauri-build', JSON.stringify(tomlDeps(toml)) === JSON.stringify(['futures-util', 'reqwest', 'rusqlite', 'serde', 'serde_json', 'tauri', 'tauri-build', 'tokio', 'tokio-tungstenite'])],
   ['Cargo.lock has none of the five keyring crates (keyring, keyring-core and the three store crates)', KEYRING_CRATES.every((n) => !lockNames.has(n))],
   ['Cargo.lock has none of the packages that only keyring pulled in (zbus, zvariant, secret-service, async-io, async-executor, rustix, hkdf, cbc, aes, tracing-attributes)', GONE_WITH_IT.every((n) => !lockNames.has(n))],
   ['the escanor entry in Cargo.lock depends on exactly the crates Cargo.toml lists', JSON.stringify(escanorEntry.deps.map(lockWord).sort()) === JSON.stringify(tomlDeps(toml))],

@@ -27,6 +27,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.13.5", features = ["json", "stream"] }
 futures-util = "0.3.34"
+# The Live voice connection (P123 batch b): a WebSocket to Google's Live API. tokio is already in the build (tauri, reqwest); these name it.
+tokio = { version = "1", features = ["sync", "time", "net"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 rusqlite = { version = "0.41", features = ["bundled"] }
 
 
