@@ -53,43 +53,120 @@ pub enum LiveEvent {
 
 /// The WebSocket address with the key added, the key percent-encoded.
 pub fn live_url(key: &str) -> Result<String, String> {
-    let _ = (key, clean_key);
-    unimplemented!("live_url")
+    let key = clean_key(key)?;
+    let mut encoded = String::new();
+    for b in key.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => encoded.push(b as char),
+            _ => encoded.push_str(&format!("%{b:02X}")),
+        }
+    }
+    Ok(format!("{ENDPOINT}?key={encoded}"))
 }
 
 /// The first message: which model, speech out, how to behave, and transcripts of both sides.
 pub fn setup_message(model: &str, system_prompt: &str) -> String {
-    let _ = (model, system_prompt, json!({}));
-    unimplemented!("setup_message")
+    let model = if model.starts_with("models/") { model.to_string() } else { format!("models/{model}") };
+    json!({
+        "setup": {
+            "model": model,
+            "generationConfig": { "responseModalities": ["AUDIO"] },
+            "systemInstruction": { "parts": [{ "text": system_prompt }] },
+            "inputAudioTranscription": {},
+            "outputAudioTranscription": {}
+        }
+    })
+    .to_string()
 }
 
 /// One piece of the user's voice (base64 of 16 kHz 16-bit mono PCM).
 pub fn audio_message(pcm_base64: &str) -> Result<String, String> {
-    let _ = (pcm_base64, decode_base64);
-    unimplemented!("audio_message")
+    if pcm_base64.is_empty() {
+        return Err("there is no audio in this piece".to_string());
+    }
+    if pcm_base64.len() > MAX_AUDIO_BASE64 {
+        return Err(format!("this audio piece is too large ({} characters, at most {MAX_AUDIO_BASE64})", pcm_base64.len()));
+    }
+    let bytes = decode_base64(pcm_base64)?;
+    if bytes.is_empty() || bytes.len() % 2 != 0 {
+        return Err("16-bit audio needs an even number of bytes".to_string());
+    }
+    Ok(json!({ "realtimeInput": { "audio": { "data": pcm_base64, "mimeType": INPUT_MIME } } }).to_string())
 }
 
 /// Tells the service the microphone has stopped, so it answers what it already has.
 pub fn audio_end_message() -> String {
-    unimplemented!("audio_end_message")
+    json!({ "realtimeInput": { "audioStreamEnd": true } }).to_string()
+}
+
+fn transcript(content: &Value, field: &str) -> Option<String> {
+    let text = content.get(field)?.get("text")?.as_str()?;
+    if text.is_empty() { None } else { Some(text.to_string()) }
 }
 
 /// Reads one text frame from the service into the events it holds, in the order they must be handled.
 pub fn parse_server_message(text: &str) -> Vec<LiveEvent> {
-    let _ = (text, Value::Null);
-    unimplemented!("parse_server_message")
+    let v: Value = match serde_json::from_str(text) {
+        Ok(v) => v,
+        Err(_) => return vec![LiveEvent::Error("The live service sent something that is not JSON.".to_string())],
+    };
+    let mut out = Vec::new();
+    if v.get("setupComplete").is_some() {
+        out.push(LiveEvent::SetupComplete);
+    }
+    if let Some(content) = v.get("serverContent") {
+        if content.get("interrupted").and_then(Value::as_bool) == Some(true) {
+            out.push(LiveEvent::Interrupted);
+        }
+        let parts = content.get("modelTurn").and_then(|t| t.get("parts")).and_then(Value::as_array);
+        for part in parts.into_iter().flatten() {
+            let Some(data) = part.get("inlineData") else { continue };
+            let mime = data.get("mimeType").and_then(Value::as_str).unwrap_or("");
+            let audio = data.get("data").and_then(Value::as_str).unwrap_or("");
+            if mime.starts_with("audio/pcm") && !audio.is_empty() {
+                out.push(LiveEvent::Audio(audio.to_string()));
+            }
+        }
+        if let Some(t) = transcript(content, "inputTranscription") {
+            out.push(LiveEvent::InputText(t));
+        }
+        if let Some(t) = transcript(content, "outputTranscription") {
+            out.push(LiveEvent::OutputText(t));
+        }
+        if content.get("turnComplete").and_then(Value::as_bool) == Some(true) {
+            out.push(LiveEvent::TurnComplete);
+        }
+    }
+    if v.get("goAway").is_some() {
+        out.push(LiveEvent::GoAway);
+    }
+    if let Some(e) = v.get("error") {
+        let message = e.get("message").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| e.to_string());
+        let code = e.get("code").map(|c| format!("{c}: ")).unwrap_or_default();
+        out.push(LiveEvent::Error(format!("{code}{message}").chars().take(300).collect()));
+    }
+    out
 }
 
 /// Replaces every copy of the key in `text` with [key].
 pub fn redact(text: &str, key: &str) -> String {
-    let _ = (text, key);
-    unimplemented!("redact")
+    if key.is_empty() {
+        return text.to_string();
+    }
+    text.replace(key, "[key]")
 }
 
 /// A sentence for the person when the connection closes: what happened and what to do, never the key.
 pub fn close_explanation(code: u16, reason: &str, key: &str) -> String {
-    let _ = (code, reason, key);
-    unimplemented!("close_explanation")
+    let reason: String = redact(reason, key).trim().chars().take(200).collect();
+    let why = if reason.is_empty() { String::new() } else { format!(" ({reason})") };
+    match code {
+        1000 | 1001 => "The live conversation ended.".to_string(),
+        1007 => format!("Google refused the live setup{why}. This is a fault in Escanor, so please report it."),
+        1008 => format!("Google refused the connection{why}. Check the Gemini API key and its limits in Settings, then try again."),
+        1011 | 1013 | 1014 => format!("Google's live service had a problem{why}. Please try again in a moment."),
+        _ => format!("The live connection closed (code {code}){why}."),
+    }
 }
 
 #[cfg(test)]
@@ -331,10 +408,11 @@ mod tests {
 
     #[test]
     fn close_codes_say_what_to_do() {
-        assert!(close_explanation(1008, "API key not valid", "k").contains("Settings"));
-        assert!(close_explanation(1007, "Unknown name", "k").contains("Unknown name"));
-        assert!(close_explanation(1011, "", "k").to_lowercase().contains("try again"));
-        assert!(close_explanation(1000, "", "k").to_lowercase().contains("ended"));
-        assert!(close_explanation(4321, "", "k").contains("4321"));
+        let k = "AIzaSy-key-for-this-test";
+        assert!(close_explanation(1008, "API key not valid", k).contains("Settings"));
+        assert!(close_explanation(1007, "Unknown name", k).contains("Unknown name"));
+        assert!(close_explanation(1011, "", k).to_lowercase().contains("try again"));
+        assert!(close_explanation(1000, "", k).to_lowercase().contains("ended"));
+        assert!(close_explanation(4321, "", k).contains("4321"));
     }
 }
