@@ -108,7 +108,7 @@ const checks = [
   ['the README says a link in a reply never opens, shows its real address and has a Copy button', /\| Links \|[^\n]*never open[^\n]*real address[^\n]*Copy/i.test(readme)],
   ['the README says the app window refuses to leave its own pages, so a right-click on a link cannot take it to a web page', /\| Links \|[^\n]*window[^\n]*refuses to leave its own pages/i.test(readme) && /\| Links \|[^\n]*right-click/i.test(readme)],
   ['the README says hands-free sends what it heard by itself after four seconds, and that the Allow cards still wait', /\| Voice[^\n]*hands-free[^\n]*four seconds[^\n]*Allow card/i.test(readme)],
-  ['What leaves your Mac says hands-free sends without a click, so speech it picks up can reach the provider, and that the recording itself stays on the Mac', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); return !!m && /hands-free[^\n]*without a click/i.test(m[1]) && /other people|background/i.test(m[1]) && /recording[^\n]*(stays on your Mac|does not leave)/i.test(m[1]); })()],
+  ['What leaves your Mac says hands-free sends without a click, so speech it picks up can reach the provider, and that the recording itself stays on the Mac outside Live mode, which streams the voice to Google', (() => { const m = /^## What leaves your Mac$([\s\S]*?)(?=^## )/m.exec(readme); return !!m && /hands-free[^\n]*without a click/i.test(m[1]) && /other people|background/i.test(m[1]) && /recording[^\n]*(stays on your Mac|does not leave)/i.test(m[1]) && /Live[^\n]*(streams?|sends?)[^\n]*(microphone|voice|audio)[^\n]*Google/i.test(m[1]); })()],
 ];
 
 let failed = 0;
