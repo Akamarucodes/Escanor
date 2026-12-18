@@ -6,8 +6,6 @@
 // inputTranscription, outputTranscription, interrupted and turnComplete.
 // Tests are written before the code (red first).
 
-#![allow(dead_code)] // nothing calls this until live_cmd.rs (next batch); that batch removes this line
-
 use crate::api_key::clean_key;
 use crate::stt::decode_base64;
 use serde_json::{json, Value};

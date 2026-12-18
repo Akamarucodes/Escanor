@@ -1,7 +1,6 @@
 mod keystore;
 mod launch;
 mod live;
-#[allow(dead_code)] // the commands are written in the green commit
 mod live_cmd;
 mod navguard;
 mod api_key;
@@ -51,6 +50,7 @@ pub fn run() {
             app.manage(std::sync::Arc::new(grants::ChatGrants::new()));
             app.manage(std::sync::Arc::new(stop::Runs::new()));
             app.manage(tts::Speaker::new());
+            app.manage(std::sync::Arc::new(live_cmd::LiveSessions::new()));
             app.manage(voice_setup::SetupLock::new());
             launch::start(app.handle());
             Ok(())
@@ -78,6 +78,10 @@ pub fn run() {
             voice_cmd::synthesize_chunk,
             voice_cmd::play_chunk,
             voice_cmd::transcribe_audio,
+            live_cmd::live_start,
+            live_cmd::live_audio,
+            live_cmd::live_audio_end,
+            live_cmd::live_stop,
             voice_setup_cmd::voice_setup_status,
             voice_setup_cmd::run_voice_setup,
             api_key_cmd::api_key_status,

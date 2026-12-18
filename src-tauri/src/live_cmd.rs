@@ -5,14 +5,23 @@
 // The pump and the opening are generic over the stream, so the tests run them against a local WebSocket server.
 // Tests are written before the code (red first).
 
+use crate::chat::{GEMINI_ACCOUNT, KEYCHAIN_SERVICE};
+use crate::keystore;
 use crate::live::{self, LiveEvent};
+use futures_util::future::{select, Either};
+use futures_util::{SinkExt, StreamExt};
+use serde::Serialize;
 use std::future::Future;
-use std::sync::atomic::AtomicU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 /// How long the connection itself may take to open.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -20,11 +29,19 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Google may take to answer the setup message with setupComplete.
 pub const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// How long one outgoing message may take to leave before the connection counts as lost (a stalled socket must not hang Stop).
+pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+
 /// How many outgoing pieces may wait for the socket (about 25 s of microphone at 100 ms a piece).
 pub const QUEUE_LEN: usize = 256;
 
+const NOT_RUNNING: &str = "Live voice is not running.";
+const NO_ANSWER: &str = "Google did not answer the live setup in time. Check the internet connection and try again.";
+const LOST: &str = "The live connection was lost.";
+
 /// What the page receives for each thing that happens in the conversation.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum LiveView {
     /// The session is open; `output_rate` is the sample rate of the audio that will arrive.
     Ready { model: String, output_rate: u32 },
@@ -47,13 +64,23 @@ pub enum LiveView {
 
 impl LiveView {
     /// The event as the page gets it: `{"kind":"audio","data":"..."}`, `{"kind":"interrupted"}` and so on.
+    #[allow(dead_code)] // the Channel serialises the view itself; this is what the tests read
     pub fn to_json(&self) -> String {
-        unimplemented!()
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_string())
     }
 
     /// The page-facing form of a service event; setupComplete is handled by `open`, so it has none.
-    pub fn from_event(_event: LiveEvent) -> Option<LiveView> {
-        unimplemented!()
+    pub fn from_event(event: LiveEvent) -> Option<LiveView> {
+        Some(match event {
+            LiveEvent::SetupComplete => return None,
+            LiveEvent::Audio(data) => LiveView::Audio { data },
+            LiveEvent::InputText(text) => LiveView::InputText { text },
+            LiveEvent::OutputText(text) => LiveView::OutputText { text },
+            LiveEvent::Interrupted => LiveView::Interrupted,
+            LiveEvent::TurnComplete => LiveView::TurnComplete,
+            LiveEvent::GoAway => LiveView::GoAway,
+            LiveEvent::Error(message) => LiveView::Error { message },
+        })
     }
 }
 
@@ -68,13 +95,10 @@ pub enum Outgoing {
 
 /// The one running conversation, if there is one.
 pub struct LiveSessions {
-    #[allow(dead_code)] // used by the implementation
     inner: Mutex<Option<Active>>,
-    #[allow(dead_code)] // used by the implementation
     next: AtomicU64,
 }
 
-#[allow(dead_code)] // used by the implementation
 struct Active {
     id: u64,
     tx: mpsc::Sender<Outgoing>,
@@ -85,63 +109,218 @@ impl LiveSessions {
         LiveSessions { inner: Mutex::new(None), next: AtomicU64::new(1) }
     }
 
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<Active>> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Starts a new conversation slot. A conversation that was running is replaced: its receiver closes and its pump ends.
     pub fn begin(&self) -> (u64, mpsc::Receiver<Outgoing>) {
-        unimplemented!()
+        let id = self.next.fetch_add(1, Ordering::SeqCst);
+        let (tx, rx) = mpsc::channel(QUEUE_LEN);
+        *self.slot() = Some(Active { id, tx });
+        (id, rx)
     }
 
     /// Hands a message to the running conversation.
-    pub fn send(&self, _message: Outgoing) -> Result<(), String> {
-        unimplemented!()
+    pub fn send(&self, message: Outgoing) -> Result<(), String> {
+        let slot = self.slot();
+        let Some(active) = slot.as_ref() else { return Err(NOT_RUNNING.to_string()) };
+        active.tx.try_send(message).map_err(|e| match e {
+            mpsc::error::TrySendError::Full(_) => "The live connection is too slow to take more audio.".to_string(),
+            mpsc::error::TrySendError::Closed(_) => NOT_RUNNING.to_string(),
+        })
     }
 
     /// Frees the slot, but only if it still belongs to conversation `id` (a newer one is left alone).
-    pub fn finish(&self, _id: u64) {
-        unimplemented!()
+    pub fn finish(&self, id: u64) {
+        let mut slot = self.slot();
+        if slot.as_ref().is_some_and(|a| a.id == id) {
+            *slot = None;
+        }
     }
 
-    /// Asks the running conversation to end. False when none is running.
+    /// Asks the running conversation to end. False when none is running. The slot is freed either way: if the queue is so
+    /// full that Stop cannot join it, closing the queue ends the pump as soon as it has sent what is already waiting.
     pub fn stop(&self) -> bool {
-        unimplemented!()
+        let Some(active) = self.slot().take() else { return false };
+        let _ = active.tx.try_send(Outgoing::Stop);
+        true
+    }
+}
+
+/// The text of a frame that carries a JSON message (Google may send it as text or as bytes).
+fn frame_text(message: &Message) -> Option<String> {
+    match message {
+        Message::Text(t) => Some(t.as_str().to_string()),
+        Message::Binary(b) => String::from_utf8(b.to_vec()).ok(),
+        _ => None,
+    }
+}
+
+/// The sentence for a close frame (or for a close without one), with the key removed.
+fn close_text(frame: Option<CloseFrame>, key: &str) -> String {
+    match frame {
+        Some(f) => live::close_explanation(u16::from(f.code), f.reason.as_str(), key),
+        None => live::close_explanation(1000, "", key),
     }
 }
 
 /// Sends setup on a fresh connection and waits for setupComplete.
-pub async fn handshake<S>(_ws: &mut WebSocketStream<S>, _setup: String, _key: &str, _wait: Duration) -> Result<(), String>
+pub async fn handshake<S>(ws: &mut WebSocketStream<S>, setup: String, key: &str, wait: Duration) -> Result<(), String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    unimplemented!()
+    ws.send(Message::text(setup)).await.map_err(|e| format!("{LOST} ({})", live::redact(&e.to_string(), key)))?;
+    let until_ready = async {
+        loop {
+            match ws.next().await {
+                None => return Err("The live connection closed before it was ready.".to_string()),
+                Some(Err(e)) => return Err(live::redact(&e.to_string(), key)),
+                Some(Ok(Message::Close(frame))) => return Err(close_text(frame, key)),
+                Some(Ok(message)) => {
+                    let Some(text) = frame_text(&message) else { continue };
+                    for event in live::parse_server_message(&text) {
+                        match event {
+                            LiveEvent::SetupComplete => return Ok(()),
+                            LiveEvent::Error(m) => return Err(live::redact(&m, key)),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }
+    };
+    tokio::time::timeout(wait, until_ready).await.unwrap_or_else(|_| Err(NO_ANSWER.to_string()))
 }
 
 /// Connects (through `connect`, which gets the full address) and runs the handshake with each model in turn until one is
-/// accepted. A connection that cannot be made is not retried with another model. Returns the open stream and the model used.
-pub async fn open<S, C, Fut>(_connect: C, _key: &str, _models: &[&str], _prompt: &str, _wait: Duration) -> Result<(WebSocketStream<S>, String), String>
+/// accepted. A connection that cannot be made, or a setup nobody answers, is not retried with another model.
+/// Returns the open stream and the model used.
+pub async fn open<S, C, Fut>(connect: C, key: &str, models: &[&str], prompt: &str, wait: Duration) -> Result<(WebSocketStream<S>, String), String>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     C: Fn(String) -> Fut,
     Fut: Future<Output = Result<WebSocketStream<S>, String>>,
 {
-    unimplemented!()
+    let url = live::live_url(key)?;
+    let mut last = "No live model could be opened.".to_string();
+    for model in models {
+        let mut ws = connect(url.clone()).await.map_err(|e| live::redact(&e, key))?;
+        match handshake(&mut ws, live::setup_message(model, prompt), key, wait).await {
+            Ok(()) => return Ok((ws, model.to_string())),
+            Err(e) if e == NO_ANSWER => return Err(e),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
+
+enum Step {
+    FromService(Option<Result<Message, tokio_tungstenite::tungstenite::Error>>),
+    FromPage(Option<Outgoing>),
 }
 
 /// Runs one open conversation: passes what the page sends to the service and what the service sends to `emit`,
 /// until the conversation ends for any reason; the last thing emitted is always `Closed`.
-pub async fn pump<S>(_ws: WebSocketStream<S>, _rx: mpsc::Receiver<Outgoing>, _key: &str, _emit: &mut dyn FnMut(LiveView))
+pub async fn pump<S>(mut ws: WebSocketStream<S>, mut rx: mpsc::Receiver<Outgoing>, key: &str, emit: &mut (dyn FnMut(LiveView) + Send))
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    unimplemented!()
+    let ending = loop {
+        let step = {
+            let from_service = ws.next();
+            let from_page = rx.recv();
+            let from_service = std::pin::pin!(from_service);
+            let from_page = std::pin::pin!(from_page);
+            match select(from_service, from_page).await {
+                Either::Left((frame, _)) => Step::FromService(frame),
+                Either::Right((command, _)) => Step::FromPage(command),
+            }
+        };
+        match step {
+            Step::FromService(None) => break LOST.to_string(),
+            Step::FromService(Some(Err(e))) => break format!("The live connection was lost ({}).", live::redact(&e.to_string(), key)),
+            Step::FromService(Some(Ok(Message::Close(frame)))) => break close_text(frame, key),
+            Step::FromService(Some(Ok(message))) => {
+                let Some(text) = frame_text(&message) else { continue };
+                for event in live::parse_server_message(&text) {
+                    match LiveView::from_event(event) {
+                        Some(LiveView::Error { message }) => emit(LiveView::Error { message: live::redact(&message, key) }),
+                        Some(view) => emit(view),
+                        None => {}
+                    }
+                }
+            }
+            Step::FromPage(Some(Outgoing::Text(text))) => match tokio::time::timeout(SEND_TIMEOUT, ws.send(Message::text(text))).await {
+                Ok(Ok(())) => {}
+                _ => break LOST.to_string(),
+            },
+            Step::FromPage(Some(Outgoing::Stop)) | Step::FromPage(None) => {
+                let goodbye = Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }));
+                let _ = tokio::time::timeout(Duration::from_secs(2), ws.send(goodbye)).await;
+                break live::close_explanation(1000, "", key);
+            }
+        }
+    };
+    emit(LiveView::Closed { message: ending });
 }
 
 /// The page sends a piece of the microphone (base64 of 16 kHz 16-bit PCM).
-pub fn send_audio(_sessions: &LiveSessions, _pcm_base64: &str) -> Result<(), String> {
-    unimplemented!()
+pub fn send_audio(sessions: &LiveSessions, pcm_base64: &str) -> Result<(), String> {
+    let message = live::audio_message(pcm_base64)?;
+    sessions.send(Outgoing::Text(message))
 }
 
 /// The page says the microphone has stopped.
-pub fn send_audio_end(_sessions: &LiveSessions) -> Result<(), String> {
-    unimplemented!()
+pub fn send_audio_end(sessions: &LiveSessions) -> Result<(), String> {
+    sessions.send(Outgoing::Text(live::audio_end_message()))
+}
+
+/// The real connection to Google. The key is in the address, so `open` removes it from any error this returns.
+async fn connect_google(url: String) -> Result<WebSocketStream<MaybeTlsStream<TcpStream>>, String> {
+    match tokio::time::timeout(CONNECT_TIMEOUT, tokio_tungstenite::connect_async(url)).await {
+        Ok(Ok((ws, _))) => Ok(ws),
+        Ok(Err(e)) => Err(e.to_string()),
+        Err(_) => Err("Could not reach Google in time. Check the internet connection and try again.".to_string()),
+    }
+}
+
+/// Opens a live conversation with the saved Gemini key. Events arrive on `on_event`; returns the model that was accepted.
+/// The key is read here and never sent to the page.
+#[tauri::command]
+pub async fn live_start(sessions: tauri::State<'_, std::sync::Arc<LiveSessions>>, on_event: tauri::ipc::Channel<LiveView>) -> Result<String, String> {
+    let key = keystore::load_secret_cached(KEYCHAIN_SERVICE, GEMINI_ACCOUNT)
+        .map_err(|_| "No Gemini API key is saved. Live voice uses the Gemini key: add it in Settings first.".to_string())?;
+    let sessions = sessions.inner().clone();
+    let (ws, model) = open(connect_google, &key, &[live::DEFAULT_MODEL, live::FALLBACK_MODEL], live::LIVE_PROMPT, SETUP_TIMEOUT).await?;
+    let (id, rx) = sessions.begin();
+    let _ = on_event.send(LiveView::Ready { model: model.clone(), output_rate: live::OUTPUT_RATE });
+    tauri::async_runtime::spawn(async move {
+        let mut emit = |view: LiveView| {
+            let _ = on_event.send(view);
+        };
+        pump(ws, rx, &key, &mut emit).await;
+        sessions.finish(id);
+    });
+    Ok(model)
+}
+
+/// One piece of the microphone from the page.
+#[tauri::command]
+pub fn live_audio(sessions: tauri::State<'_, std::sync::Arc<LiveSessions>>, pcm_base64: String) -> Result<(), String> {
+    send_audio(sessions.inner(), &pcm_base64)
+}
+
+/// The microphone has stopped.
+#[tauri::command]
+pub fn live_audio_end(sessions: tauri::State<'_, std::sync::Arc<LiveSessions>>) -> Result<(), String> {
+    send_audio_end(sessions.inner())
+}
+
+/// Ends the live conversation. True when one was running.
+#[tauri::command]
+pub fn live_stop(sessions: tauri::State<'_, std::sync::Arc<LiveSessions>>) -> bool {
+    sessions.inner().stop()
 }
 
 #[cfg(test)]
@@ -474,17 +653,25 @@ mod tests {
     }
 
     #[test]
-    fn open_gives_up_when_google_does_not_answer_the_setup() {
+    fn open_gives_up_when_google_does_not_answer_the_setup_and_does_not_try_another_model() {
         run(async {
-            let url = serve(1, |_, mut ws| async move {
-                let _ = next_json(&mut ws).await;
-                tokio::time::sleep(Duration::from_secs(3)).await;
+            let connections = Arc::new(AtomicUsize::new(0));
+            let counted = connections.clone();
+            let url = serve(2, move |_, mut ws| {
+                let counted = counted.clone();
+                async move {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    let _ = next_json(&mut ws).await;
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
             })
             .await;
             let started = std::time::Instant::now();
-            let err = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_millis(150)).await.err().expect("must fail");
+            let err = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL, FALLBACK_MODEL], LIVE_PROMPT, Duration::from_millis(150)).await.err().expect("must fail");
             assert!(err.contains("did not answer"), "{err}");
             assert!(started.elapsed() < Duration::from_secs(2), "it waited too long: {:?}", started.elapsed());
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert_eq!(connections.load(Ordering::SeqCst), 1, "a second model must not be tried after a silent setup");
         });
     }
 
@@ -677,6 +864,17 @@ mod tests {
         }));
         let LiveView::Closed { message } = views.last().unwrap() else { panic!("{views:?}") };
         assert!(message.contains("Google refused the connection"), "{message}");
+        assert!(!message.contains(KEY), "{message}");
+    }
+
+    #[test]
+    fn an_error_message_from_the_service_never_shows_the_key() {
+        let views = run(conversation(vec![], |mut ws| async move {
+            say(&mut ws, json!({"error": {"code": 400, "message": format!("request with key {KEY} was refused")}})).await;
+            ws.send(close(1000, "")).await.unwrap();
+        }));
+        let LiveView::Error { message } = &views[0] else { panic!("{views:?}") };
+        assert!(message.contains("was refused"), "{message}");
         assert!(!message.contains(KEY), "{message}");
     }
 
