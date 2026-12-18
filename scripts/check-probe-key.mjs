@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 
-// Since P62 the Gemini key lives in a private file, not in the macOS Keychain. The two probes that call Gemini (scripts/probes/probe-image.py and
-// probe-greeting.mjs) must read that file. Each has a --check-key mode that reads the key, says how long it is and exits, without any network call and
+// Since P62 the Gemini key lives in a private file, not in the macOS Keychain. The three probes that call Gemini (scripts/probes/probe-image.py,
+// probe-greeting.mjs and probe-live.mjs, added in P123) must read that file. Each has a --check-key mode that reads the key, says how long it is and exits, without any network call and
 // without ever printing the key. These checks run the real probes against a throwaway HOME with a stand-in `security` command that records being called.
 const root = resolve(new URL('..', import.meta.url).pathname);
 const KEY = 'AIzaSy-probe-test-key-123';
 const probes = [
   ['probe-image.py', 'python3', ['-I', 'scripts/probes/probe-image.py', '--check-key']],
   ['probe-greeting.mjs', process.execPath, ['scripts/probes/probe-greeting.mjs', '--check-key']],
+  ['probe-live.mjs', process.execPath, ['scripts/probes/probe-live.mjs', '--check-key']],
 ];
 
 function run(probe, keyText) {

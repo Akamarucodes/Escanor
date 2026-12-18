@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 const root = resolve(new URL('..', import.meta.url).pathname);
 const rel = (...parts) => join(root, ...parts);
 const read = (...parts) => readFileSync(rel(...parts), 'utf8');
-const PROBES = ['probe-greeting.mjs', 'probe-image.py', 'probe-robustness.py', 'probe-roundtrip.py', 'prompt-candidate-2.txt', 'prompt-candidate.txt', 'try-take.py'];
+const PROBES = ['probe-greeting.mjs', 'probe-image.py', 'probe-live.mjs', 'probe-robustness.py', 'probe-roundtrip.py', 'prompt-candidate-2.txt', 'prompt-candidate.txt', 'try-take.py'];
 
 const topFiles = readdirSync(rel('scripts'), { withFileTypes: true }).filter((d) => d.isFile()).map((d) => d.name);
 const probeFiles = existsSync(rel('scripts', 'probes')) ? readdirSync(rel('scripts', 'probes')).sort() : [];
@@ -25,7 +25,7 @@ const tryTake = existsSync(rel('scripts', 'probes', 'try-take.py')) ? read('scri
 
 const checks = [
   ['scripts/ itself holds only check-* scripts, make-icons.py and get-fonts.mjs', topFiles.every((n) => /^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) || n === 'make-icons.py' || n === 'get-fonts.mjs'), topFiles.filter((n) => !/^check-[a-z0-9-]+\.(mjs|py|sh)$/.test(n) && n !== 'make-icons.py').join(', ')],
-  ['scripts/probes/ exists and holds exactly the seven probe files', JSON.stringify(probeFiles) === JSON.stringify(PROBES), probeFiles.join(', ')],
+  ['scripts/probes/ exists and holds exactly the eight probe files', JSON.stringify(probeFiles) === JSON.stringify(PROBES), probeFiles.join(', ')],
   ['nothing still names the old paths scripts/probe-*, scripts/try-take or scripts/prompt-candidate*', staleRefs.length === 0, staleRefs.join(', ')],
   ['chat.rs cites scripts/probes/probe-greeting.mjs and that file exists', /scripts\/probes\/probe-greeting\.mjs/.test(chatRs) && existsSync(rel('scripts', 'probes', 'probe-greeting.mjs'))],
   ['transcribe.py cites scripts/probes/probe-roundtrip.py and that file exists', /scripts\/probes\/probe-roundtrip\.py/.test(transcribe) && existsSync(rel('scripts', 'probes', 'probe-roundtrip.py'))],
