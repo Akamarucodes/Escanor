@@ -82,12 +82,13 @@ check('the desktop security policy of tauri.conf.json is untouched (the web page
 // ---------- every link in the site goes somewhere ----------
 const siteJs = walk(out).filter((f) => f.endsWith('.js'));
 check('every import in the site\'s scripts is a relative path to a file that is in the site', () => {
-  const re = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)["']([^"']+)["']/g;
+  const re = /^(?:import|export)\s[^;'"]*?\bfrom\s*["']([^"']+)["']|^import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/gm; // import and export lines, side-effect imports, import("..."); not the English word "from" in a string
   return siteJs.length > 20 && siteJs.every((f) => {
     const text = readFileSync(f, 'utf8'); let m;
     while ((m = re.exec(text)) !== null) {
-      if (!/^\.\.?\//.test(m[1])) return false;
-      const target = resolve(dirname(f), m[1]);
+      const spec = m[1] || m[2] || m[3];
+      if (!/^\.\.?\//.test(spec)) return false;
+      const target = resolve(dirname(f), spec);
       if (!target.startsWith(out + sep) || !existsSync(target)) return false;
     }
     return true;

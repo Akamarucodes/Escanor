@@ -105,6 +105,7 @@
     "check:web-agent": "node scripts/check-web-agent.mjs",
     "check:web-shim": "node scripts/check-web-shim.mjs",
     "check:web-build": "node scripts/check-web-build.mjs",
+    "build:web": "node web/build.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
