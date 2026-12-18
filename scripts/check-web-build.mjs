@@ -16,7 +16,7 @@ try {
   console.log('FAIL could not load web/build.mjs: ' + e.message);
   process.exit(1);
 }
-const { buildWeb, MARKER } = mod;
+const { buildWeb } = mod;
 const { PROVIDERS } = await import('../web/providers.js');
 const { createShim } = await import('../web/shim.js');
 const { createWebStore } = await import('../web/store.js');
@@ -52,7 +52,7 @@ const expected = ['index.html', 'styles.css', 'fonts.css', ...srcFiles, ...fontF
 
 // ---------- what is in the folder ----------
 check('the build ran and says which files it wrote', () => buildError === null && result !== null && Array.isArray(result.files));
-check('the folder holds index.html, styles.css, fonts.css, every src/*.js, the fonts, and the web files, and nothing else but the marker', () => result !== null && same(rels(out).filter((f) => f !== MARKER), expected) && same(result.files, expected) && existsSync(join(out, MARKER)));
+check('the folder holds index.html, styles.css, fonts.css, every src/*.js, the fonts, and the web files, and nothing else', () => result !== null && same(rels(out), expected) && same(result.files, expected));
 check('the web files include boot, shim, store, providers, chat, stream and agent; the build script itself is not copied', () => result !== null && ['boot', 'shim', 'store', 'providers', 'chat', 'stream', 'agent'].every((n) => expected.includes('web/' + n + '.js')) && !expected.includes('web/build.mjs') && !existsSync(join(out, 'web', 'build.mjs')));
 check('the desktop splash window is not part of the site', () => existsSync(join(out, 'index.html')) && !existsSync(join(out, 'splash.html')) && !existsSync(join(out, 'splash.css')));
 check('every copied file is byte for byte the source file', () => result !== null && [...srcFiles.map((f) => [join(root, 'src', f), join(out, f)]), ...webFiles.map((f) => [join(root, f), join(out, f)]), [join(root, 'src', 'styles.css'), join(out, 'styles.css')], [join(root, 'src', 'fonts.css'), join(out, 'fonts.css')], ...fontFiles.map((f) => [join(root, 'src', f), join(out, f)])].every(([a, b]) => existsSync(b) && readFileSync(a).equals(readFileSync(b))));
@@ -99,24 +99,23 @@ check('the page\'s links and scripts, and the font files the stylesheet names, a
   return refs.length >= 4 && [...refs, ...fonts].every((r) => existsSync(join(out, r)));
 });
 
-// ---------- the same folder again ----------
-check('building again gives the same folder, and a stale file left in it is gone', () => {
+// ---------- the build never deletes ----------
+check('the build script has no delete in it at all (no rmSync, unlinkSync, rmdirSync or rm)', () => { const src = rd('web', 'build.mjs'); return src.length > 500 && !/\b(rmSync|unlinkSync|rmdirSync|rm)\b/.test(src.replace(/\/\*[\s\S]*?\*\//g, '')); });
+check('a folder that already holds anything, a finished build included, is refused in words and every file in it stays as it was', () => {
   const h1 = hashOf(out);
-  writeFileSync(join(out, 'stale.txt'), 'old');
-  buildWeb({ root, out });
-  return hashOf(out) === h1 && !existsSync(join(out, 'stale.txt'));
-});
-check('a folder this build did not make is never emptied: refused in words, its files stay', () => {
+  const again = msg(() => buildWeb({ root, out }));
   const other = join(tmp, 'mine'); mkdirSync(other); writeFileSync(join(other, 'keep.txt'), 'mine');
   const m = msg(() => buildWeb({ root, out: other }));
-  return m !== null && /refusing/i.test(m) && readFileSync(join(other, 'keep.txt'), 'utf8') === 'mine';
+  return again !== null && /refusing/i.test(again) && /not empty/i.test(again) && hashOf(out) === h1 && m !== null && /refusing/i.test(m) && readFileSync(join(other, 'keep.txt'), 'utf8') === 'mine' && rels(other).length === 1;
 });
+check('the same sources built into two new folders give the same files, byte for byte', () => { const second = join(tmp, 'site2'); buildWeb({ root, out: second }); return hashOf(second) === hashOf(out); });
+check('a folder inside a new folder that does not exist yet is made as needed', () => { const deep = join(tmp, 'a', 'b', 'c'); buildWeb({ root, out: deep }); return existsSync(join(deep, 'index.html')); });
 check('an empty folder that already exists is fine', () => { const empty = join(tmp, 'empty'); mkdirSync(empty); buildWeb({ root, out: empty }); return existsSync(join(empty, 'index.html')); });
 check('the repository, src/, web/ and design/ are never taken as the output folder', () => {
   const sizes = () => [walk(join(root, 'src')).length, walk(join(root, 'web')).length];
   const s0 = sizes();
-  const refused = [root, join(root, 'src'), join(root, 'web'), join(root, 'design'), join(root, 'src', 'fonts'), dirname(root)].map((o) => msg(() => buildWeb({ root, out: o })));
-  return refused.every((m) => m !== null && /refusing/i.test(m)) && same(sizes(), s0) && existsSync(join(root, 'package.json'));
+  const refused = [root, join(root, 'src'), join(root, 'web'), join(root, 'design'), join(root, 'src', 'fonts'), join(root, 'newfolder'), dirname(root)].map((o) => msg(() => buildWeb({ root, out: o })));
+  return refused.every((m) => m !== null && /refusing/i.test(m)) && same(sizes(), s0) && existsSync(join(root, 'package.json')) && !existsSync(join(root, 'newfolder'));
 });
 
 // ---------- how it is run ----------
