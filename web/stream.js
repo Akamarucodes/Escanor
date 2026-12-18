@@ -1,3 +1,89 @@
-/* Reply stream reader for the web version (P84b): stub for the red commit. It throws until the green commit writes it. */
+/* Reply stream reader for the web version (P84b). A model's answer arrives as server-sent events in network chunks that can end anywhere, even inside a
+   character. createStreamReader(providerId) returns a reader for one answer:
+     push(chunk)   takes the next chunk (text, or bytes: a character split between two chunks is put together) and returns the new pieces of text to show
+     end()         call it when the connection ends: a last line with no line end is read too; returns any piece that gave
+     done()        true once the provider said the answer is complete ([DONE] for Gemini, message_stop for Claude); false means the stream was cut
+     cutShort()    true when the provider said the answer hit its length limit (finish_reason length, stop_reason max_tokens)
+     failure()     the provider's own error message if one arrived inside the stream (cut to 200 characters), else null
+   Gemini is read in the OpenAI-compatible chunk shape, as src-tauri/src/sse.rs openai_text_delta reads it: a chunk flagged as a thought is not shown, and
+   only what follows a closing thought tag is. Claude is read in Anthropic's native stream: only text pieces are shown. There are no tool calls here.
+   Broken lines, comment lines and events this reader does not know are skipped without a throw. scripts/check-web-stream.mjs tests every case. */
 
-export function createStreamReader() { throw new Error("not implemented: createStreamReader"); }
+import { providerById } from "./providers.js";
+
+var ERROR_CHARS = 200;
+
+function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
+
+function cut(message) {
+  var all = Array.from(String(message).trim());
+  return all.length > ERROR_CHARS ? all.slice(0, ERROR_CHARS).join("") + "..." : all.join("");
+}
+
+export function createStreamReader(providerId) {
+  var kind = providerById(providerId).id;
+  var decoder = new TextDecoder();
+  var buffer = "", finished = false, cutShort = false, failure = null;
+
+  function geminiEvent(event, out) {
+    if (isObject(event.error) && typeof event.error.message === "string") failure = cut(event.error.message);
+    var choice = Array.isArray(event.choices) ? event.choices[0] : undefined;
+    if (!isObject(choice)) return;
+    if (choice.finish_reason === "length") cutShort = true;
+    var delta = choice.delta;
+    if (!isObject(delta) || typeof delta.content !== "string") return;
+    var thought = isObject(delta.extra_content) && isObject(delta.extra_content.google) && delta.extra_content.google.thought === true;
+    if (thought) return;
+    var text = delta.content, close = text.indexOf("</thought>");
+    if (close !== -1) text = text.slice(close + "</thought>".length);
+    if (text !== "") out.push(text);
+  }
+
+  function claudeEvent(event, out) {
+    if (event.type === "content_block_delta") {
+      if (isObject(event.delta) && event.delta.type === "text_delta" && typeof event.delta.text === "string" && event.delta.text !== "") out.push(event.delta.text);
+    } else if (event.type === "message_delta") {
+      if (isObject(event.delta) && event.delta.stop_reason === "max_tokens") cutShort = true;
+    } else if (event.type === "message_stop") {
+      finished = true;
+    } else if (event.type === "error") {
+      if (isObject(event.error) && typeof event.error.message === "string") failure = cut(event.error.message);
+    }
+  }
+
+  function line(text, out) {
+    if (text.indexOf("data:") !== 0) return;
+    var json = text.slice(5).trim();
+    if (json === "") return;
+    if (json === "[DONE]") { if (kind === "gemini") finished = true; return; }
+    var event;
+    try { event = JSON.parse(json); } catch (e) { return; }
+    if (!isObject(event)) return;
+    if (kind === "gemini") geminiEvent(event, out); else claudeEvent(event, out);
+  }
+
+  function readLines(out, last) {
+    var parts = buffer.split("\n");
+    buffer = last ? "" : parts.pop();
+    if (last && parts.length && parts[parts.length - 1] === "") parts.pop();
+    parts.forEach(function (p) { line(p.charAt(p.length - 1) === "\r" ? p.slice(0, -1) : p, out); });
+  }
+
+  return {
+    push: function (chunk) {
+      buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true });
+      var out = [];
+      readLines(out, false);
+      return out;
+    },
+    end: function () {
+      buffer += decoder.decode();
+      var out = [];
+      readLines(out, true);
+      return out;
+    },
+    done: function () { return finished; },
+    cutShort: function () { return cutShort; },
+    failure: function () { return failure; }
+  };
+}
