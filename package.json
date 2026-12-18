@@ -100,6 +100,7 @@
     "check:persona-ctl": "node scripts/check-persona-ctl.mjs",
     "check:web-providers": "node scripts/check-web-providers.mjs",
     "check:web-store": "node scripts/check-web-store.mjs",
+    "check:web-chat": "node scripts/check-web-chat.mjs",
     "check:icon": "node scripts/check-icon.mjs",
     "check:bundle": "node scripts/check-bundle-config.mjs",
     "check:cargo-metadata": "node scripts/check-cargo-metadata.mjs",
