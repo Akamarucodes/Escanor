@@ -1,5 +1,6 @@
 mod keystore;
 mod launch;
+mod live;
 mod navguard;
 mod api_key;
 mod api_key_cmd;
