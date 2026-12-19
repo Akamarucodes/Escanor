@@ -12,8 +12,32 @@ function blockedStorage(e) {
   return { getItem: fail, setItem: fail, removeItem: fail };
 }
 
+/* What only the desktop app can do: voice in and out, Live, tool permissions and the activity log of tools. In the browser version these answer with a refusal
+   (web/shim.js) or have nothing to show, so they are hidden instead of left to fail. A heading is hidden together with the box under it. */
+export var DESKTOP_ONLY_BUTTONS = ["mic", "handsfree", "live"];
+export var DESKTOP_ONLY_BOXES = ["voiceBox", "permBox", "setupBox", "actionLog"];
+
+export function hideDesktopOnly(doc) {
+  function hide(el) { if (el && el.style) el.style.display = "none"; }
+  DESKTOP_ONLY_BUTTONS.forEach(function (id) { hide(doc.getElementById(id)); });
+  DESKTOP_ONLY_BOXES.forEach(function (id) {
+    var box = doc.getElementById(id);
+    if (!box) return;
+    var heading = box.previousElementSibling;
+    if (heading && heading.tagName === "H3") hide(heading);
+    hide(box);
+  });
+}
+
+function hideWhenReady(doc) {
+  if (!doc || typeof doc.getElementById !== "function") return;
+  if (doc.readyState === "loading" && typeof doc.addEventListener === "function") doc.addEventListener("DOMContentLoaded", function () { hideDesktopOnly(doc); });
+  else hideDesktopOnly(doc);
+}
+
 export function boot(win) {
   if (win.__TAURI__ !== undefined && win.__TAURI__ !== null) return false;
+  hideWhenReady(win.document);
   var storage;
   try {
     storage = win.localStorage;
