@@ -32,6 +32,10 @@ import { createPermissions } from "./perm-ctl.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
 import { createHandsfree } from "./handsfree-ctl.js";
+import { OUTPUT_RATE, openLiveAudio } from "./live-audio.js";
+import { createPlayer } from "./live-play.js";
+import { createLive } from "./live-ctl.js";
+import { createLiveChat } from "./live-chat.js";
 
 (function () {
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -291,6 +295,32 @@ import { createHandsfree } from "./handsfree-ctl.js";
   $("handsfree").addEventListener("click", function () { handsfree.toggle(); });
   $("input").addEventListener("keydown", function () { handsfree.hold(); });
   $("input").addEventListener("pointerdown", function () { handsfree.hold(); });
+  /* Live voice (P123): talk with Google's Live API like a phone call; the microphone goes to Google while it is on, and what was said is saved into the chat. The logic is in live-ctl.js, the sound in live-audio.js and live-play.js, the connection and the key in live_cmd.rs. */
+  var liveChat = createLiveChat({ chats: chatsCtl, invoke: function (c, a) { return T.invoke(c, a); }, render: function () { renderMsgs(); }, setStatus: setStatus, log: function (m, e) { console.error(m, e); } });
+  var liveCtl = createLive({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    channel: function () { return new window.__TAURI__.core.Channel(); },
+    openAudio: function (onBlock) {
+      return openLiveAudio({
+        getUserMedia: navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? function (constraints) { return navigator.mediaDevices.getUserMedia(constraints); } : null,
+        AudioContext: window.AudioContext || window.webkitAudioContext
+      }, onBlock);
+    },
+    makePlayer: function (ctx, handlers) { return createPlayer({ ctx: ctx, rate: OUTPUT_RATE, lead: 0.06, onStart: handlers.onStart, onIdle: handlers.onIdle }); },
+    world: world,
+    setStatus: setStatus,
+    button: { setPressed: function (on) { $("live").setAttribute("aria-pressed", on ? "true" : "false"); } },
+    busy: function () { return busy; },
+    lock: function (on) { busy = on; },
+    chat: function () { return chatsCtl.current(); },
+    addMessage: function (chatId, msg) { liveChat.add(chatId, msg); },
+    autoTitle: function (c, text) { chatsCtl.autoTitle(c, text); },
+    stopSpeech: stopSpeech,
+    cancelMic: function () { micCtl.cancel(); },
+    handsfreeOff: function () { if (handsfree.isOn()) handsfree.toggle(); },
+    log: function (m, e) { console.error(m, e); }
+  });
+  $("live").addEventListener("click", function () { liveCtl.toggle(); });
   /* The activity log in Settings: the logic (only the newest answer is drawn) is in actions-ctl.js. */
   var actionsCtl = createActionLog({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },

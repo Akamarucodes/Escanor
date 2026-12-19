@@ -28,8 +28,7 @@ function setup(opts = {}) {
     channel: () => { log.channel = { onmessage: null }; return log.channel; },
     openAudio: (onBlock) => {
       log.order.push('openAudio'); log.opened++; blockFn = onBlock;
-      if (hook.micError) return Promise.reject(hook.micError);
-      return Promise.resolve({ ctx: { name: 'ctx' }, rate: 48000, close: () => { log.closed++; } });
+      return (opts.micGate || Promise.resolve()).then(() => (hook.micError ? Promise.reject(hook.micError) : { ctx: { name: 'ctx' }, rate: 48000, close: () => { log.closed++; } }));
     },
     makePlayer: (ctx, handlers) => { log.handlers = handlers; return player; },
     world: w.world,
@@ -191,13 +190,33 @@ await check('pressing it again while it is still connecting cancels it, and the 
   s.live.toggle(); await settle();
   s.live.toggle(); await settle();
   const cancelled = s.live.state() === 'off' && s.log.closed === 1 && s.log.locks[s.log.locks.length - 1] === false;
+  const stopsBefore = s.log.invokes.filter(([c]) => c === 'live_stop').length;
   release('gemini-3.8-live'); await settle();
-  return cancelled && s.log.invokes.some(([c]) => c === 'live_stop') && s.live.state() === 'off';
+  return cancelled && s.log.invokes.filter(([c]) => c === 'live_stop').length === stopsBefore + 1 && s.live.state() === 'off';
+});
+await check('pressing it again before the microphone has opened cancels it: when the microphone arrives it is closed at once and nothing connects', async () => {
+  let open;
+  const s = setup({ micGate: new Promise((r) => { open = r; }) });
+  s.live.toggle(); await settle();
+  s.live.toggle(); await settle();
+  const off = s.live.state() === 'off' && s.log.locks[s.log.locks.length - 1] === false;
+  open(); await settle();
+  return off && s.log.closed === 1 && !s.log.invokes.some(([c]) => c === 'live_start') && s.live.state() === 'off';
 });
 await check('a piece the app refuses ends the conversation once, with a status and live_stop', async () => {
   const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject('The live connection is too slow to take more audio.') : undefined) });
   s.mic(4800); s.mic(4800); await settle();
   return s.log.invokes.filter(([c]) => c === 'live_stop').length === 1 && /LIVE ENDED|LIVE ERROR/.test(s.last()) && /too slow/.test(s.last()) && s.live.state() === 'off' && s.log.closed === 1;
+});
+await check('a late failure of an old conversation does not end a new one', async () => {
+  let failOld = null;
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' && !failOld ? new Promise((_, rej) => { failOld = rej; }) : undefined) });
+  s.mic(4800);
+  s.live.toggle(); await settle();
+  s.live.toggle(); await settle();
+  s.emit({ kind: 'ready', model: 'm', output_rate: 24000 }); await settle();
+  failOld('too slow'); await settle();
+  return s.live.isOn() === true && s.log.invokes.filter(([c]) => c === 'live_stop').length === 1;
 });
 await check('an error event is shown and the conversation goes on; a go-away warns that it will end soon', async () => {
   const s = await running();
@@ -205,6 +224,14 @@ await check('an error event is shown and the conversation goes on; a go-away war
   const afterError = /LIVE ERROR/.test(s.last()) && /Bad frame/.test(s.last()) && s.live.isOn();
   s.emit({ kind: 'go_away' });
   return afterError && /END SOON|ENDING SOON/.test(s.last()) && s.live.isOn();
+});
+await check('a second ready while it is already live changes nothing: no new status, the orb keeps speaking', async () => {
+  const s = await running();
+  s.emit({ kind: 'error', message: 'Bad frame' });
+  s.w.world.mode = 'speaking';
+  const lines = s.log.status.length;
+  s.emit({ kind: 'ready', model: 'm', output_rate: 24000 });
+  return s.log.status.length === lines && /LIVE ERROR/.test(s.last()) && s.w.world.mode === 'speaking' && s.live.isOn();
 });
 await check('it can be started again after it ended, with a fresh turn and no leftovers', async () => {
   const s = await running();

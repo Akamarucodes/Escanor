@@ -40,10 +40,10 @@ check('a stray last byte is dropped, nothing is read as half a sample', () => {
   return m.pcmBase64ToFloat(bytes).length === 2;
 });
 check('empty or broken base64 gives no samples and does not throw', () => m.pcmBase64ToFloat('').length === 0 && m.pcmBase64ToFloat('%%%not base64%%%').length === 0 && m.pcmBase64ToFloat(undefined).length === 0);
-check('a round trip loses less than one step of 16 bits', () => {
+check('a round trip is within two steps of 16 bits (positive samples are scaled by 32767 and negative by 32768, like the WAV encoder of the mic)', () => {
   const src = Float32Array.from({ length: 500 }, (_, i) => Math.sin(i / 7) * 0.9);
   const back = m.pcmBase64ToFloat(m.floatToPcmBase64(src));
-  return back.length === 500 && Array.from(src).every((v, i) => near(v, back[i], 1 / 32768 + 1e-6));
+  return back.length === 500 && Array.from(src).every((v, i) => near(v, back[i], 2 / 32768));
 });
 
 // ----- resampling a stream -----
