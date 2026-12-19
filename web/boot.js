@@ -29,10 +29,27 @@ export function hideDesktopOnly(doc) {
   });
 }
 
+/* The start screen of the desktop page offers analysing an app with REA and running a test. The browser version can only chat (see WEB_SYSTEM_PROMPT in
+   web/chat.js), so its start screen says so and its three chips are things a chat can do. A chip sends its own text when clicked, so changing the text changes
+   what it sends. */
+export var WEB_WELCOME = {
+  text: "This is the browser version of Escanor: a chat with Gemini or Claude. Analyzing apps, running tests, tools, voice and Live need the desktop app.",
+  chips: ["What can you do in this browser version?", "Explain how source code becomes a running app", "Help me plan a small project"]
+};
+
+export function showWebWelcome(doc) {
+  var paragraph = typeof doc.querySelector === "function" ? doc.querySelector(".hero p") : null;
+  if (paragraph) paragraph.textContent = WEB_WELCOME.text;
+  var chips = typeof doc.querySelectorAll === "function" ? doc.querySelectorAll("#chips .chip") : [];
+  for (var i = 0; i < chips.length && i < WEB_WELCOME.chips.length; i++) chips[i].textContent = WEB_WELCOME.chips[i];
+}
+
+function adaptPage(doc) { hideDesktopOnly(doc); showWebWelcome(doc); }
+
 function hideWhenReady(doc) {
   if (!doc || typeof doc.getElementById !== "function") return;
-  if (doc.readyState === "loading" && typeof doc.addEventListener === "function") doc.addEventListener("DOMContentLoaded", function () { hideDesktopOnly(doc); });
-  else hideDesktopOnly(doc);
+  if (doc.readyState === "loading" && typeof doc.addEventListener === "function") doc.addEventListener("DOMContentLoaded", function () { adaptPage(doc); });
+  else adaptPage(doc);
 }
 
 export function boot(win) {
