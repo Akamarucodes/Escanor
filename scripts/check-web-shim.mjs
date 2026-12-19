@@ -314,7 +314,7 @@ check('boot changes the start screen when the page has not finished loading only
 check('boot copes with a start screen that has no paragraph or fewer chips: the parts that exist are changed, nothing throws', () => {
   const page = fakePage(); page.doc.querySelector = () => null; page.doc.querySelectorAll = (sel) => (sel === '#chips .chip' ? page.chips.slice(0, 1) : []);
   const win = { localStorage: new Mem(), document: page.doc };
-  return boot(win) === true && !DESKTOP_WORDS.test(page.chips[0].textContent) && /REA/.test(page.chips[1].textContent);
+  return boot(win) === true && !DESKTOP_WORDS.test(page.chips[0].textContent) && /run it/.test(page.chips[1].textContent);
 });
 check('boot when the browser refuses its storage: still installs, and every chat command says why in words, nothing is lost silently', async () => {
   const win = {}; Object.defineProperty(win, 'localStorage', { get() { throw new Error('storage is blocked'); } });
