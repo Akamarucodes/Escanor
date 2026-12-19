@@ -254,6 +254,41 @@ check('boot installs a shim over the browser\'s localStorage: a chat made throug
   return ok === true && id === 1 && (storage.getItem(DATA_KEY) || '').includes('"title":"T"');
 });
 check('boot leaves a real __TAURI__ alone', () => { const real = { core: {} }, win = { __TAURI__: real, localStorage: new Mem() }; return boot(win) === false && win.__TAURI__ === real; });
+/* A pretend page for the "desktop only" controls: elements in page order, each with an id (or none, for a heading), a tag and an inline style, found by id. */
+function fakePage(readyState) {
+  const order = [['h3', 'api'], ['div', 'keyBox'], ['h3', 'voice'], ['div', 'voiceBox'], ['h3', 'persona'], ['div', 'personabox'], ['input', 'personaMaster'], ['h3', 'perm'], ['div', 'permBox'], ['h3', 'setup'], ['div', 'setupBox'], ['h3', 'activity'], ['div', 'actionLog'], ['button', 'mic'], ['button', 'handsfree'], ['button', 'live'], ['button', 'send'], ['textarea', 'input']];
+  const els = order.map(([tag, id]) => ({ tagName: tag.toUpperCase(), id: tag === 'h3' ? '' : id, name: id, style: { display: '' }, previousElementSibling: null }));
+  els.forEach((e, i) => { e.previousElementSibling = i > 0 ? els[i - 1] : null; });
+  const listeners = [];
+  const doc = { readyState: readyState || 'interactive', getElementById: (id) => els.find((e) => e.id === id && id !== '') || null, addEventListener: (type, fn) => listeners.push([type, fn]) };
+  return { doc, els, listeners, hidden: () => els.filter((e) => e.style.display === 'none').map((e) => e.name) };
+}
+const DESKTOP_ONLY = ['voice', 'voiceBox', 'perm', 'permBox', 'setup', 'setupBox', 'activity', 'actionLog', 'mic', 'handsfree', 'live'];
+check('boot hides what only the desktop app can do: the mic, hands-free and Live buttons, and the Voice, Permissions, Voice setup and Activity boxes with their headings', () => {
+  const page = fakePage(), win = { localStorage: new Mem(), document: page.doc };
+  return boot(win) === true && same(page.hidden().sort(), DESKTOP_ONLY.slice().sort());
+});
+check('boot leaves everything else showing: Send, the message box, the API key and Personality parts', () => {
+  const page = fakePage(), win = { localStorage: new Mem(), document: page.doc };
+  boot(win);
+  return ['send', 'input', 'api', 'keyBox', 'persona', 'personabox', 'personaMaster'].every((n) => page.els.find((e) => e.name === n).style.display === '');
+});
+check('boot hides nothing when a real __TAURI__ is there (the desktop app loading this file by mistake)', () => {
+  const page = fakePage(), win = { __TAURI__: { core: {} }, localStorage: new Mem(), document: page.doc };
+  return boot(win) === false && page.hidden().length === 0;
+});
+check('boot still installs the shim when the page lacks some of those parts or has no document at all', async () => {
+  const bare = { getElementById: () => null, readyState: 'complete', addEventListener() {} };
+  const a = { localStorage: new Mem(), document: bare }, b = { localStorage: new Mem() };
+  return boot(a) === true && boot(b) === true && typeof a.__TAURI__.core.invoke === 'function';
+});
+check('boot hides them when the page has not finished loading, as soon as it has (DOMContentLoaded), and not before', () => {
+  const page = fakePage('loading'), win = { localStorage: new Mem(), document: page.doc };
+  boot(win);
+  const before = page.hidden().length, fn = (page.listeners.find((l) => l[0] === 'DOMContentLoaded') || [])[1];
+  if (typeof fn === 'function') fn();
+  return before === 0 && typeof fn === 'function' && same(page.hidden().sort(), DESKTOP_ONLY.slice().sort());
+});
 check('boot when the browser refuses its storage: still installs, and every chat command says why in words, nothing is lost silently', async () => {
   const win = {}; Object.defineProperty(win, 'localStorage', { get() { throw new Error('storage is blocked'); } });
   const ok = boot(win);
