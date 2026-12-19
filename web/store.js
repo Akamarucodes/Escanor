@@ -1,0 +1,193 @@
+/* Store for the web version (P83): the chats, the open tabs and the settings of the browser build, kept in localStorage. The desktop app keeps them in
+   SQLite (src-tauri/src/store.rs); the window code was written against those answers, so this store gives the same shapes:
+     loadState()  { chats: newest first, each { id, title, msgs: oldest first, each { r, t, steps, ev } }, open: [ids], active: id | null }
+     ids are whole numbers that are never used again, a deleted chat leaves the open tabs, "master" is on until it is switched off.
+   What a browser needs on top of that:
+   - Nothing is cached. Every call reads the data again, so two tabs of the page share one set of chats.
+   - A change is made on a fresh copy and written once; if the browser refuses the write (storage full, blocked) the call throws and nothing has changed.
+   - Damaged data, or data written by a newer version, is refused and left exactly as it is: it is never overwritten by an empty store.
+   - API keys live under their own storage entries (one per provider), never inside the chat data.
+   createWebStore({ storage }): storage has getItem, setItem and removeItem like window.localStorage. Every method is synchronous and throws an Error with a
+   readable message on failure; web/shim.js turns that into the rejected promise the window code expects. */
+
+import { providerById, providerOrDefault, workspaceIdOffered, cleanWorkspaceId, cleanKey, missingKeyMessage, providerViews, workspaceView, DEFAULT_PROVIDER_ID } from "./providers.js";
+
+export const DATA_KEY = "escanor.web.data";
+export const SCHEMA_VERSION = 1;
+export function keyStorageKey(providerId) { return "escanor.web.key." + providerId; }
+
+function reason(e) { return e && typeof e.message === "string" && e.message !== "" ? e.message : String(e); }
+function isId(v) { return typeof v === "number" && Number.isInteger(v); }
+function isText(v) { return typeof v === "string"; }
+function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
+
+function unreadable(why) { return new Error("Saved chats in this browser could not be read: " + why); }
+
+/* Checks the shape of the saved data; anything else is "could not be read". */
+function checkShape(data) {
+  if (!isObject(data)) throw unreadable("the saved data is not an object");
+  if (isId(data.version) && data.version > SCHEMA_VERSION) {
+    throw new Error("These saved chats were made by a newer version of Escanor (data version " + data.version + ", this page knows " + SCHEMA_VERSION + "); update Escanor instead of opening them with this one.");
+  }
+  if (data.version !== SCHEMA_VERSION) throw unreadable("unknown data version");
+  if (!Array.isArray(data.chats)) throw unreadable("the chat list is missing");
+  if (!isId(data.nextId) || data.nextId < 1) throw unreadable("the next chat number is missing");
+  if (data.meta === undefined) data.meta = {};
+  if (!isObject(data.meta)) throw unreadable("the settings are missing");
+  data.chats.forEach(function (c) {
+    if (!isObject(c) || !isId(c.id) || !isText(c.title) || !Array.isArray(c.msgs)) throw unreadable("a chat is damaged");
+    c.msgs.forEach(function (m) {
+      if (!isObject(m) || !isText(m.r) || !isText(m.t) || !Array.isArray(m.steps) || !m.steps.every(isText)) throw unreadable("a message is damaged");
+    });
+  });
+  return data;
+}
+
+function emptyData() { return { version: SCHEMA_VERSION, nextId: 1, chats: [], meta: {} }; }
+
+export function createWebStore(opts) {
+  var storage = opts && opts.storage;
+  if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function" || typeof storage.removeItem !== "function") {
+    throw new Error("createWebStore needs a storage with getItem, setItem and removeItem");
+  }
+
+  function readRaw(key) {
+    try { return storage.getItem(key); } catch (e) { throw new Error("This browser would not let Escanor read its saved data: " + reason(e)); }
+  }
+  function writeRaw(key, value) {
+    try { storage.setItem(key, value); } catch (e) { throw new Error("This browser could not save: " + reason(e)); }
+  }
+
+  function read() {
+    var raw = readRaw(DATA_KEY);
+    if (raw === null || raw === undefined) return emptyData();
+    var data;
+    try { data = JSON.parse(raw); } catch (e) { throw unreadable(reason(e)); }
+    return checkShape(data);
+  }
+  function write(data) { writeRaw(DATA_KEY, JSON.stringify(data)); }
+
+  function chatOf(data, id) {
+    return data.chats.filter(function (c) { return c.id === id; })[0];
+  }
+  function tabs(meta) {
+    return { open: Array.isArray(meta.open) && meta.open.every(isId) ? meta.open : [], active: isId(meta.active) ? meta.active : null };
+  }
+
+  /* ---- chats ---- */
+  function loadState() {
+    var data = read(), t = tabs(data.meta);
+    var chats = data.chats.slice().sort(function (a, b) { return b.id - a.id; }).map(function (c) {
+      return { id: c.id, title: c.title, msgs: c.msgs.map(function (m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }) };
+    });
+    return { chats: chats, open: t.open.slice(), active: t.active };
+  }
+  function createChat(title) {
+    if (!isText(title)) throw new Error("A chat title must be text.");
+    var data = read(), id = data.nextId;
+    data.nextId = id + 1;
+    data.chats.push({ id: id, title: title, msgs: [] });
+    write(data);
+    return id;
+  }
+  function renameChat(id, title) {
+    if (!isText(title)) throw new Error("A chat title must be text.");
+    var data = read(), chat = chatOf(data, id);
+    if (!chat) return;
+    chat.title = title;
+    write(data);
+  }
+  function addMessage(chatId, msg) {
+    if (!isObject(msg) || !isText(msg.r) || !isText(msg.t) || !Array.isArray(msg.steps) || !msg.steps.every(isText)) {
+      throw new Error("That message cannot be saved: it needs r and t as text and steps as a list of text.");
+    }
+    var data = read(), chat = chatOf(data, chatId);
+    if (!chat) throw new Error("There is no chat with id " + String(chatId).slice(0, 40) + " to save the message in.");
+    chat.msgs.push({ r: msg.r, t: msg.t, steps: msg.steps.slice(), ev: msg.ev === undefined ? null : msg.ev });
+    write(data);
+  }
+  function deleteChat(id) {
+    var data = read(), at = data.chats.findIndex(function (c) { return c.id === id; });
+    if (at === -1) return false;
+    data.chats.splice(at, 1);
+    if (Array.isArray(data.meta.open)) {
+      data.meta.open = data.meta.open.filter(function (t) { return t !== id; });
+      if (data.meta.active === id) data.meta.active = null;
+    }
+    write(data);
+    return true;
+  }
+  function setTabs(open, active) {
+    if (!Array.isArray(open) || !open.every(isId)) throw new Error("The open tabs must be a list of chat numbers.");
+    if (active !== null && active !== undefined && !isId(active)) throw new Error("The active tab must be a chat number or none.");
+    var data = read();
+    data.meta.open = open.slice();
+    data.meta.active = active === undefined ? null : active;
+    write(data);
+  }
+
+  /* ---- settings ---- */
+  function getCallMaster() { return read().meta.call_master !== false; }
+  function setCallMaster(on) {
+    if (typeof on !== "boolean") throw new Error("The master switch must be on or off.");
+    var data = read(); data.meta.call_master = on; write(data);
+  }
+  function selectedProviderId() { return providerOrDefault(read().meta.provider).id; }
+  function setProvider(id) {
+    providerById(id);
+    var data = read(); data.meta.provider = id; write(data);
+  }
+  function savedWorkspace(data) { return isText(data.meta.workspace_id) && data.meta.workspace_id !== "" ? data.meta.workspace_id : null; }
+  function getWorkspace() {
+    var data = read();
+    return workspaceView(providerOrDefault(data.meta.provider), savedWorkspace(data));
+  }
+  function setWorkspaceId(raw) {
+    var clean = cleanWorkspaceId(raw);
+    var data = read(); data.meta.workspace_id = clean === null ? "" : clean; write(data);
+  }
+  /* The workspace ID to send to `providerId`: the saved one for Claude when it is valid, nothing for any other provider. */
+  function workspaceIdFor(providerId) {
+    if (!workspaceIdOffered(providerById(providerId))) return null;
+    var saved = savedWorkspace(read());
+    try { return saved === null ? null : cleanWorkspaceId(saved); } catch (e) { return null; }
+  }
+
+  /* ---- keys ---- */
+  function keySaved(providerId) {
+    var value = readRaw(keyStorageKey(providerById(providerId).id));
+    return isText(value) && value !== "";
+  }
+  function saveKey(providerId, raw) {
+    var id = providerById(providerId).id, key = cleanKey(raw);
+    writeRaw(keyStorageKey(id), key);
+  }
+  function removeKey(providerId) {
+    var id = providerById(providerId).id;
+    try { storage.removeItem(keyStorageKey(id)); } catch (e) { throw new Error("This browser could not remove the key: " + reason(e)); }
+  }
+  function loadKey(providerId) {
+    var p = providerById(providerId), value = readRaw(keyStorageKey(p.id));
+    if (!isText(value) || value === "") throw new Error(missingKeyMessage(p.label, "no key is saved in this browser"));
+    return value;
+  }
+  function listProviders() {
+    var selected = providerOrDefault(read().meta.provider).id;
+    return providerViews(selected, function (p) { return keySaved(p.id); });
+  }
+  function keyStatus() { return keySaved(selectedProviderId()); }
+  function saveSelectedKey(raw) { saveKey(selectedProviderId(), raw); }
+  function removeSelectedKey() { removeKey(selectedProviderId()); }
+
+  return {
+    loadState: loadState, createChat: createChat, renameChat: renameChat, addMessage: addMessage, deleteChat: deleteChat, setTabs: setTabs,
+    getCallMaster: getCallMaster, setCallMaster: setCallMaster,
+    selectedProviderId: selectedProviderId, setProvider: setProvider, listProviders: listProviders,
+    getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,
+    keySaved: keySaved, saveKey: saveKey, removeKey: removeKey, loadKey: loadKey,
+    keyStatus: keyStatus, saveSelectedKey: saveSelectedKey, removeSelectedKey: removeSelectedKey,
+    /* the browser build runs no tools, so these two lists of the desktop app are always empty */
+    listAnalyses: function () { return []; }, listActions: function () { return []; },
+    defaultProviderId: DEFAULT_PROVIDER_ID
+  };
+}

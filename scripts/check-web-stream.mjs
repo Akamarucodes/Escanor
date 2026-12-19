@@ -1,0 +1,101 @@
+// Behaviour tests for the web version's reply stream reader (web/stream.js, P84b). A model's answer arrives as server-sent events in network chunks that can end
+// anywhere, even in the middle of a character. The reader turns those chunks into the pieces of text to show, and notices three things the chat must not
+// miss: the stream finished properly, the answer was cut short at the provider's length limit, and the provider sent an error in the middle of the stream.
+// Gemini is read in the OpenAI-compatible chunk shape (src-tauri/src/sse.rs openai_text_delta, including its reasoning "thought" quirks); Claude in
+// Anthropic's native stream. No tool calls: the browser version has none.
+let mod;
+try {
+  mod = await import('../web/stream.js');
+} catch (e) {
+  console.log('FAIL could not load web/stream.js: ' + e.message);
+  process.exit(1);
+}
+const { createStreamReader } = mod;
+
+const checks = [];
+function check(name, fn) {
+  let ok = false;
+  try { ok = fn() === true; } catch (e) { console.log('     threw: ' + (e && e.message || e)); }
+  checks.push([name, ok]);
+}
+const msg = (fn) => { try { fn(); return null; } catch (e) { return String(e && e.message !== undefined ? e.message : e); } };
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const bytes = (s) => new TextEncoder().encode(s);
+
+// ---------- sample streams ----------
+const gChunk = (delta, finish = null) => 'data: ' + JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }] }) + '\n\n';
+const gText = (t) => gChunk({ content: t });
+const G_DONE = 'data: [DONE]\n\n';
+const G_STREAM = gChunk({ role: 'assistant', content: '' }) + gText('Hello, ') + gText('caf\u00e9 ') + gText('\u{1F600}!') + gChunk({}, 'stop') + G_DONE;
+const G_TEXTS = ['Hello, ', 'caf\u00e9 ', '\u{1F600}!'];
+
+const cEvent = (type, data) => 'event: ' + type + '\ndata: ' + JSON.stringify(Object.assign({ type }, data)) + '\n\n';
+const cText = (t) => cEvent('content_block_delta', { index: 0, delta: { type: 'text_delta', text: t } });
+const C_STREAM = cEvent('message_start', { message: { id: 'm', role: 'assistant', content: [] } }) + cEvent('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) +
+  cEvent('ping', {}) + cText('Hello, ') + cText('caf\u00e9 ') + cText('\u{1F600}!') + cEvent('content_block_stop', { index: 0 }) +
+  cEvent('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } }) + cEvent('message_stop', {});
+const C_TEXTS = G_TEXTS;
+
+const feed = (id, parts) => { const r = createStreamReader(id); const out = []; for (const p of parts) out.push(...r.push(p)); out.push(...r.end()); return { r, out }; };
+const joined = (a) => a.join('');
+
+// ---------- Gemini ----------
+check('Gemini: the pieces of text come out in order, and nothing else', () => same(feed('gemini', [G_STREAM]).out, G_TEXTS));
+check('Gemini: the first chunk (role only, empty text) and the last (no text, finish_reason) give no text', () => same(feed('gemini', [gChunk({ role: 'assistant', content: '' }) + gChunk({}, 'stop')]).out, []));
+check('Gemini: done only after [DONE]', () => { const r = createStreamReader('gemini'); r.push(gText('a') + gChunk({}, 'stop')); const before = r.done(); r.push(G_DONE); return before === false && r.done() === true; });
+check('Gemini: a chunk flagged as a thought is not shown', () => same(feed('gemini', [gChunk({ content: '<thought>planning', extra_content: { google: { thought: true } } }) + gText('Answer')]).out, ['Answer']));
+check('Gemini: only what follows a closing thought tag is shown; nothing after it gives no text', () =>
+  same(feed('gemini', [gText('</thought>Hello there')]).out, ['Hello there']) && same(feed('gemini', [gText('still thinking</thought>')]).out, []));
+check('Gemini: empty, missing or non-text content gives no text, and a chunk with no choices (usage) is ignored', () =>
+  same(feed('gemini', [gText('') + gChunk({ content: null }) + gChunk({ content: 5 }) + 'data: {"usage":{"total_tokens":3}}\n\n' + 'data: {"choices":[]}\n\n' + gText('ok')]).out, ['ok']));
+check('Gemini: comment lines, event lines, blank lines, [DONE] and broken JSON are skipped without a throw', () =>
+  same(feed('gemini', [': keep-alive\n\nevent: x\n\ndata: {not json\n\ndata:\n\n' + gText('fine') + 'data: [DONE]\n\n']).out, ['fine']));
+check('Gemini: a data line with no space after the colon is read', () => same(feed('gemini', ['data:{"choices":[{"delta":{"content":"tight"}}]}\n\n']).out, ['tight']));
+check('Gemini: line ends of CRLF are read like LF', () => same(feed('gemini', [G_STREAM.split('\n').join('\r\n')]).out, G_TEXTS));
+check('Gemini: cut short only when the provider says the answer hit its length limit', () =>
+  feed('gemini', [gText('a') + gChunk({}, 'length') + G_DONE]).r.cutShort() === true && feed('gemini', [G_STREAM]).r.cutShort() === false);
+check('Gemini: an error object in the stream is kept as the provider\'s own message, and a clean stream has none', () =>
+  feed('gemini', [gText('a') + 'data: {"error":{"code":503,"message":"The model is overloaded."}}\n\n']).r.failure() === 'The model is overloaded.' && feed('gemini', [G_STREAM]).r.failure() === null);
+check('Gemini: a long error message is cut to 200 characters with three dots', () => feed('gemini', ['data: ' + JSON.stringify({ error: { message: 'e'.repeat(250) } }) + '\n\n']).r.failure() === 'e'.repeat(200) + '...');
+check('Gemini: cut anywhere (every split point of the whole stream as text), the pieces joined are the same text', () => {
+  for (let i = 0; i <= G_STREAM.length; i++) if (joined(feed('gemini', [G_STREAM.slice(0, i), G_STREAM.slice(i)]).out) !== joined(G_TEXTS)) return false;
+  return true;
+});
+check('Gemini: cut anywhere as bytes, even inside a character of two or four bytes, the text is the same', () => {
+  const all = bytes(G_STREAM);
+  for (let i = 0; i <= all.length; i++) if (joined(feed('gemini', [all.slice(0, i), all.slice(i)]).out) !== joined(G_TEXTS)) return false;
+  return true;
+});
+check('Gemini: one byte at a time gives the same text and the same finish', () => { const f = feed('gemini', Array.from(bytes(G_STREAM), (b) => Uint8Array.of(b))); return joined(f.out) === joined(G_TEXTS) && f.r.done() === true; });
+check('Gemini: a last line with no line end is read when the stream ends (end), not before', () => {
+  const r = createStreamReader('gemini');
+  const early = r.push('data: {"choices":[{"delta":{"content":"tail"}}]}');
+  return same(early, []) && same(r.end(), ['tail']) && same(r.end(), []);
+});
+check('Gemini: pushing nothing gives nothing, and each answer is a new array', () => { const r = createStreamReader('gemini'); const a = r.push(''), b = r.push(new Uint8Array(0)); return same(a, []) && same(b, []) && a !== b; });
+
+// ---------- Claude ----------
+check('Claude: the pieces of text come out in order, and message_start, block start and stop, ping and message_delta give none', () => same(feed('claude', [C_STREAM]).out, C_TEXTS));
+check('Claude: done only after message_stop', () => { const r = createStreamReader('claude'); r.push(cText('a')); const before = r.done(); r.push(cEvent('message_stop', {})); return before === false && r.done() === true; });
+check('Claude: thinking, signature and tool-input pieces are not shown, and an empty text piece gives none', () =>
+  same(feed('claude', [cEvent('content_block_delta', { index: 0, delta: { type: 'thinking_delta', thinking: 'hmm' } }) + cEvent('content_block_delta', { index: 0, delta: { type: 'signature_delta', signature: 'S' } }) + cEvent('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: '{' } }) + cText('') + cText('shown')]).out, ['shown']));
+check('Claude: cut short only when the stop reason is max_tokens', () =>
+  feed('claude', [cText('a') + cEvent('message_delta', { delta: { stop_reason: 'max_tokens' } }) + cEvent('message_stop', {})]).r.cutShort() === true && feed('claude', [C_STREAM]).r.cutShort() === false);
+check('Claude: an error event is kept as the provider\'s own message, and a clean stream has none', () =>
+  feed('claude', [cText('a') + cEvent('error', { error: { type: 'overloaded_error', message: 'Overloaded' } })]).r.failure() === 'Overloaded' && feed('claude', [C_STREAM]).r.failure() === null);
+check('Claude: lines that are not data lines (event names, comments) and broken JSON are skipped without a throw', () => same(feed('claude', ['event: ping\n: comment\ndata: {oops\n\n' + cText('fine')]).out, ['fine']));
+check('Claude: cut anywhere as bytes the text is the same and the stream finishes', () => {
+  const all = bytes(C_STREAM);
+  for (let i = 0; i <= all.length; i++) { const f = feed('claude', [all.slice(0, i), all.slice(i)]); if (joined(f.out) !== joined(C_TEXTS) || f.r.done() !== true) return false; }
+  return true;
+});
+check('Claude: line ends of CRLF are read like LF', () => same(feed('claude', [C_STREAM.split('\n').join('\r\n')]).out, C_TEXTS));
+
+// ---------- both ----------
+check('a stream that stops with no finish is not done (the connection was cut)', () => feed('gemini', [gText('half')]).r.done() === false && feed('claude', [cText('half')]).r.done() === false);
+check('a provider that is not in the table is refused, and the message repeats at most 40 characters of the id', () => { const m = msg(() => createStreamReader('x'.repeat(100))); return m !== null && /unknown provider/.test(m) && !m.includes('x'.repeat(41)); });
+
+let failed = 0;
+for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
+console.log(failed ? failed + ' of ' + checks.length + ' checks FAILED' : 'all ' + checks.length + ' checks passed');
+process.exit(failed ? 1 : 0);
