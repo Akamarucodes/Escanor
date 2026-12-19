@@ -142,9 +142,9 @@ check('voice: no voices, nothing to install (empty parts, so no install button),
   const { invoke } = setup();
   return same(await invoke('list_voices'), []) && same(await invoke('voice_setup_status'), { complete: false, parts: [] }) && (await settle(invoke('stop_speaking'))).ok;
 });
-check('speaking, recording and voice setup are refused with the command named and the reason', async () => {
+check('speaking, recording, voice setup and Live voice are refused with the command named and the reason', async () => {
   const { invoke } = setup();
-  for (const c of ['speak', 'synthesize_chunk', 'play_chunk', 'transcribe_audio', 'run_voice_setup', 'set_voice_choice']) {
+  for (const c of ['speak', 'synthesize_chunk', 'play_chunk', 'transcribe_audio', 'run_voice_setup', 'set_voice_choice', 'live_start', 'live_audio', 'live_audio_end', 'live_stop']) {
     const r = await settle(invoke(c, {}));
     if (r.ok || r.error !== c + ' is not available in the browser version of Escanor.') return false;
   }

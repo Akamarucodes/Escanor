@@ -4,7 +4,7 @@
    - chats, tabs, settings and keys come from the browser store (web/store.js), in the shapes the desktop commands give;
    - chat_agent runs chatAgent (web/agent.js) with the provider, key, workspace ID and master switch the store holds, and sends its events to the channel;
    - stop_run stops that answer; there is never an Allow card waiting, so approve_tool and revoke_always_grant answer false;
-   - what only the desktop app can do (speaking, recording, voice setup, blocking tools, deleting analyses) is refused with the command named.
+   - what only the desktop app can do (speaking, recording, voice setup, Live voice, blocking tools, deleting analyses) is refused with the command named.
    Every answer is a promise, and a failure is a rejection with the message as text, as the desktop commands give it (Rust's Err(String)); invoke never
    throws at once. Nothing here touches a real provider: scripts/check-web-shim.mjs uses a pretend fetch. installShim never replaces a real __TAURI__. */
 
@@ -74,6 +74,10 @@ export function createShim(o) {
     transcribe_audio: refused("transcribe_audio"),
     run_voice_setup: refused("run_voice_setup"),
     set_voice_choice: refused("set_voice_choice"),
+    live_start: refused("live_start"),
+    live_audio: refused("live_audio"),
+    live_audio_end: refused("live_audio_end"),
+    live_stop: refused("live_stop"),
     stop_run: function () {
       if (running === null) return false;
       running.abort();
