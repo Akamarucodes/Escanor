@@ -260,8 +260,11 @@ function fakePage(readyState) {
   const els = order.map(([tag, id]) => ({ tagName: tag.toUpperCase(), id: tag === 'h3' ? '' : id, name: id, style: { display: '' }, previousElementSibling: null }));
   els.forEach((e, i) => { e.previousElementSibling = i > 0 ? els[i - 1] : null; });
   const listeners = [];
-  const doc = { readyState: readyState || 'interactive', getElementById: (id) => els.find((e) => e.id === id && id !== '') || null, addEventListener: (type, fn) => listeners.push([type, fn]) };
-  return { doc, els, listeners, hidden: () => els.filter((e) => e.style.display === 'none').map((e) => e.name) };
+  const hero = { textContent: 'Point me at an app, a binary or a feature you like. I study it with REA, show the evidence, then build something similar.' };
+  const chips = ['Analyze an app folder with REA', 'Write a tiny test and run it', 'What can you analyze for me?'].map((t) => ({ textContent: t }));
+  const doc = { readyState: readyState || 'interactive', getElementById: (id) => els.find((e) => e.id === id && id !== '') || null, addEventListener: (type, fn) => listeners.push([type, fn]),
+    querySelector: (sel) => (sel === '.hero p' ? hero : null), querySelectorAll: (sel) => (sel === '#chips .chip' ? chips : []) };
+  return { doc, els, listeners, hero, chips, hidden: () => els.filter((e) => e.style.display === 'none').map((e) => e.name) };
 }
 const DESKTOP_ONLY = ['voice', 'voiceBox', 'perm', 'permBox', 'setup', 'setupBox', 'activity', 'actionLog', 'mic', 'handsfree', 'live'];
 check('boot hides what only the desktop app can do: the mic, hands-free and Live buttons, and the Voice, Permissions, Voice setup and Activity boxes with their headings', () => {
@@ -288,6 +291,30 @@ check('boot hides them when the page has not finished loading, as soon as it has
   const before = page.hidden().length, fn = (page.listeners.find((l) => l[0] === 'DOMContentLoaded') || [])[1];
   if (typeof fn === 'function') fn();
   return before === 0 && typeof fn === 'function' && same(page.hidden().sort(), DESKTOP_ONLY.slice().sort());
+});
+const DESKTOP_WORDS = /\bREA\b|run it|analy[sz]e an app|analy[sz]e for me|take apart|study it|evidence/i;
+check('boot puts a browser-version welcome on the start screen: the paragraph says it is chat only and what needs the desktop app, and no chip offers analysing an app or running a test', () => {
+  const page = fakePage(), win = { localStorage: new Mem(), document: page.doc };
+  boot(win);
+  const text = page.hero.textContent, chipTexts = page.chips.map((c) => c.textContent);
+  return /browser version/i.test(text) && /chat/i.test(text) && /desktop app/i.test(text) && !DESKTOP_WORDS.test(text)
+    && chipTexts.length === 3 && chipTexts.every((t) => t.length > 5 && t.length <= 80 && !DESKTOP_WORDS.test(t)) && new Set(chipTexts).size === 3;
+});
+check('boot leaves the start screen as it is when a real __TAURI__ is there', () => {
+  const page = fakePage(), before = JSON.stringify([page.hero, page.chips]), win = { __TAURI__: { core: {} }, localStorage: new Mem(), document: page.doc };
+  return boot(win) === false && JSON.stringify([page.hero, page.chips]) === before;
+});
+check('boot changes the start screen when the page has not finished loading only after DOMContentLoaded', () => {
+  const page = fakePage('loading'), before = page.hero.textContent, win = { localStorage: new Mem(), document: page.doc };
+  boot(win);
+  const same1 = page.hero.textContent === before, fn = (page.listeners.find((l) => l[0] === 'DOMContentLoaded') || [])[1];
+  if (typeof fn === 'function') fn();
+  return same1 && typeof fn === 'function' && /browser version/i.test(page.hero.textContent);
+});
+check('boot copes with a start screen that has no paragraph or fewer chips: the parts that exist are changed, nothing throws', () => {
+  const page = fakePage(); page.doc.querySelector = () => null; page.doc.querySelectorAll = (sel) => (sel === '#chips .chip' ? page.chips.slice(0, 1) : []);
+  const win = { localStorage: new Mem(), document: page.doc };
+  return boot(win) === true && !DESKTOP_WORDS.test(page.chips[0].textContent) && /REA/.test(page.chips[1].textContent);
 });
 check('boot when the browser refuses its storage: still installs, and every chat command says why in words, nothing is lost silently', async () => {
   const win = {}; Object.defineProperty(win, 'localStorage', { get() { throw new Error('storage is blocked'); } });
