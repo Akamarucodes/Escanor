@@ -36,7 +36,7 @@ export async function chatAgent(o) {
   if (wasStopped()) return stopped();
 
   var history = trimHistory(o.messages, HISTORY_BUDGET_BYTES);
-  var prompt = promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster !== false);
+  var prompt = promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true);
   var models = modelsFor(o.provider, history);
 
   for (var i = 0; i < models.length; i++) {

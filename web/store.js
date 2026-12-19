@@ -1,7 +1,7 @@
 /* Store for the web version (P83): the chats, the open tabs and the settings of the browser build, kept in localStorage. The desktop app keeps them in
    SQLite (src-tauri/src/store.rs); the window code was written against those answers, so this store gives the same shapes:
      loadState()  { chats: newest first, each { id, title, msgs: oldest first, each { r, t, steps, ev } }, open: [ids], active: id | null }
-     ids are whole numbers that are never used again, a deleted chat leaves the open tabs, "master" is on until it is switched off.
+     ids are whole numbers that are never used again, a deleted chat leaves the open tabs, "master" is off until it is switched on (as in the desktop app).
    What a browser needs on top of that:
    - Nothing is cached. Every call reads the data again, so two tabs of the page share one set of chats.
    - A change is made on a fresh copy and written once; if the browser refuses the write (storage full, blocked) the call throws and nothing has changed.
@@ -127,7 +127,7 @@ export function createWebStore(opts) {
   }
 
   /* ---- settings ---- */
-  function getCallMaster() { return read().meta.call_master !== false; }
+  function getCallMaster() { return read().meta.call_master === true; }
   function setCallMaster(on) {
     if (typeof on !== "boolean") throw new Error("The master switch must be on or off.");
     var data = read(); data.meta.call_master = on; write(data);
