@@ -115,10 +115,10 @@ check('deleting a chat before any tabs were saved leaves tabs empty and does not
 });
 
 // ---------- settings ----------
-check('"master" is on until it is switched off, and the choice is kept either way', () => {
+check('"master" is off until it is switched on (as in the desktop app), and the choice is kept either way', () => {
   const { store } = fresh();
-  const first = store.getCallMaster(); store.setCallMaster(false); const off = store.getCallMaster(); store.setCallMaster(true);
-  return first === true && off === false && store.getCallMaster() === true;
+  const first = store.getCallMaster(); store.setCallMaster(true); const on = store.getCallMaster(); store.setCallMaster(false);
+  return first === false && on === true && store.getCallMaster() === false;
 });
 check('setCallMaster takes a boolean only', () => msg(() => fresh().store.setCallMaster('yes')) !== null);
 check('the provider is Gemini until another is chosen; the choice is kept', () => {

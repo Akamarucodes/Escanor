@@ -99,11 +99,11 @@ check('chats: create, rename, add a message, set the tabs, load, delete; the ans
   const first = await invoke('delete_chat', { id }), second = await invoke('delete_chat', { id });
   return id === 1 && st.chats.length === 1 && st.chats[0].title === 'Renamed' && st.chats[0].msgs[0].t === 'hello' && same(st.open, [1]) && st.active === 1 && first === true && second === false && same((await invoke('load_state')).chats, []);
 });
-check('the master switch: on at first, set off and on again', async () => {
+check('the master switch: off at first, set on and off again', async () => {
   const { invoke } = setup();
-  const a = await invoke('get_call_master'); await invoke('set_call_master', { on: false });
-  const b = await invoke('get_call_master'); await invoke('set_call_master', { on: true });
-  return a === true && b === false && (await invoke('get_call_master')) === true;
+  const a = await invoke('get_call_master'); await invoke('set_call_master', { on: true });
+  const b = await invoke('get_call_master'); await invoke('set_call_master', { on: false });
+  return a === false && b === true && (await invoke('get_call_master')) === false;
 });
 check('providers: the list says which is selected and which has a key; choosing one changes it; a made-up one is refused in words', async () => {
   const { invoke } = setup();

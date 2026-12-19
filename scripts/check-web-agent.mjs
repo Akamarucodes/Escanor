@@ -116,6 +116,11 @@ check('the pieces are given while the answer is still arriving, not after it is 
   await p;
   return early && same(texts(events), ['first', 'second']);
 });
+check('with no master switch given the prompt that is sent has no master in it (off unless switched on)', async () => {
+  const r = await run([okResponse([gText('x'), gEnd])], { callMaster: undefined });
+  const sys = JSON.parse(r.calls[0].init.body).messages[0];
+  return sys.role === 'system' && sys.content === promptForPersona(WEB_SYSTEM_PROMPT, false) && !/master/i.test(sys.content);
+});
 check('with the master switch off the prompt that is sent has no master in it', async () => {
   const r = await run([okResponse([gText('x'), gEnd])], { callMaster: false });
   const sys = JSON.parse(r.calls[0].init.body).messages[0];
