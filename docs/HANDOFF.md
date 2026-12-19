@@ -22,8 +22,8 @@ This repo is built by Sahil with help from two Claude accounts (free plan each).
 | Task | Owner | Branch | State |
 |---|---|---|---|
 | p123 live voice (Gemini Live API): p123a protocol `src-tauri/src/live.rs` | Claude A | `p123-live-voice` | DONE on branch: red 23d9018, green fde2b7d, macOS CI green (1080 tests). Not merged. |
-| p123b Rust WebSocket transport `src-tauri/src/live_cmd.rs` (new deps tokio, tokio-tungstenite) | Claude A | `p123-live-voice` | DONE on branch: red fc51247, green 7c44a09 (Linux cargo 1107/0/7, JS gate 102 steps, 17 of 18 mutants killed); macOS CI run 50288658762 on 7c44a09 pending. Not merged. |
-| p123c page side: mic capture, Web Audio playback, barge-in, Live button | Claude A | `p123-live-voice` | after p123b |
+| p123b Rust WebSocket transport `src-tauri/src/live_cmd.rs` (new deps tokio, tokio-tungstenite) | Claude A | `p123-live-voice` | DONE on branch: red fc51247, green 7c44a09 (Linux cargo 1107/0/7, 17 of 18 mutants killed); macOS CI run 50288658762 success (cargo 1115/0/7). Not merged. |
+| p123c page side: `src/live-audio.js`, `live-play.js`, `live-ctl.js`, `live-chat.js`, Live button | Claude A | `p123-live-voice` | DONE on branch: red 54f46be, red 2 1b4fe44, green e5ba02a; Linux JS gate 107 steps; macOS CI run 50453579515 success (gate 109 steps, cargo 1115/0/7); JS mutants 34 of 35 killed, 1 equivalent; real page in headless Chrome with fake mic. Waiting for Sahil's merge script proof and on-device check. Not merged. |
 | Web version (client-only static site): p84 chat core, p85 shim/build | FREE | from `p83-web-store` (p83 red cfa7dd9, green fafbb8c, unmerged) | not started |
 | ETA overlay (`p9-eta`, `p9-eta-js`) | FREE | parked | parked |
 
@@ -31,3 +31,4 @@ This repo is built by Sahil with help from two Claude accounts (free plan each).
 - `main` = f1e0b3d (p122 hands-free loop 1f1e512 plus this file; installed app = 1f1e512). Version 0.3.4. Branch `p123-live-voice` already contains f1e0b3d, so it can fast-forward into main.
 - Live API facts measured on Sahil's Mac with his key: models `gemini-3.8-live` (default) and `gemini-3.1-flash-live-preview` both open; `responseModalities` goes inside `setup.generationConfig`; speech out is 24 kHz 16-bit PCM; `serverContent.interrupted` signals barge-in. Probe: `scripts/probes/probe-live.mjs`.
 - Linux Rust recipe: apt update, then install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev pkg-config build-essential; stub `/usr/bin/sandbox-exec` (skip -p/-f/-D args, exec the command) and a `kill` wrapper; env `RUSTUP_TOOLCHAIN=stable-x86_64-unknown-linux-gnu CARGO_TARGET_DIR=/tmp/target`; run `cd src-tauri && cargo test --lib --locked`, and `node scripts/check-all.mjs` for the gate.
+- Live mode, what is NOT verified yet (needs Sahil's Mac): a real Google session opened by the Rust side (only a local WebSocket server was tested), text versus binary frames from Google, echo and self-interruption on speakers, echo cancellation in WKWebView, latency with his voice, whether Live understands his speech better than Whisper, free-tier billing. Live mode is voice only: no tool calls and no Allow cards.
