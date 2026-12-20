@@ -8,10 +8,10 @@
 
    This build never deletes anything. It writes into a folder that does not exist yet or is empty, and refuses any other folder (a finished build included),
    so it can never remove what someone keeps there. Without a folder argument it makes a new one named after the time under dist-web/. It also refuses the
-   repository, the folders that hold it, and anything inside it except dist-web. */
+   repository, the folders that hold it, and anything inside it except dist-web, judged by where the path really leads (links are followed). */
 
-import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, copyFileSync, statSync } from "node:fs";
-import { resolve, join, dirname, sep } from "node:path";
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, copyFileSync, statSync, lstatSync, realpathSync } from "node:fs";
+import { resolve, join, dirname, basename, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PROVIDERS } from "./providers.js";
 
@@ -43,10 +43,28 @@ function walk(dir) {
 
 function refuse(out, why) { return new Error("Refusing to build into " + out + ": " + why); }
 
+/* The real place a path leads to: every link on it is followed, and the parts that do not exist yet are added as written. Without this a link
+   inside a new folder's path (a folder that points into src/, say) would pass the checks below and then write into the repository. */
+function real(p, asked) {
+  var rest = [], cur = p;
+  for (;;) {
+    var found = true;
+    try { lstatSync(cur); } catch (e) { found = false; }
+    if (found) break;
+    var up = dirname(cur);
+    if (up === cur) break;
+    rest.unshift(basename(cur)); cur = up;
+  }
+  var base;
+  try { base = realpathSync(cur); } catch (e) { throw refuse(asked, "a link on its path points nowhere."); }
+  return rest.length ? join.apply(null, [base].concat(rest)) : base;
+}
+
 function checkOutput(root, out) {
-  var allowed = join(root, "dist-web");
-  if (out === root || root.startsWith(out + sep)) throw refuse(out, "that is the repository or a folder that holds it.");
-  if (out.startsWith(root + sep) && out !== allowed && !out.startsWith(allowed + sep)) throw refuse(out, "inside the repository only dist-web is allowed.");
+  var realRoot = real(root, out), realOut = real(out, out);
+  var allowed = join(realRoot, "dist-web");
+  if (realOut === realRoot || realRoot.startsWith(realOut + sep)) throw refuse(out, "that is the repository or a folder that holds it.");
+  if (realOut.startsWith(realRoot + sep) && realOut !== allowed && !realOut.startsWith(allowed + sep)) throw refuse(out, "inside the repository only dist-web is allowed.");
   if (existsSync(out)) {
     if (!statSync(out).isDirectory()) throw refuse(out, "it is a file.");
     if (readdirSync(out).length > 0) throw refuse(out, "it is not empty. The build never deletes anything: give a new or empty folder.");

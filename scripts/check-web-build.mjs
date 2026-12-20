@@ -132,7 +132,7 @@ check('R7: a link to the repository itself, or to a folder that holds it, is ref
   const toRepo = msg(() => buildWeb({ root, out: linkTo(root, 'link-repo') }));
   const toParent = msg(() => buildWeb({ root, out: linkTo(dirname(root), 'link-parent') }));
   const underRepoLink = msg(() => buildWeb({ root, out: join(linkTo(root, 'link-repo2'), 'web', 'x') }));
-  return [toRepo, toParent, underRepoLink].every((m) => m !== null && /refusing/i.test(m)) && same(repoFiles(), before) && !existsSync(join(root, 'web', 'x'));
+  return [toRepo, toParent].every((m) => m !== null && /refusing/i.test(m) && /holds it/i.test(m)) && underRepoLink !== null && /refusing/i.test(underRepoLink) && same(repoFiles(), before) && !existsSync(join(root, 'web', 'x'));
 });
 check('R7: a repository path given through a link is still recognised: src/ is refused, dist-web is allowed', () => {
   const rl = linkTo(root, 'root-link');
@@ -140,6 +140,17 @@ check('R7: a repository path given through a link is still recognised: src/ is r
   const good = join(tmp, 'ok-via-root-link');
   const m = msg(() => buildWeb({ root: rl, out: good }));
   return bad !== null && /refusing/i.test(bad) && !existsSync(join(root, 'src', 'viaroot')) && m === null && existsSync(join(good, 'index.html'));
+});
+check('R7: dist-web stays allowed when the repository is reached through a link', () => {
+  const rl = linkTo(root, 'root-link-dist'), dist = join(root, 'dist-web'), existed = existsSync(dist);
+  const target = join(dist, 'r7-test-' + process.pid);
+  try {
+    const m = msg(() => buildWeb({ root: rl, out: join(rl, 'dist-web', 'r7-test-' + process.pid) }));
+    return m === null && existsSync(join(target, 'index.html'));
+  } finally {
+    rmSync(target, { recursive: true, force: true });
+    if (!existed) rmSync(dist, { recursive: true, force: true });
+  }
 });
 check('R7: a link to a new or empty folder outside the repository is fine and gets the whole site', () => {
   const target = join(tmp, 'real-target'); mkdirSync(target);
@@ -152,6 +163,12 @@ check('R7: the refusal of a linked folder says it in words, and the folder that 
   const asked = join(l, 'again');
   const m = msg(() => buildWeb({ root, out: asked }));
   return m !== null && m.includes(asked) && /inside the repository/i.test(m);
+});
+
+check('R7: a link that points nowhere on the way to the output folder is refused in words, and nothing is made behind it', () => {
+  const l = linkTo(join(root, 'src', 'not-there-yet'), 'link-dangling');
+  const m = msg(() => buildWeb({ root, out: join(l, 'site') }));
+  return m !== null && /refusing/i.test(m) && /points nowhere/i.test(m) && !existsSync(join(root, 'src', 'not-there-yet')) && repoFiles()[0] === walk(join(root, 'src')).length;
 });
 
 // ---------- how it is run ----------
