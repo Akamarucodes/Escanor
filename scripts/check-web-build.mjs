@@ -3,7 +3,7 @@
 // build into a temporary folder. The page differs from the desktop one in exactly two places: a Content-Security-Policy that lets the page talk to the two
 // providers and nothing else, and the boot script that installs the shim before src/main.js runs. Also here: every command the window code uses must be one the shim
 // answers, so a new desktop command cannot silently break the browser version.
-import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { resolve, join, dirname, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -117,6 +117,41 @@ check('the repository, src/, web/ and design/ are never taken as the output fold
   const s0 = sizes();
   const refused = [root, join(root, 'src'), join(root, 'web'), join(root, 'design'), join(root, 'src', 'fonts'), join(root, 'newfolder'), dirname(root)].map((o) => msg(() => buildWeb({ root, out: o })));
   return refused.every((m) => m !== null && /refusing/i.test(m)) && same(sizes(), s0) && existsSync(join(root, 'package.json')) && !existsSync(join(root, 'newfolder'));
+});
+
+// ---------- a link cannot smuggle the output into the repository (review R7) ----------
+const linkTo = (target, name) => { const l = join(tmp, name); symlinkSync(target, l); return l; };
+const repoFiles = () => [walk(join(root, 'src')).length, walk(join(root, 'web')).length, walk(join(root, 'scripts')).length];
+check('R7: a folder reached through a link into src/ is refused, and nothing is written into src/', () => {
+  const before = repoFiles(), l = linkTo(join(root, 'src'), 'link-src');
+  const m = msg(() => buildWeb({ root, out: join(l, 'newbuild') }));
+  return m !== null && /refusing/i.test(m) && same(repoFiles(), before) && !existsSync(join(root, 'src', 'newbuild'));
+});
+check('R7: a link to the repository itself, or to a folder that holds it, is refused as the output folder', () => {
+  const before = repoFiles();
+  const toRepo = msg(() => buildWeb({ root, out: linkTo(root, 'link-repo') }));
+  const toParent = msg(() => buildWeb({ root, out: linkTo(dirname(root), 'link-parent') }));
+  const underRepoLink = msg(() => buildWeb({ root, out: join(linkTo(root, 'link-repo2'), 'web', 'x') }));
+  return [toRepo, toParent, underRepoLink].every((m) => m !== null && /refusing/i.test(m)) && same(repoFiles(), before) && !existsSync(join(root, 'web', 'x'));
+});
+check('R7: a repository path given through a link is still recognised: src/ is refused, dist-web is allowed', () => {
+  const rl = linkTo(root, 'root-link');
+  const bad = msg(() => buildWeb({ root: rl, out: join(root, 'src', 'viaroot') }));
+  const good = join(tmp, 'ok-via-root-link');
+  const m = msg(() => buildWeb({ root: rl, out: good }));
+  return bad !== null && /refusing/i.test(bad) && !existsSync(join(root, 'src', 'viaroot')) && m === null && existsSync(join(good, 'index.html'));
+});
+check('R7: a link to a new or empty folder outside the repository is fine and gets the whole site', () => {
+  const target = join(tmp, 'real-target'); mkdirSync(target);
+  const l = linkTo(target, 'link-ok');
+  buildWeb({ root, out: join(l, 'site') });
+  return existsSync(join(target, 'site', 'index.html')) && existsSync(join(target, 'site', 'web', 'boot.js'));
+});
+check('R7: the refusal of a linked folder says it in words, and the folder that was refused is the one that was asked for', () => {
+  const l = linkTo(join(root, 'web'), 'link-web');
+  const asked = join(l, 'again');
+  const m = msg(() => buildWeb({ root, out: asked }));
+  return m !== null && m.includes(asked) && /inside the repository/i.test(m);
 });
 
 // ---------- how it is run ----------
