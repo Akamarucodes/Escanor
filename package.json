@@ -124,7 +124,8 @@
     "check:universal": "node scripts/check-universal.mjs",
     "check:perm-ui": "node scripts/check-perm-ui.mjs",
     "check:perm-ctl": "node scripts/check-perm-ctl.mjs",
-    "check:perm-wiring": "node scripts/check-perm-wiring.mjs"
+    "check:perm-wiring": "node scripts/check-perm-wiring.mjs",
+    "check:web-pages": "node scripts/check-web-pages.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
