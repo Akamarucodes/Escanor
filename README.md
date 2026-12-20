@@ -135,6 +135,23 @@ npm run check:readme
 
 Every other `npm run check:*` script in `package.json` is a JavaScript check; the Rust build must also give no warnings (`bash scripts/check-rust-warnings.sh`).
 
+## Web version
+
+A browser version of Escanor lives in `web/`. It is a plain static site (`node web/build.mjs <new or empty folder>` writes it) and `.github/workflows/web-pages.yml` can put it on GitHub Pages. It is a smaller app than the desktop one: only Gemini and Claude are offered, and OpenAI stays desktop-only.
+
+- **Your keys stay in your browser.** A key you type is kept in this browser's local storage on this device (not encrypted) and is sent only to the provider you chose.
+- **The page loads only its own files and talks only to the two provider hosts named in its CSP.** The content-security policy (CSP) is a meta tag that `web/build.mjs` writes into the page. It allows the page's own files, `data:` and `blob:` images, and connections to `https://generativelanguage.googleapis.com` and `https://api.anthropic.com`, and nothing else.
+- **No tools, no speech and no Live voice.** The model is given no tools, so there is no Allow card and no analysis, file or sandbox access. Speaking, the microphone, voice setup and Live voice are refused with the command named, and a message with a picture is refused.
+- **What has been tried.** A browser request to Gemini's OpenAI-compatible address worked from `http://localhost:8080` in Chrome (a test by the author). No other address has been tried, and neither has the Claude provider: on 2026-12-02 a browser preflight to Claude's OpenAI-compatible layer was refused and one to Anthropic's own Messages address was accepted, which is the address the page uses, but no Claude chat has been run from a browser. So a page served from a `github.io` address is unproven until the deployed page has been run.
+
+### Putting it on GitHub Pages
+
+The workflow has one trigger, `workflow_dispatch`: nothing is published by a push or on a schedule, only when someone starts it by hand (the Actions tab, Web version on GitHub Pages, Run workflow). GitHub shows that button only when the workflow file is on the default branch. Before the first run, set Settings > Pages > Build and deployment > Source to GitHub Actions.
+
+The workflow builds with `node web/build.mjs`, uploads the folder and deploys it with the official Pages actions, each pinned to a commit. It uses no secret. The build job has `contents: read`; only the deploy job has `pages: write` and `id-token: write`. The deploy job shows the address of the site, which is not known in advance. `scripts/check-web-pages.mjs` (`npm run check:web-pages`) holds the workflow and this section to those rules.
+
+As of 2026-12-20 the workflow has not been run on GitHub. Its build step was run on Linux with the pinned Node and wrote 66 files, none of them hidden; the upload and deploy steps are unverified until someone has run it.
+
 ## Project layout
 
 | Folder | What it is |
