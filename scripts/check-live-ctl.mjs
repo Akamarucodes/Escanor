@@ -244,6 +244,87 @@ await check('it can be started again after it ended, with a fresh turn and no le
   return s.live.isOn() && s.log.saved.length === before + 1 && savedText(s).endsWith('u:new') && s.log.invokes.filter(([c]) => c === 'live_start').length === 2;
 });
 
+/* ---- review findings R1 and R6 (docs/review-p126.md, verified by Claude A) ---- */
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function deferred() { let res, rej; const promise = new Promise((a, b) => { res = a; rej = b; }); return { promise, res, rej }; }
+const callsOf = (s, ...names) => s.log.invokes.map(([c]) => c).filter((c) => names.includes(c));
+
+await check('R1: Live on, off and on again while the first start is still connecting: the second live_start waits until the first has settled', async () => {
+  const d1 = deferred(), d2 = deferred(), queue = [d1, d2];
+  const s = setup({ liveStart: () => queue.shift().promise });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  const startsWhileFirstPending = callsOf(s, 'live_start').length;
+  d1.res('gemini-3.8-live'); await settle();
+  return startsWhileFirstPending === 1 && callsOf(s, 'live_start').length === 2;
+});
+await check('R1: the stop for the first (stale) session is sent before the second live_start, and nothing stops the second conversation', async () => {
+  const d1 = deferred(), d2 = deferred(), queue = [d1, d2];
+  const s = setup({ liveStart: () => queue.shift().promise });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  d1.res('gemini-3.8-live'); await settle();
+  d2.res('gemini-3.8-live'); await settle();
+  s.emit({ kind: 'ready', model: 'm', output_rate: 24000 }); await settle();
+  /* start, the stop from toggling it off, the stale session's stop, start; and no stop after the last start */
+  return same(callsOf(s, 'live_start', 'live_stop'), ['live_start', 'live_stop', 'live_stop', 'live_start']) && s.live.state() === 'on';
+});
+await check('R1: a first start that fails does not hold the second one back', async () => {
+  const d1 = deferred(), d2 = deferred(), queue = [d1, d2];
+  const s = setup({ liveStart: () => queue.shift().promise });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  d1.rej('no connection'); await settle();
+  return callsOf(s, 'live_start').length === 2 && s.live.state() === 'starting';
+});
+await check('R1: a start that is ended again while it waits for the earlier one never calls live_start at all', async () => {
+  const d1 = deferred(), queue = [d1, deferred()];
+  const s = setup({ liveStart: () => queue.shift().promise });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  d1.res('gemini-3.8-live'); await settle();
+  return callsOf(s, 'live_start').length === 1 && s.live.state() === 'off';
+});
+await check('R1: one plain start and end is as before: one live_start, one live_stop (ended while connecting)', async () => {
+  const d1 = deferred(), s = setup({ liveStart: () => d1.promise });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  d1.res('gemini-3.8-live'); await settle();
+  return same(callsOf(s, 'live_start', 'live_stop'), ['live_start', 'live_stop', 'live_stop']) && s.live.state() === 'off';
+});
+
+const NOT_RUNNING = 'Live voice is not running.';
+await check('R6: a mic piece answered "not running" ends the run, and Google\'s close reason that arrives just after replaces that bare text', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject(NOT_RUNNING) : undefined) });
+  s.mic(4800); await settle();
+  const first = s.last(), stateAfter = s.live.state();
+  s.emit({ kind: 'closed', message: 'Check the Gemini API key and its limits.' }); await settle();
+  return /not running/.test(first) && stateAfter === 'off' && s.last() === 'LIVE ENDED: Check the Gemini API key and its limits.';
+});
+await check('R6: if no close reason ever comes, the "not running" text stays and live_stop was sent once', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject(NOT_RUNNING) : undefined) });
+  s.mic(4800); await settle();
+  return /not running/.test(s.last()) && callsOf(s, 'live_stop').length === 1 && s.live.state() === 'off';
+});
+await check('R6: another failure of a mic piece keeps its own text; a later close does not replace it', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject('The live connection is too slow to take more audio.') : undefined) });
+  s.mic(4800); await settle();
+  s.emit({ kind: 'closed', message: 'The live conversation ended.' }); await settle();
+  return /too slow/.test(s.last()) && !/conversation ended/.test(s.last());
+});
+await check('R6: when the person ends Live, a late close from the app does not write into the status line', async () => {
+  const s = await running();
+  s.live.toggle(); await settle();
+  const before = s.log.status.length;
+  s.emit({ kind: 'closed', message: 'The live conversation ended.' }); await settle();
+  return s.log.status.length === before && s.last() === '';
+});
+await check('R6: a close for an old run does not touch a newer run', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject(NOT_RUNNING) : undefined) });
+  const oldChannel = s.log.channel;
+  s.mic(4800); await settle();
+  s.live.toggle(); await settle(); /* a new run starts and is ready */
+  s.emit({ kind: 'ready', model: 'm', output_rate: 24000 }); await settle();
+  const status = s.last();
+  oldChannel.onmessage({ kind: 'closed', message: 'Check the Gemini API key and its limits.' }); await settle();
+  return s.last() === status && s.live.state() === 'on';
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
