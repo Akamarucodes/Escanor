@@ -222,7 +222,15 @@ enum Step {
 
 /// Runs one open conversation: passes what the page sends to the service and what the service sends to `emit`,
 /// until the conversation ends for any reason; the last thing emitted is always `Closed`.
-pub async fn pump<S>(mut ws: WebSocketStream<S>, mut rx: mpsc::Receiver<Outgoing>, key: &str, emit: &mut (dyn FnMut(LiveView) + Send))
+pub async fn pump<S>(ws: WebSocketStream<S>, rx: mpsc::Receiver<Outgoing>, key: &str, emit: &mut (dyn FnMut(LiveView) + Send))
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    pump_with(ws, rx, key, emit, SEND_TIMEOUT).await
+}
+
+/// `pump` with the time one outgoing message may take to leave given by the caller (tests use a short one).
+pub async fn pump_with<S>(mut ws: WebSocketStream<S>, mut rx: mpsc::Receiver<Outgoing>, key: &str, emit: &mut (dyn FnMut(LiveView) + Send), send_timeout: Duration)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -251,7 +259,7 @@ where
                     }
                 }
             }
-            Step::FromPage(Some(Outgoing::Text(text))) => match tokio::time::timeout(SEND_TIMEOUT, ws.send(Message::text(text))).await {
+            Step::FromPage(Some(Outgoing::Text(text))) => match tokio::time::timeout(send_timeout, ws.send(Message::text(text))).await {
                 Ok(Ok(())) => {}
                 _ => break LOST.to_string(),
             },
@@ -263,14 +271,6 @@ where
         }
     };
     emit(LiveView::Closed { message: ending });
-}
-
-/// `pump` with the time one outgoing message may take to leave given by the caller (tests use a short one).
-pub async fn pump_with<S>(_ws: WebSocketStream<S>, _rx: mpsc::Receiver<Outgoing>, _key: &str, _emit: &mut (dyn FnMut(LiveView) + Send), _send_timeout: Duration)
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-{
-    todo!("p131: pump with a send timeout the caller chooses")
 }
 
 /// The page sends a piece of the microphone (base64 of 16 kHz 16-bit PCM).
