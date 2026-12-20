@@ -22,6 +22,7 @@ import { explainMicError } from "./mic.js";
 import { noChatMessage } from "./failure.js";
 
 var STATUS_MAX = 120;
+var NOT_RUNNING = "Live voice is not running."; /* the text of live_cmd.rs NOT_RUNNING */
 
 function reason(e) {
   var t = typeof e === "string" ? e : e && e.message ? e.message : String(e);
@@ -31,6 +32,8 @@ function reason(e) {
 export function createLive(o) {
   var state = "off";
   var run = null; /* the conversation in progress (or being opened) */
+  var opening = Promise.resolve(); /* settles when the last live_start (and the stop of a session that opened too late) is done: starts go one at a time */
+  var bare = null; /* the run that ended because the app said "not running": Google's close reason, if it follows, replaces that bare text */
 
   /* saves what has been said so far in this turn: first what the person said, then the answer */
   function flush(r) {
@@ -60,7 +63,12 @@ export function createLive(o) {
     r.uplink.push(block).forEach(function (piece) {
       var sent;
       try { sent = o.invoke("live_audio", { pcmBase64: piece }); } catch (e) { sent = Promise.reject(e); }
-      Promise.resolve(sent).catch(function (e) { if (run === r) end("LIVE ENDED: " + reason(e), true); });
+      Promise.resolve(sent).catch(function (e) {
+        if (run !== r) return;
+        var why = reason(e);
+        end("LIVE ENDED: " + why, true);
+        if (why === NOT_RUNNING) bare = r; /* the app only knows the session is gone; Google's reason may still be on its way */
+      });
     });
   }
 
@@ -87,11 +95,14 @@ export function createLive(o) {
     var chat = o.chat();
     if (!chat) { o.setStatus(noChatMessage()); return; }
     var r = { chat: chat, u: "", b: "", titled: false, audio: null, player: null, uplink: null };
-    run = r; state = "starting";
+    run = r; state = "starting"; bare = null;
     o.lock(true); o.stopSpeech(); o.cancelMic(); o.handsfreeOff(); o.button.setPressed(true);
     o.world.mode = "processing"; o.setStatus("CONNECTING...");
     var channel = o.channel();
-    channel.onmessage = function (ev) { if (run === r) onEvent(r, ev); };
+    channel.onmessage = function (ev) {
+      if (run === r) { onEvent(r, ev); return; }
+      if (bare === r && ev && ev.kind === "closed") { bare = null; o.setStatus("LIVE ENDED: " + ev.message); } /* the reason behind "not running" */
+    };
     o.openAudio(function (block) { if (run === r && state === "on") sendBlock(r, block); }).then(function (audio) {
       if (run !== r) { audio.close(); return null; } /* ended while the microphone was being opened */
       r.audio = audio; r.uplink = createUplink(audio.rate);
@@ -99,9 +110,16 @@ export function createLive(o) {
         onStart: function () { if (run === r && state === "on") o.world.mode = "speaking"; },
         onIdle: function () { if (run === r && state === "on") o.world.mode = "listening"; }
       });
-      return Promise.resolve(o.invoke("live_start", { onEvent: channel })).then(function () {
-        if (run !== r) { Promise.resolve(o.invoke("live_stop")).catch(function (e) { o.log("live_stop failed", e); }); } /* ended while connecting: end the session that opened */
-      }, function (e) { if (run === r) end("LIVE: " + reason(e), false); });
+      /* live_start calls go one at a time: a start (and the stop for a session that opened after its run ended) must be finished
+         before the next run starts, or that stop would end the new conversation */
+      var mine = opening.then(function () {
+        if (run !== r) return null; /* ended while it waited for the earlier start: never connect */
+        return Promise.resolve(o.invoke("live_start", { onEvent: channel })).then(function () {
+          if (run !== r) { return Promise.resolve(o.invoke("live_stop")).catch(function (e) { o.log("live_stop failed", e); }); } /* ended while connecting: end the session that opened */
+        }, function (e) { if (run === r) end("LIVE: " + reason(e), false); });
+      });
+      opening = mine.then(function () {}, function () {});
+      return mine;
     }, function (e) { if (run === r) end(explainMicError(e), false); })
       .catch(function (e) { o.log("live start failed", e); if (run === r) end("LIVE ERROR: " + reason(e), true); });
   }

@@ -325,6 +325,35 @@ await check('R6: a close for an old run does not touch a newer run', async () =>
   return s.last() === status && s.live.state() === 'on';
 });
 
+await check('R1: the second live_start also waits for the stop of the stale session to be answered, not only for it to be sent', async () => {
+  const d1 = deferred(), d2 = deferred(), queue = [d1, d2], stop2 = deferred();
+  let stops = 0;
+  const s = setup({ liveStart: () => queue.shift().promise, invoke: (cmd) => { if (cmd === 'live_stop') { stops++; if (stops === 2) return stop2.promise; } return undefined; } });
+  s.live.toggle(); await settle(); s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  d1.res('gemini-3.8-live'); await settle();
+  const before = callsOf(s, 'live_start').length; /* the stale stop has been sent but not answered */
+  stop2.res(true); await settle();
+  return before === 1 && stops === 2 && callsOf(s, 'live_start').length === 2;
+});
+await check('R6: a close that arrives after the next run was started and ended again does not write into the status line', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject(NOT_RUNNING) : undefined) });
+  const oldChannel = s.log.channel;
+  s.mic(4800); await settle();
+  s.live.toggle(); await settle(); /* run 2 starts */
+  s.live.toggle(); await settle(); /* and the person ends it */
+  const before = s.log.status.length;
+  oldChannel.onmessage({ kind: 'closed', message: 'Check the Gemini API key and its limits.' }); await settle();
+  return s.log.status.length === before && s.last() === '';
+});
+await check('R6: Google\'s close reason replaces the bare text once: a second close changes nothing', async () => {
+  const s = await running({ invoke: (cmd) => (cmd === 'live_audio' ? Promise.reject(NOT_RUNNING) : undefined) });
+  s.mic(4800); await settle();
+  s.emit({ kind: 'closed', message: 'Check the Gemini API key and its limits.' }); await settle();
+  const before = s.log.status.length;
+  s.emit({ kind: 'closed', message: 'The live conversation ended.' }); await settle();
+  return s.log.status.length === before && s.last() === 'LIVE ENDED: Check the Gemini API key and its limits.';
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
