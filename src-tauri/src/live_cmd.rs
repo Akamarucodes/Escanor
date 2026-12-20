@@ -265,6 +265,14 @@ where
     emit(LiveView::Closed { message: ending });
 }
 
+/// `pump` with the time one outgoing message may take to leave given by the caller (tests use a short one).
+pub async fn pump_with<S>(_ws: WebSocketStream<S>, _rx: mpsc::Receiver<Outgoing>, _key: &str, _emit: &mut (dyn FnMut(LiveView) + Send), _send_timeout: Duration)
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    todo!("p131: pump with a send timeout the caller chooses")
+}
+
 /// The page sends a piece of the microphone (base64 of 16 kHz 16-bit PCM).
 pub fn send_audio(sessions: &LiveSessions, pcm_base64: &str) -> Result<(), String> {
     let message = live::audio_message(pcm_base64)?;
@@ -837,6 +845,81 @@ mod tests {
         });
         assert!(saw_close.load(Ordering::SeqCst), "the service never got a close frame");
         assert_eq!(views, vec![ended()]);
+    }
+
+    /// A conversation whose service stops reading right after setup, so a big enough outgoing message can never leave the socket.
+    async fn stalled_conversation(send_timeout: Duration, outgoing: Vec<Outgoing>) -> (Vec<LiveView>, Duration) {
+        let url = serve(1, |_, mut ws| async move {
+            let _ = next_json(&mut ws).await;
+            say(&mut ws, ok_setup()).await;
+            tokio::time::sleep(Duration::from_secs(20)).await; /* never reads again */
+        })
+        .await;
+        let (ws, _) = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
+        let (tx, rx) = mpsc::channel(QUEUE_LEN);
+        for o in outgoing {
+            tx.send(o).await.unwrap();
+        }
+        let mut views = Vec::new();
+        let started = std::time::Instant::now();
+        let finished = tokio::time::timeout(Duration::from_secs(8), pump_with(ws, rx, KEY, &mut |v| views.push(v), send_timeout)).await;
+        assert!(finished.is_ok(), "the pump was still stuck after 8 s: a stalled send was not given up");
+        drop(tx);
+        (views, started.elapsed())
+    }
+
+    #[test]
+    fn a_send_that_cannot_leave_the_socket_ends_the_conversation_as_lost_after_the_send_limit() {
+        run(async {
+            let huge = Outgoing::Text("a".repeat(48 * 1024 * 1024));
+            let (views, took) = stalled_conversation(Duration::from_millis(200), vec![huge]).await;
+            assert_eq!(views, vec![LiveView::Closed { message: "The live connection was lost.".into() }]);
+            assert!(took >= Duration::from_millis(200), "it gave up before the limit: {took:?}");
+            assert!(took < Duration::from_secs(4), "it waited far longer than the limit: {took:?}");
+        });
+    }
+
+    #[test]
+    fn a_stalled_send_is_given_up_on_without_showing_the_key_or_asking_the_service() {
+        run(async {
+            let huge = Outgoing::Text(format!("{}{}", KEY, "b".repeat(48 * 1024 * 1024)));
+            let (views, _) = stalled_conversation(Duration::from_millis(100), vec![huge]).await;
+            assert_eq!(views.len(), 1, "{views:?}");
+            assert!(!format!("{views:?}").contains(KEY), "the key must not be shown");
+        });
+    }
+
+    #[test]
+    fn messages_that_do_leave_in_time_are_not_cut_short_by_the_send_limit() {
+        run(async {
+            let url = serve(1, |_, mut ws| async move {
+                let _ = next_json(&mut ws).await;
+                say(&mut ws, ok_setup()).await;
+                let first = next_json(&mut ws).await;
+                assert_eq!(first, json!({"realtimeInput": {"audioStreamEnd": true}}));
+                say(&mut ws, audio_frame("QUJD")).await;
+                ws.close(None).await.ok();
+            })
+            .await;
+            let (ws, _) = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
+            let (tx, rx) = mpsc::channel(QUEUE_LEN);
+            tx.send(Outgoing::Text(json!({"realtimeInput": {"audioStreamEnd": true}}).to_string())).await.unwrap();
+            let mut views = Vec::new();
+            pump_with(ws, rx, KEY, &mut |v| views.push(v), Duration::from_secs(5)).await;
+            drop(tx);
+            assert!(matches!(views.first(), Some(LiveView::Audio { .. })), "{views:?}");
+            assert!(matches!(views.last(), Some(LiveView::Closed { .. })), "{views:?}");
+        });
+    }
+
+    #[test]
+    fn pump_is_pump_with_and_the_ten_second_send_limit() {
+        let source = include_str!("live_cmd.rs");
+        let start = source.find("pub async fn pump<S>").expect("pump must exist");
+        let end = source[start..].find("pub async fn pump_with").map(|i| start + i).expect("pump_with must follow pump");
+        let body = &source[start..end];
+        assert!(body.contains("pump_with(ws, rx, key, emit, SEND_TIMEOUT)"), "pump must hand its work to pump_with with SEND_TIMEOUT");
+        assert_eq!(SEND_TIMEOUT, Duration::from_secs(10));
     }
 
     #[test]
