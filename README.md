@@ -146,7 +146,7 @@ A browser version of Escanor lives in `web/`. It is a plain static site (`node w
 
 ### Putting it on GitHub Pages
 
-The workflow has one trigger, `workflow_dispatch`: nothing is published by a push or on a schedule, only when someone starts it by hand (the Actions tab, Web version on GitHub Pages, Run workflow). GitHub shows that button only when the workflow file is on the default branch. Before the first run, set Settings > Pages > Build and deployment > Source to GitHub Actions.
+The workflow has one trigger, `workflow_dispatch`: nothing is published by a push or on a schedule, only when someone starts it by hand (the Actions tab, Web version on GitHub Pages, Run workflow). GitHub documents that button as present when the workflow file is on the default branch. Before the first run, set Settings > Pages > Build and deployment > Source to GitHub Actions.
 
 The workflow builds with `node web/build.mjs`, uploads the folder and deploys it with the official Pages actions, each pinned to a commit. It uses no secret. The build job has `contents: read`; only the deploy job has `pages: write` and `id-token: write`. The deploy job shows the address of the site, which is not known in advance. `scripts/check-web-pages.mjs` (`npm run check:web-pages`) holds the workflow and this section to those rules.
 
