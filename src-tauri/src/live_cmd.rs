@@ -849,6 +849,17 @@ mod tests {
 
     /// A conversation whose service stops reading right after setup, so a big enough outgoing message can never leave the socket.
     async fn stalled_conversation(send_timeout: Duration, outgoing: Vec<Outgoing>) -> (Vec<LiveView>, Duration) {
+        let (tx, rx) = mpsc::channel(QUEUE_LEN);
+        for o in outgoing {
+            tx.send(o).await.unwrap();
+        }
+        let result = stalled_pump(send_timeout, rx).await;
+        drop(tx);
+        result
+    }
+
+    /// The same, for a queue the caller made (for instance with `LiveSessions`, so `begin` and `stop` are the real ones).
+    async fn stalled_pump(send_timeout: Duration, rx: mpsc::Receiver<Outgoing>) -> (Vec<LiveView>, Duration) {
         let url = serve(1, |_, mut ws| async move {
             let _ = next_json(&mut ws).await;
             say(&mut ws, ok_setup()).await;
@@ -856,16 +867,16 @@ mod tests {
         })
         .await;
         let (ws, _) = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
-        let (tx, rx) = mpsc::channel(QUEUE_LEN);
-        for o in outgoing {
-            tx.send(o).await.unwrap();
-        }
         let mut views = Vec::new();
         let started = std::time::Instant::now();
         let finished = tokio::time::timeout(Duration::from_secs(8), pump_with(ws, rx, KEY, &mut |v| views.push(v), send_timeout)).await;
         assert!(finished.is_ok(), "the pump was still stuck after 8 s: a stalled send was not given up");
-        drop(tx);
         (views, started.elapsed())
+    }
+
+    /// A message too big to ever leave a socket whose other end does not read.
+    fn huge() -> Outgoing {
+        Outgoing::Text("a".repeat(48 * 1024 * 1024))
     }
 
     #[test]
@@ -886,6 +897,47 @@ mod tests {
             let (views, _) = stalled_conversation(Duration::from_millis(100), vec![huge]).await;
             assert_eq!(views.len(), 1, "{views:?}");
             assert!(!format!("{views:?}").contains(KEY), "the key must not be shown");
+        });
+    }
+
+    // ----- Stop while a send is stalled (p134) -----
+
+    #[test]
+    fn a_stop_queued_behind_a_stalled_send_ends_the_conversation_at_once_as_a_normal_stop() {
+        run(async {
+            let (views, took) = stalled_conversation(Duration::from_secs(3), vec![huge(), Outgoing::Stop]).await;
+            assert_eq!(views, vec![ended()], "Stop must end the conversation as a normal stop, not as a lost connection");
+            assert!(took < Duration::from_secs(1), "Stop waited {took:?}: for the send limit, or for a goodbye frame behind the stalled send");
+        });
+    }
+
+    #[test]
+    fn a_stop_that_cannot_join_a_full_queue_still_ends_a_stalled_conversation_at_once() {
+        run(async {
+            let sessions = LiveSessions::new();
+            let (_id, rx) = sessions.begin();
+            sessions.send(huge()).unwrap();
+            for _ in 1..QUEUE_LEN {
+                sessions.send(Outgoing::Text("x".to_string())).unwrap();
+            }
+            assert!(sessions.send(Outgoing::Text("x".to_string())).is_err(), "the queue must be full for this test");
+            assert!(sessions.stop(), "a conversation was running");
+            let (views, took) = stalled_pump(Duration::from_secs(3), rx).await;
+            assert_eq!(views, vec![ended()], "a closed queue behind a stalled send must end it as a normal stop");
+            assert!(took < Duration::from_secs(1), "the closed queue was noticed only after {took:?}");
+        });
+    }
+
+    #[test]
+    fn a_conversation_replaced_while_its_send_is_stalled_ends_at_once() {
+        run(async {
+            let sessions = LiveSessions::new();
+            let (_old, rx) = sessions.begin();
+            sessions.send(huge()).unwrap();
+            let (_new, _new_rx) = sessions.begin(); /* replaces the first: its queue closes */
+            let (views, took) = stalled_pump(Duration::from_secs(3), rx).await;
+            assert_eq!(views, vec![ended()], "a closed queue behind a stalled send must end it as a normal stop");
+            assert!(took < Duration::from_secs(1), "the closed queue was noticed only after {took:?}");
         });
     }
 
