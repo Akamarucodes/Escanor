@@ -191,7 +191,11 @@ export function checkDocs({ readme, security, changelog }) {
     ...both('says the keys stay in the visitor\'s browser', /\bkeys? (?:you \w+ )?(?:stay|stays|remain|remains|are kept|is kept)\b[^.]*\bbrowser\b/i),
     ...both('says the page loads only its own files and the two provider hosts named in its CSP', /(?=[^]*\bown files\b)(?=[^]*\btwo provider hosts\b)(?=[^]*\bCSP\b)/i),
     ...both('says there are no tools, no speech and no Live voice', /\bno tools\b[^.]*\bno speech\b[^.]*\bno Live voice\b/i),
-    ...both('says a github.io page is untested until the deployed page has been tried', /github\.io[^]*\b(?:unproven|untested)\b|\b(?:unproven|untested)\b[^]*github\.io/i),
+    // p139: the deployed page has been tried (once, by the author), so the docs must say that much and no more, and must stop calling it unproven.
+    ...both('says the deployed page at akamarucodes.github.io/Escanor was tried by the author on 2026-12-21 and that the browser and its version were not recorded', /(?=[^]*2026-12-21)(?=[^]*akamarucodes\.github\.io\/Escanor)(?=[^]*\bnot recorded\b)/),
+    ...both('does not still call the github.io page unproven or untested', { test: (t) => !/github\.io`?\s+(?:(?:page|address)\s+)?is\s+(?:unproven|untested)/i.test(t) }),
+    ...both('says no Claude chat has been run from a browser', /no Claude chat has been run from a browser/i),
+    ['README "Web version" says the preflight to Gemini with the origin https://akamarucodes.github.io was measured on 2026-12-21 and that origin was allowed', /preflight/i.test(r) && /2026-12-21/.test(r) && /\bGemini\b/.test(r) && /https:\/\/akamarucodes\.github\.io\b/.test(r) && /\ballowed\b/.test(r)],
     ['README "Web version" says what was tested: Gemini\'s OpenAI-compatible address from http://localhost:8080 in Chrome', /localhost:8080/.test(r) && /\bChrome\b/.test(r) && /OpenAI-compatible/.test(r)],
     ['README "Web version" says the workflow is started by hand, only runs once it is on the default branch, and needs Settings > Pages > Source: GitHub Actions', /\bby hand\b/i.test(r) && /\bdefault branch\b/i.test(r) && /\bSettings\b/.test(r) && /\bGitHub Actions\b/.test(r) && /web-pages\.yml/.test(r)],
     ['SECURITY.md "Web version" says a meta policy cannot carry frame-ancestors', /frame-ancestors/.test(s) && /\bmeta\b/i.test(s)],
@@ -286,6 +290,8 @@ export function runAll() {
   checks.push(...checkDocs(docs));
   const gone = checkDocs({ ...docs, readme: '', changelog: '' }).filter((c) => !c[1]).map((c) => c[0]);
   checks.push(['self-test: a README without the section and a CHANGELOG without the bullet are caught', gone.includes('README.md has a "Web version" section') && gone.includes('CHANGELOG.md Unreleased has an Added bullet for the GitHub Pages workflow')]);
+  const stale = checkDocs({ ...docs, readme: '## Web version\n\nA page served from a `github.io` address is unproven until the deployed page has been run.\n', security: '## Web version\n\n- **A `github.io` page is unproven.** Tried only from localhost.\n' }).filter((c) => !c[1]).map((c) => c[0]);
+  checks.push(['self-test: the old "github.io page is unproven" wording is caught in the README and in SECURITY.md', ['README', 'SECURITY.md'].every((f) => stale.includes(`${f} "Web version" does not still call the github.io page unproven or untested`) && stale.includes(`${f} "Web version" says the deployed page at akamarucodes.github.io/Escanor was tried by the author on 2026-12-21 and that the browser and its version were not recorded`))]);
   checks.push(['package.json lists this check as check:web-pages', pkg.scripts['check:web-pages'] === 'node scripts/check-web-pages.mjs']);
   return checks;
 }
