@@ -291,7 +291,17 @@ export function runAll() {
   const gone = checkDocs({ ...docs, readme: '', changelog: '' }).filter((c) => !c[1]).map((c) => c[0]);
   checks.push(['self-test: a README without the section and a CHANGELOG without the bullet are caught', gone.includes('README.md has a "Web version" section') && gone.includes('CHANGELOG.md Unreleased has an Added bullet for the GitHub Pages workflow')]);
   const stale = checkDocs({ ...docs, readme: '## Web version\n\nA page served from a `github.io` address is unproven until the deployed page has been run.\n', security: '## Web version\n\n- **A `github.io` page is unproven.** Tried only from localhost.\n' }).filter((c) => !c[1]).map((c) => c[0]);
+  const staleUntested = checkDocs({ ...docs, readme: '## Web version\n\nA page served from a `github.io` address is untested until the deployed page has been run.\n', security: '## Web version\n\n- **A `github.io` page is untested.** Tried only from localhost.\n' }).filter((c) => !c[1]).map((c) => c[0]);
+  checks.push(['self-test: the old "github.io page is untested" wording is caught in the README and in SECURITY.md', ['README', 'SECURITY.md'].every((f) => staleUntested.includes(`${f} "Web version" does not still call the github.io page unproven or untested`))]);
   checks.push(['self-test: the old "github.io page is unproven" wording is caught in the README and in SECURITY.md', ['README', 'SECURITY.md'].every((f) => stale.includes(`${f} "Web version" does not still call the github.io page unproven or untested`) && stale.includes(`${f} "Web version" says the deployed page at akamarucodes.github.io/Escanor was tried by the author on 2026-12-21 and that the browser and its version were not recorded`))]);
+  // p139: every fact the statements need is needed: take each one out of each document and the statement must fail.
+  const needs = [
+    ['says the deployed page at akamarucodes.github.io/Escanor was tried by the author on 2026-12-21 and that the browser and its version were not recorded', ['2026-12-21', 'DATE'], ['akamarucodes.github.io/Escanor', 'ADDRESS'], ['not recorded', 'kept']],
+    ['says no Claude chat has been run from a browser', ['no Claude chat has been run from a browser', 'Claude works']],
+  ];
+  const needed = (name, key, ...swaps) => swaps.every(([from, to]) => docs[key].includes(from) && checkDocs({ ...docs, [key]: docs[key].replaceAll(from, to) }).some((c) => !c[1] && c[0].endsWith(name)));
+  checks.push(['self-test: each fact of the "tried once" and "no Claude chat" statements is needed in the README and in SECURITY.md', needs.every(([name, ...swaps]) => ['readme', 'security'].every((key) => needed(name, key, ...swaps)))]);
+  checks.push(['self-test: the README preflight statement needs its date, the word allowed, the origin and the name Gemini', [['2026-12-21', 'DATE'], ['allowed', 'seen'], ['https://akamarucodes.github.io', 'ORIGIN'], ['Gemini', 'Model']].every(([from, to]) => checkDocs({ ...docs, readme: docs.readme.replaceAll(from, to) }).some((c) => !c[1] && c[0].includes('preflight to Gemini')))]);
   checks.push(['package.json lists this check as check:web-pages', pkg.scripts['check:web-pages'] === 'node scripts/check-web-pages.mjs']);
   return checks;
 }
