@@ -186,6 +186,7 @@ export function createWebStore(opts) {
     getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,
     keySaved: keySaved, saveKey: saveKey, removeKey: removeKey, loadKey: loadKey,
     keyStatus: keyStatus, saveSelectedKey: saveSelectedKey, removeSelectedKey: removeSelectedKey,
+    addChats: function () { throw new Error("p136 is not built yet"); }, exportChats: function () { throw new Error("p136 is not built yet"); },
     /* the browser build runs no tools, so these two lists of the desktop app are always empty */
     listAnalyses: function () { return []; }, listActions: function () { return []; },
     defaultProviderId: DEFAULT_PROVIDER_ID

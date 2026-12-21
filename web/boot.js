@@ -44,6 +44,9 @@ export function showWebWelcome(doc) {
   for (var i = 0; i < chips.length && i < WEB_WELCOME.chips.length; i++) chips[i].textContent = WEB_WELCOME.chips[i];
 }
 
+/* p136, RED stage: not built yet. */
+export function addBackupBox() { return null; }
+
 function adaptPage(doc) { hideDesktopOnly(doc); showWebWelcome(doc); }
 
 function hideWhenReady(doc) {
