@@ -13,13 +13,14 @@ This is a list of checks that Claude cannot run, because they need your Mac, you
 
 | Check | What it is about | Needs |
 |---|---|---|
-| 1. Live restart | Live starts one conversation, also after a cancel | The new desktop app that `merge-p133.sh` builds (the fix changes the desktop app, so the installed older app may not have it) |
+| 1. Live restart | Live starts one conversation, also after a cancel | The desktop app built from `main` and installed with `install-app.sh` (the fix p132 changes the desktop app; the app installed before 2026-12-21 is the older 0.3.4 build and does not have it) |
 | 2. Talk over the end | The voice stops when you speak at the end of a long answer | Any desktop app with Live |
 | 3. Speaker test | Escanor does not hear itself through your speakers | Any desktop app with Live |
 | 4. Probe | What Google's Live service sends when you interrupt | Terminal on your Mac, Node 22 or newer |
-| 5. GitHub Pages | The web version works from its public address | Chrome, and the workflow merged into `main` |
+| 5. GitHub Pages | The web version works from its public address | Chrome. Done once on 2026-12-21, see check 5 |
+| 6. Case of a path | The web build refuses to write into the repository when the folder is spelled in other letters | Terminal on your Mac (a disk that ignores case, the macOS default) |
 
-Sahil: add your install steps here (how you install the desktop app and how you tell which build is installed). They are not recorded in the repository.
+How the desktop app is installed (added by Claude A, 2026-12-21): `install-app.sh`, a script that is not in the repository (Claude A publishes it on its own branch and gives you the paste command with its checksum). It needs your escanor folder on `main` with no unsaved change to the app code, builds the universal app when there is no build newer than the last app-code change, saves the old app (a zip it opens and compares) and the database, installs through a temporary copy, opens the app, and prints a PROOF SUMMARY that names the commit it installed (`main = ...`), the version and the checksums, ending with `ALL STEPS PASSED`. It also prints how to put the old app back. To tell which build is installed later, look for that PROOF SUMMARY: the version number alone does not change between commits.
 
 ## What you need for checks 1 to 3 (desktop Live)
 
@@ -103,9 +104,11 @@ How to read it (for Claude): the line "speaking over the model" says whether Goo
 
 ## Check 5: the web version on GitHub Pages
 
+Status: done once. On 2026-12-21 Sahil turned Pages on, ran the workflow and reported that the page at https://akamarucodes.github.io/Escanor/ is live and works with his Gemini key. Not recorded: the browser and version, the exact answer, and whether the key was removed afterwards (step 8 below). The measured answer to Google's browser question (the CORS preflight) is in `merge-p127.sh`'s output of the same day: Google allowed the origin `https://akamarucodes.github.io`. Repeat the steps only after a change to `web/` or to the workflow.
+
 Why: the only browser test so far was from `http://localhost:8080` in Chrome, and a real Gemini answer streamed in. A public GitHub Pages address is a different origin, and nobody has tried it. The page can only work there if Google allows it, so this is the real test.
 
-Before you start (once): in the repository on GitHub open Settings > Pages > Build and deployment, and set Source to GitHub Actions. The workflow must already be merged into `main` (after `merge-p127.sh`), because GitHub shows the Run workflow button for a workflow that is on the default branch.
+Before you start (once): in the repository on GitHub open Settings > Pages > Build and deployment, and set Source to GitHub Actions. The workflow is on `main` since `merge-p127.sh`, which GitHub needs before it shows the Run workflow button.
 
 Steps:
 1. In the repository open the Actions tab, pick "Web version on GitHub Pages" in the list on the left, press Run workflow, keep the branch `main`, press the green Run workflow button.
@@ -120,6 +123,22 @@ Steps:
 We hope to see: an answer that streams in, like on `localhost:8080`.
 
 Paste back: the address of the page (it has no secret in it), your browser and its version (Chrome > About Google Chrome), and either the answer you got or the exact error text from the page and the red console lines. If `merge-p127.sh` printed `preflight` lines on your Mac, paste those too.
+
+## Check 6: a folder spelled in other letters (review finding F5 of docs/review-p135.md)
+
+Why: `web/build.mjs` refuses to build into the repository, except into `dist-web`, but it compares the two paths as text. Claude B read the code and thinks that on a disk that ignores case, which is the macOS default, the same folder written in capital letters is not seen as the repository and the build writes into it. Nobody could run it: Claude's machine has no such disk. If this is true, the fix is small (Claude A would write it test first); if it is not true, nothing changes.
+
+Steps (Terminal, inside the Escanor folder, the one that has `package.json`):
+1. Run: `node web/build.mjs "$(pwd | tr 'a-z' 'A-Z')/src/zz-case-check"`
+2. Read what it printed, then run `git status --short`.
+
+We hope to see: a line that starts with `Refusing to build into`, and `git status --short` showing nothing new.
+
+Report as the problem we are looking for: the build prints a list of files or no error, and `git status --short` shows `?? src/zz-case-check/`. If that happens do not delete anything: paste both outputs and Claude tells you what to remove.
+
+If it says `EACCES`, `EROFS`, `permission denied` or `read-only file system` (it tried to make a folder `/USERS` at the top of the disk), your disk tells the two spellings apart, so the finding does not apply to your Mac: say so.
+
+Paste back: the exact text the build printed and the output of `git status --short`.
 
 ## Not on this list
 

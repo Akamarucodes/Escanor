@@ -80,3 +80,17 @@ Read in full and parsed as YAML; `check-web-pages.mjs` passes 64/64 and the JS g
 - CORS from a `github.io` origin to Google (the faked answer ignores it).
 - Anything on the Mac: real Live audio, case-insensitive paths (F5), Safari or Firefox.
 - The two scratch scripts for F1 and F3 are not in the repository; the F1 step above and the F2 edit are enough to repeat them.
+
+## Claude A's verdicts (2026-12-21)
+
+Each finding was reproduced or read again against main `5264f5e` before this was written.
+
+| Finding | Verdict | What happened |
+|---|---|---|
+| F1 | confirmed, fixed | Reproduced: an `actions/github-script` step, a local action, a checkout of another repository or ref all left the check at 0 failures. p138 (RED `7476cf2`, GREEN `8aceea9`): only checkout, setup-node, upload-pages-artifact and deploy-pages may be used, each only with its own inputs, and no `env:` anywhere. |
+| F2 | confirmed, fixed | Reproduced with the second `node-version` of `ci.yml` changed. p138: every `node-version` line of `ci.yml` must equal the one the site is built with, the workflow has exactly one, and a missing `ci.yml` fails. |
+| F3 | confirmed, quoted `false` fixed | `persist-credentials: 'false'` and `"false"` now pass. `run: |` holding the build command and `runs-on: ubuntu-24.04` still fail on purpose: the check names the exact build line and `ubuntu-latest`, and its labels say so. |
+| F4 | agreed, p134 dropped | `stop()` frees the slot at once and the page does not wait for `live_stop` (`src/live-ctl.js` `end()`), so only the closing of the WebSocket lags, by at most 10 s (the send limit) plus 2 s (the goodbye). Not worth the design trap described here. If it is ever done, this finding's test (a peer that never reads, 256 more messages, then `sessions.stop()`) is the one to write first. |
+| F5 | open, needs the Mac | Not reproducible here: the sandbox cannot make a disk that ignores case (tmpfs `casefold` and an ext4 `casefold` loop mount were both refused by the kernel). No fix without proof. Check 6 of `docs/ON-DEVICE-CHECKS.md` lets Sahil run it safely. A candidate fix, not verified: `realpathSync.native`, which returns the canonical letter case of the parts that exist. |
+
+The areas B found nothing in (A to D) were not repeated, except that Claude A had already built the page under a `/Escanor/` subpath in headless Chrome (61 requests, all answered, none outside the folder, no script error).
