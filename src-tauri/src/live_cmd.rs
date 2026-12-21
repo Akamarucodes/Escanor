@@ -11,6 +11,7 @@ use crate::live::{self, LiveEvent};
 use futures_util::future::{select, Either};
 use futures_util::{SinkExt, StreamExt};
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -140,7 +141,8 @@ impl LiveSessions {
     }
 
     /// Asks the running conversation to end. False when none is running. The slot is freed either way: if the queue is so
-    /// full that Stop cannot join it, closing the queue ends the pump as soon as it has sent what is already waiting.
+    /// full that Stop cannot join it, closing the queue ends the pump as soon as it has taken out what is already waiting
+    /// (a send that cannot leave the socket does not hold that up: `send_watching_page`).
     pub fn stop(&self) -> bool {
         let Some(active) = self.slot().take() else { return false };
         let _ = active.tx.try_send(Outgoing::Stop);
@@ -229,15 +231,67 @@ where
     pump_with(ws, rx, key, emit, SEND_TIMEOUT).await
 }
 
+/// How one outgoing message ended.
+enum Sent {
+    Done,
+    Lost,
+    Stopped,
+}
+
+/// Sends one message, giving up after `send_timeout`. While it is on its way the page can still hand the pump things, and
+/// a Stop (or a closed queue) must not wait behind a send that cannot leave the socket. So the queue is read meanwhile:
+/// a Stop or a closed queue ends the wait at once, and messages taken out are kept in `waiting`, in order, to go out next.
+/// At most QUEUE_LEN are kept; beyond that the queue is left alone, fills up, and tells the page it is too slow.
+async fn send_watching_page<S>(
+    ws: &mut WebSocketStream<S>,
+    rx: &mut mpsc::Receiver<Outgoing>,
+    waiting: &mut VecDeque<String>,
+    text: String,
+    send_timeout: Duration,
+) -> Sent
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut sending = std::pin::pin!(tokio::time::timeout(send_timeout, ws.send(Message::text(text))));
+    loop {
+        let from_page = {
+            let from_page = async {
+                if waiting.len() >= QUEUE_LEN {
+                    std::future::pending::<Option<Outgoing>>().await
+                } else {
+                    rx.recv().await
+                }
+            };
+            let from_page = std::pin::pin!(from_page);
+            match select(sending.as_mut(), from_page).await {
+                Either::Left((Ok(Ok(())), _)) => return Sent::Done,
+                Either::Left(_) => return Sent::Lost,
+                Either::Right((command, _)) => command,
+            }
+        };
+        match from_page {
+            Some(Outgoing::Text(next)) => waiting.push_back(next),
+            Some(Outgoing::Stop) | None => return Sent::Stopped,
+        }
+    }
+}
+
 /// `pump` with the time one outgoing message may take to leave given by the caller (tests use a short one).
 pub async fn pump_with<S>(mut ws: WebSocketStream<S>, mut rx: mpsc::Receiver<Outgoing>, key: &str, emit: &mut (dyn FnMut(LiveView) + Send), send_timeout: Duration)
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let mut waiting: VecDeque<String> = VecDeque::new();
     let ending = loop {
         let step = {
             let from_service = ws.next();
-            let from_page = rx.recv();
+            /* what `send_watching_page` already took out of the queue goes first (it never waits, so a cancelled poll loses nothing) */
+            let from_page = async {
+                match waiting.pop_front() {
+                    Some(text) => Some(Outgoing::Text(text)),
+                    None => rx.recv().await,
+                }
+            };
             let from_service = std::pin::pin!(from_service);
             let from_page = std::pin::pin!(from_page);
             match select(from_service, from_page).await {
@@ -259,9 +313,11 @@ where
                     }
                 }
             }
-            Step::FromPage(Some(Outgoing::Text(text))) => match tokio::time::timeout(send_timeout, ws.send(Message::text(text))).await {
-                Ok(Ok(())) => {}
-                _ => break LOST.to_string(),
+            Step::FromPage(Some(Outgoing::Text(text))) => match send_watching_page(&mut ws, &mut rx, &mut waiting, text, send_timeout).await {
+                Sent::Done => {}
+                Sent::Lost => break LOST.to_string(),
+                /* no goodbye frame: the socket behind a send that has not left is the one that cannot take it (it would wait 2 s more) */
+                Sent::Stopped => break live::close_explanation(1000, "", key),
             },
             Step::FromPage(Some(Outgoing::Stop)) | Step::FromPage(None) => {
                 let goodbye = Message::Close(Some(CloseFrame { code: CloseCode::Normal, reason: "".into() }));
@@ -938,6 +994,112 @@ mod tests {
             let (views, took) = stalled_pump(Duration::from_secs(3), rx).await;
             assert_eq!(views, vec![ended()], "a closed queue behind a stalled send must end it as a normal stop");
             assert!(took < Duration::from_secs(1), "the closed queue was noticed only after {took:?}");
+        });
+    }
+
+    #[test]
+    fn a_stalled_send_with_messages_behind_it_still_ends_as_lost_only_after_the_send_limit() {
+        run(async {
+            let mut outgoing = vec![huge()];
+            outgoing.extend((0..3).map(|_| Outgoing::Text("x".to_string())));
+            let (views, took) = stalled_conversation(Duration::from_millis(300), outgoing).await;
+            assert_eq!(views, vec![LiveView::Closed { message: "The live connection was lost.".into() }]);
+            assert!(took >= Duration::from_millis(300), "it gave up before the limit: {took:?}");
+            assert!(took < Duration::from_secs(4), "it waited far longer than the limit: {took:?}");
+        });
+    }
+
+    #[test]
+    fn messages_taken_out_while_a_send_is_on_its_way_still_leave_in_order_after_it() {
+        run(async {
+            let got = Arc::new(Mutex::new(Vec::<String>::new()));
+            let sink = got.clone();
+            let url = serve(1, move |_, mut ws| {
+                let sink = sink.clone();
+                async move {
+                    let _ = next_json(&mut ws).await;
+                    say(&mut ws, ok_setup()).await;
+                    tokio::time::sleep(Duration::from_millis(500)).await; /* the big message is on its way meanwhile */
+                    for _ in 0..3 {
+                        match ws.next().await {
+                            Some(Ok(Message::Text(t))) if t.as_str().len() > 100 => sink.lock().unwrap().push(format!("big, {} bytes", t.as_str().len())),
+                            Some(Ok(Message::Text(t))) => sink.lock().unwrap().push(t.as_str().to_string()),
+                            other => panic!("unexpected: {other:?}"),
+                        }
+                    }
+                    ws.send(close(1000, "")).await.unwrap();
+                }
+            })
+            .await;
+            let (ws, _) = open(|_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
+            let (tx, rx) = mpsc::channel(QUEUE_LEN);
+            let big = 15 * 1024 * 1024; /* more than the socket buffers hold, less than one frame may be */
+            tx.send(Outgoing::Text("b".repeat(big))).await.unwrap();
+            tx.send(Outgoing::Text("first".to_string())).await.unwrap();
+            tx.send(Outgoing::Text("second".to_string())).await.unwrap();
+            let mut views = Vec::new();
+            let finished = tokio::time::timeout(Duration::from_secs(8), pump_with(ws, rx, KEY, &mut |v| views.push(v), Duration::from_secs(5))).await;
+            assert!(finished.is_ok(), "the pump did not end");
+            drop(tx);
+            assert_eq!(*got.lock().unwrap(), vec![format!("big, {big} bytes"), "first".to_string(), "second".to_string()]);
+            assert_eq!(views, vec![ended()]);
+        });
+    }
+
+    #[test]
+    fn a_stop_behind_a_message_that_leaves_in_time_still_gets_it_out_and_then_a_close_frame() {
+        run(async {
+            let seen = Arc::new(Mutex::new(Vec::<&'static str>::new()));
+            let sink = seen.clone();
+            let outgoing = vec![Outgoing::Text(live::audio_end_message()), Outgoing::Stop];
+            let views = conversation(outgoing, move |mut ws| {
+                let sink = sink.clone();
+                async move {
+                    while let Some(Ok(m)) = ws.next().await {
+                        match m {
+                            Message::Text(_) => sink.lock().unwrap().push("message"),
+                            Message::Close(_) => {
+                                sink.lock().unwrap().push("close");
+                                break;
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            })
+            .await;
+            for _ in 0..40 {
+                if seen.lock().unwrap().len() >= 2 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            assert_eq!(*seen.lock().unwrap(), vec!["message", "close"]);
+            assert_eq!(views, vec![ended()]);
+        });
+    }
+
+    #[test]
+    fn while_a_send_is_stalled_the_pump_keeps_at_most_one_more_queue_of_messages() {
+        run(async {
+            let sessions = LiveSessions::new();
+            let (_id, rx) = sessions.begin();
+            sessions.send(huge()).unwrap();
+            let mut accepted = 1;
+            let pump = stalled_pump(Duration::from_secs(3), rx);
+            let page = async {
+                tokio::time::sleep(Duration::from_millis(300)).await; /* the pump is stuck in the send by now */
+                for _ in 0..3 * QUEUE_LEN {
+                    if sessions.send(Outgoing::Text("x".to_string())).is_err() {
+                        break;
+                    }
+                    accepted += 1;
+                    tokio::task::yield_now().await; /* lets the pump take the message out */
+                }
+            };
+            let _ = futures_util::future::join(pump, page).await;
+            assert!(accepted > 1 + QUEUE_LEN, "the pump took nothing out while it waited for the send: {accepted} accepted");
+            assert!(accepted <= 1 + 2 * QUEUE_LEN, "the pump keeps more than a queue of messages for itself: {accepted} accepted");
         });
     }
 
