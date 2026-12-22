@@ -124,21 +124,9 @@ We hope to see: an answer that streams in, like on `localhost:8080`.
 
 Paste back: the address of the page (it has no secret in it), your browser and its version (Chrome > About Google Chrome), and either the answer you got or the exact error text from the page and the red console lines. If `merge-p127.sh` printed `preflight` lines on your Mac, paste those too.
 
-## Check 6: a folder spelled in other letters (review finding F5 of docs/review-p135.md)
+## Check 6: answered, nothing for you to do
 
-Why: `web/build.mjs` refuses to build into the repository, except into `dist-web`, but it compares the two paths as text. Claude B read the code and thinks that on a disk that ignores case, which is the macOS default, the same folder written in capital letters is not seen as the repository and the build writes into it. Nobody could run it: Claude's machine has no such disk. If this is true, the fix is small (Claude A would write it test first); if it is not true, nothing changes.
-
-Steps (Terminal, inside the Escanor folder, the one that has `package.json`):
-1. Run: `node web/build.mjs "$(pwd | tr 'a-z' 'A-Z')/src/zz-case-check"`
-2. Read what it printed, then run `git status --short`.
-
-We hope to see: a line that starts with `Refusing to build into`, and `git status --short` showing nothing new.
-
-Report as the problem we are looking for: the build prints a list of files or no error, and `git status --short` shows `?? src/zz-case-check/`. If that happens do not delete anything: paste both outputs and Claude tells you what to remove.
-
-If it says `EACCES`, `EROFS`, `permission denied` or `read-only file system` (it tried to make a folder `/USERS` at the top of the disk), your disk tells the two spellings apart, so the finding does not apply to your Mac: say so.
-
-Paste back: the exact text the build printed and the output of `git status --short`.
+Review finding F5 (the web build and a folder spelled in other letters) was reproduced on the macOS machine of CI, whose disk ignores case like yours, and fixed by p143. `scripts/check-web-build.mjs` now tests it on every Mac run.
 
 ## Not on this list
 
