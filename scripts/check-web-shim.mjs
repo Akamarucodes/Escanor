@@ -256,7 +256,7 @@ check('boot installs a shim over the browser\'s localStorage: a chat made throug
 check('boot leaves a real __TAURI__ alone', () => { const real = { core: {} }, win = { __TAURI__: real, localStorage: new Mem() }; return boot(win) === false && win.__TAURI__ === real; });
 /* A pretend page for the "desktop only" controls: elements in page order, each with an id (or none, for a heading), a tag and an inline style, found by id. */
 function fakePage(readyState) {
-  const order = [['h3', 'api'], ['div', 'keyBox'], ['h3', 'voice'], ['div', 'voiceBox'], ['h3', 'persona'], ['div', 'personabox'], ['input', 'personaMaster'], ['h3', 'perm'], ['div', 'permBox'], ['h3', 'setup'], ['div', 'setupBox'], ['h3', 'activity'], ['div', 'actionLog'], ['button', 'mic'], ['button', 'handsfree'], ['button', 'live'], ['button', 'send'], ['textarea', 'input']];
+  const order = [['h3', 'api'], ['div', 'keyBox'], ['h3', 'voice'], ['div', 'voiceBox'], ['h3', 'persona'], ['div', 'personabox'], ['input', 'personaMaster'], ['h3', 'perm'], ['div', 'permBox'], ['h3', 'setup'], ['div', 'setupBox'], ['h3', 'activity'], ['div', 'actionLog'], ['button', 'mic'], ['button', 'live'], ['button', 'send'], ['textarea', 'input']];
   const els = order.map(([tag, id]) => ({ tagName: tag.toUpperCase(), id: tag === 'h3' ? '' : id, name: id, style: { display: '' }, previousElementSibling: null }));
   els.forEach((e, i) => { e.previousElementSibling = i > 0 ? els[i - 1] : null; });
   const listeners = [];
@@ -266,8 +266,8 @@ function fakePage(readyState) {
     querySelector: (sel) => (sel === '.hero p' ? hero : null), querySelectorAll: (sel) => (sel === '#chips .chip' ? chips : []) };
   return { doc, els, listeners, hero, chips, hidden: () => els.filter((e) => e.style.display === 'none').map((e) => e.name) };
 }
-const DESKTOP_ONLY = ['voice', 'voiceBox', 'perm', 'permBox', 'setup', 'setupBox', 'activity', 'actionLog', 'mic', 'handsfree', 'live'];
-check('boot hides what only the desktop app can do: the mic, hands-free and Live buttons, and the Voice, Permissions, Voice setup and Activity boxes with their headings', () => {
+const DESKTOP_ONLY = ['voice', 'voiceBox', 'perm', 'permBox', 'setup', 'setupBox', 'activity', 'actionLog', 'mic', 'live'];
+check('boot hides what only the desktop app can do: the mic and Live buttons, and the Voice, Permissions, Voice setup and Activity boxes with their headings', () => {
   const page = fakePage(), win = { localStorage: new Mem(), document: page.doc };
   return boot(win) === true && same(page.hidden().sort(), DESKTOP_ONLY.slice().sort());
 });

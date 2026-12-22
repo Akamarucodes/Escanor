@@ -14,7 +14,7 @@ const int16Count = (b64) => Buffer.from(b64, 'base64').length / 2;
 
 function setup(opts = {}) {
   const w = { busy: !!opts.busy, chat: opts.noChat ? undefined : { id: 7, title: 'New chat', msgs: [] }, world: { mode: 'idle' } };
-  const log = { invokes: [], locks: [], status: [], pressed: [], saved: [], titles: [], stops: 0, cancels: 0, handsfreeOff: 0, closed: 0, opened: 0, pushed: [], cleared: 0, order: [] };
+  const log = { invokes: [], locks: [], status: [], pressed: [], saved: [], titles: [], stops: 0, cancels: 0, closed: 0, opened: 0, pushed: [], cleared: 0, order: [] };
   const hook = { micError: opts.micError || null, liveStart: opts.liveStart || (() => Promise.resolve('gemini-3.8-live')), invoke: opts.invoke || null };
   let blockFn = null;
   const player = { push: (d) => { log.pushed.push(d); }, clear: () => { log.cleared++; }, playing: () => false };
@@ -41,7 +41,6 @@ function setup(opts = {}) {
     autoTitle: (chat, text) => { log.titles.push(text); },
     stopSpeech: () => { log.stops++; },
     cancelMic: () => { log.cancels++; },
-    handsfreeOff: () => { log.handsfreeOff++; },
     log: () => {},
   });
   const emit = (ev) => log.channel.onmessage(ev);
@@ -72,12 +71,12 @@ await check('with no chat open it does not start and says so', async () => {
   s.live.toggle(); await settle();
   return s.log.opened === 0 && s.log.invokes.length === 0 && /CHAT/.test(s.last());
 });
-await check('starting locks the chat, stops speech, a mic take and hands-free, presses the button and says it is connecting', async () => {
+await check('starting locks the chat, stops speech and a mic take, presses the button and says it is connecting', async () => {
   const s = setup();
   s.live.toggle();
-  const at = { locks: s.log.locks.join(), stops: s.log.stops, cancels: s.log.cancels, hf: s.log.handsfreeOff, pressed: s.log.pressed.join(), state: s.live.state(), status: s.last() };
+  const at = { locks: s.log.locks.join(), stops: s.log.stops, cancels: s.log.cancels, pressed: s.log.pressed.join(), state: s.live.state(), status: s.last() };
   await settle();
-  return at.locks === 'true' && at.stops === 1 && at.cancels === 1 && at.hf === 1 && at.pressed === 'true' && at.state === 'starting' && /CONNECTING/.test(at.status);
+  return at.locks === 'true' && at.stops === 1 && at.cancels === 1 && at.pressed === 'true' && at.state === 'starting' && /CONNECTING/.test(at.status);
 });
 await check('the microphone is opened first and live_start is called with the event channel', async () => {
   const s = setup();

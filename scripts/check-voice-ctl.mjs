@@ -258,27 +258,6 @@ await check('a chunk the app refused to play (speech was stopped there) ends the
   return t.plays.length === 1 && t.synths.length === 3 && t.speakErrors.length === 0;
 });
 
-// ---- whether anything is still being said, for hands-free (P122) ----
-await check('quiet with no reply; not quiet from the start of a spoken reply until its last chunk has played', async () => {
-  const t = streaming(); const before = t.ctl.isQuiet(); const v = t.ctl.begin({}); const started = t.ctl.isQuiet();
-  v.push(A + ' ' + B + ' '); await settle(); await t.made(0); v.end(); const making = t.ctl.isQuiet();
-  await t.played(0); const between = t.ctl.isQuiet(); await t.made(1); const playing = t.ctl.isQuiet(); await t.played(1);
-  return before === true && started === false && making === false && between === false && playing === false && t.ctl.isQuiet() === true;
-});
-await check('quiet when the switch is off', async () => {
-  const t = streaming({ off: true }); const v = t.ctl.begin({}); v.push(reply); const during = t.ctl.isQuiet(); v.end(); await settle();
-  return during === true && t.ctl.isQuiet() === true;
-});
-await check('quiet after stop', async () => {
-  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); t.ctl.stop();
-  return t.ctl.isQuiet() === true;
-});
-await check('after a failed chunk it is quiet only once the chunk that was playing has ended', async () => {
-  const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); await t.made(0); t.synths[1].reject('boom'); await settle();
-  const still = t.ctl.isQuiet(); await t.played(0);
-  return still === false && t.ctl.isQuiet() === true;
-});
-
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

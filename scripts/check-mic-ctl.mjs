@@ -35,9 +35,7 @@ function setup(opts = {}) {
       get levels() { return rec.levels; },
     };
   };
-  const taken = [];
   const ctl = createMicController({
-    taken: opts.noTaken ? undefined : (kind) => taken.push([kind, composer.text]),
     makeRecorder,
     world,
     busy: () => state.busy,
@@ -58,7 +56,7 @@ function setup(opts = {}) {
     ctl.click(); rec.startD.resolve(); await settle();
     ctl.click(); rec.stopD.resolve(samples); await settle();
   };
-  return { ctl, taken, world, state, button, composer, rec, events, status, logs, invokes, lastStatus, fullTake, limit: () => onLimit(), end: (why) => onEnd(why) };
+  return { ctl, world, state, button, composer, rec, events, status, logs, invokes, lastStatus, fullTake, limit: () => onLimit(), end: (why) => onEnd(why) };
 }
 const goodTake = () => tone(1, 0.1);
 
@@ -321,38 +319,10 @@ await check('cancel() twice does nothing the second time', async () => {
   return t.rec.cancels === 1 && t.ctl.state() === 'idle';
 });
 
-// ---- what a take reports, for hands-free (P122) ----
-const kinds = (t) => t.taken.map((x) => x[0]).join();
-const record = async (t) => { t.ctl.click(); t.rec.startD.resolve(); await settle(); };
-await check('a take whose words reach the box reports "text", after they are there', async () => {
-  const t = setup(); await record(t); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
-  return kinds(t) === 'text' && t.taken[0][1] === 'hello world';
-});
-await check('a take that ends by itself reports the same way', async () => {
-  const t = setup(); await record(t); t.end('silence'); t.rec.stopD.resolve(goodTake()); await settle();
-  return kinds(t) === 'text';
-});
-await check('a take too short to send, and one Whisper finds no words in, report "nothing"', async () => {
-  const a = setup(); await record(a); a.ctl.click(); a.rec.stopD.resolve(new Float32Array(100)); await settle();
-  const b = setup({ invoke: () => Promise.resolve('   ') }); await record(b); b.ctl.click(); b.rec.stopD.resolve(goodTake()); await settle();
-  return kinds(a) === 'nothing' && kinds(b) === 'nothing';
-});
-await check('a microphone that does not open, and a failed transcription, report "failed"', async () => {
-  const a = setup(); a.ctl.click(); a.rec.startD.reject(micError('NotAllowedError')); await settle();
-  const b = setup({ invoke: () => Promise.reject('no whisper') }); await record(b); b.ctl.click(); b.rec.stopD.resolve(goodTake()); await settle();
-  return kinds(a) === 'failed' && kinds(b) === 'failed';
-});
-await check('a take that was thrown away reports nothing at all', async () => {
-  const t = setup(); await record(t); t.ctl.cancel(); await settle();
-  return t.taken.length === 0;
-});
-await check('a page that does not ask for reports still works', async () => {
-  const t = setup({ noTaken: true }); await record(t); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
-  return t.ctl.state() === 'idle' && t.logs.length === 0;
-});
-await check('words found in a take the recorder heard no speech in are reported as unsure, and still put in the box', async () => {
+// ---- a take the recorder heard no speech in ----
+await check('words found in a take the recorder heard no speech in are still put in the box', async () => {
   const t = setup(); t.ctl.click(); t.rec.startD.resolve(); await settle(); t.end('no-speech'); t.rec.stopD.resolve(goodTake()); await settle();
-  return t.taken.map((x) => x[0]).join() === 'unsure' && t.composer.puts[0] === 'hello world';
+  return t.composer.puts.length === 1 && t.composer.puts[0] === 'hello world' && t.ctl.state() === 'idle';
 });
 
 let failed = 0;
