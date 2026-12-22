@@ -128,11 +128,24 @@ export function addBackupBox(doc, win, store, opts) {
   return box;
 }
 
-/* p142, RED stage: not built yet. */
-export var KEY_NOTE = "";
-export function addKeyNote() { return null; }
+/* A github.io address is shared by every page of one account, and so is the browser storage that holds the key (see SECURITY.md), so the page says so
+   where the key is typed (p142). It goes after #keyBox, not into it: src/key-ui.js empties that box each time it draws the panel. */
+export var KEY_NOTE = "Your key stays in this browser, but other pages on the same github.io address can share the browser's storage, so click Remove key when you are done.";
 
-function adaptPage(doc, win, store) { hideDesktopOnly(doc); showWebWelcome(doc); addBackupBox(doc, win, store); }
+export function addKeyNote(doc) {
+  var box = doc.getElementById("keyBox");
+  if (!box || !box.parentNode) return null;
+  var existing = doc.getElementById("keyNote");
+  if (existing) return existing;
+  var note = doc.createElement("div");
+  note.className = "kp-hint";
+  note.setAttribute("id", "keyNote");
+  note.textContent = KEY_NOTE;
+  box.parentNode.insertBefore(note, box.nextSibling);
+  return note;
+}
+
+function adaptPage(doc, win, store) { hideDesktopOnly(doc); showWebWelcome(doc); addKeyNote(doc); addBackupBox(doc, win, store); }
 
 function hideWhenReady(doc, win, store) {
   if (!doc || typeof doc.getElementById !== "function") return;
