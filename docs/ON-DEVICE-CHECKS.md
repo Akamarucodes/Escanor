@@ -100,7 +100,7 @@ Steps (in Terminal, inside the Escanor folder, the one that has `package.json`):
 
 Paste back: the whole block from `PROBE SUMMARY` to the end, and any line that starts with `FAIL`.
 
-How to read it (for Claude): the line "speaking over the model" says whether Google sent `interrupted` and how many seconds of speech had arrived before it. The probe does not print the order of the signals (for example whether `interrupted` comes before or after the transcription of what you said), so this run alone does not answer the order question of R5. That needs a trace line added to the probe, which is not part of this task: Claude A decides.
+How to read it (for Claude): the line "speaking over the model" says whether Google sent `interrupted` and how many seconds of speech had arrived before it. The line "order after the interrupting speech began" lists the kinds of message in the order they arrived, from the moment the probe started sending the interrupting speech: for example whether `interrupted` comes before or after `inputTranscription` (what you said). Names joined with `+` came in one message, `x3` means three in a row, and no spoken or heard text is in that line. The brackets at the end say why recording stopped: 5 seconds with no new message after a finished turn, a closed connection, or the time limit. This is one run with test voices made by `say`, not with your microphone.
 
 ## Check 5: the web version on GitHub Pages
 

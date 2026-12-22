@@ -3,7 +3,8 @@
 //   1. which setup shape is accepted (responseModalities at the top of "setup", or inside "generationConfig"),
 //   2. does a text turn come back as spoken audio (24 kHz 16-bit PCM) and how fast,
 //   3. does a spoken question (made with the macOS `say` command, 16 kHz PCM) get understood (inputTranscription) and answered,
-//   4. does speaking while the model is talking interrupt it (serverContent.interrupted).
+//   4. does speaking while the model is talking interrupt it (serverContent.interrupted),
+//   5. in which order the signals arrive from the moment that interrupting speech starts (kinds of message only, never their text).
 // Usage: node scripts/probes/probe-live.mjs [--check-key | --dry] [model ...]
 //   `--check-key` only reads the key file and says how many characters it has (no network).
 //   `--dry` prints what would be tried and whether `say` exists (no network).
@@ -90,6 +91,35 @@ function waitFor(s, pred, ms) {
   });
 }
 
+// The kinds of one message, never its content: the keys of serverContent (those that arrived together joined with +), or the message's own keys.
+// Only plain names are printed, so nothing else from the server can get into the summary.
+function kindsOf(m) {
+  if (m.__closed) return 'connection closed';
+  const sc = m.serverContent;
+  const names = Object.keys(m).filter((k) => k !== 'serverContent').concat(Object.keys(sc || {}).filter((k) => sc[k] !== false));
+  return names.map((n) => (/^[A-Za-z]{1,40}$/.test(n) ? n : 'other')).sort().join('+') || 'empty message';
+}
+
+// Records the kinds in the order they arrive. `quiet(ms)` says that a turn has finished since the interruption and nothing new has come for `ms`:
+// that, and not the first turnComplete (which ends the turn that was cut off), is when the answer to the interrupting speech is over.
+function makeTrace() {
+  const runs = [];
+  let cutSeen = false, turnEnded = false, last = 0;
+  return {
+    add(m) {
+      const kind = kindsOf(m), sc = m.serverContent || {};
+      if (sc.interrupted) cutSeen = true;
+      if (cutSeen && sc.turnComplete) turnEnded = true;
+      last = Date.now();
+      if (runs.length && runs[runs.length - 1].kind === kind) runs[runs.length - 1].count++;
+      else runs.push({ kind, count: 1 });
+    },
+    quiet: (ms) => turnEnded && Date.now() - last >= ms,
+    text: () => runs.map((r) => r.kind + (r.count > 1 ? ' x' + r.count : '')).join(' -> ') || '(nothing arrived)',
+  };
+}
+const QUIET_MS = 5000;
+
 // Collects what comes back while `during()` runs and until `until(stats)` is true or `ms` passes.
 async function phase(s, during, until, ms) {
   const st = { audioBytes: 0, firstAudioMs: null, mime: null, out: '', inn: '', interrupted: false, interruptedAtBytes: null, turnComplete: false, start: Date.now() };
@@ -155,7 +185,7 @@ const summary = [];
 const sayOk = haveSay();
 
 for (const model of models) {
-  const line = { model, form: null, setup: 'no', text: '-', speech: '-', interrupt: '-', shapes: [] };
+  const line = { model, form: null, setup: 'no', text: '-', speech: '-', interrupt: '-', order: '-', shapes: [] };
   summary.push(line);
   let sess = null;
   for (const form of ['top', 'generationConfig']) {
@@ -185,7 +215,7 @@ for (const model of models) {
       if (!s.closed) {
         const long = pcmFor('Please count out loud slowly from one to twenty, one number per sentence.');
         const stop = pcmFor('Stop. Say only the word yes.');
-        let c0 = null;
+        let c0 = null, trace = null, record = null;
         const c = await phase(s, async () => {
           const talking = waitFor(s, (m) => { const sc = m.serverContent; return !!(sc && sc.modelTurn && sc.modelTurn.parts && sc.modelTurn.parts.some((p) => p.inlineData && p.inlineData.data)); }, 40000);
           const sent = sendPcm(ws, long);
@@ -194,8 +224,16 @@ for (const model of models) {
           if (!began) return;
           await sleep(2500); // let the model talk for a while
           c0 = Date.now();
+          trace = makeTrace();
+          record = (m) => trace.add(m);
+          s.handlers.add(record);
           await sendPcm(ws, stop);
-        }, (st) => st.turnComplete && c0 !== null && st.interrupted, 60000);
+        }, () => trace !== null && trace.quiet(QUIET_MS), 60000);
+        if (record) s.handlers.delete(record);
+        if (trace) {
+          const why = trace.quiet(QUIET_MS) ? 'after ' + QUIET_MS / 1000 + ' s with no new message' : s.closed ? 'because the connection closed' : 'at the time limit';
+          line.order = trace.text() + '  (recording stopped ' + why + ')';
+        }
         line.interrupt = c.interrupted
           ? 'interrupted=true seen after ' + c.interruptedAtBytes + ' audio bytes had arrived (' + (c.interruptedAtBytes / 48000).toFixed(1) + ' s of speech); heard: "' + c.inn.trim().slice(0, 160) + '"'
           : 'NO interrupted flag seen' + (c.audioBytes ? ' (the model kept sending audio: ' + c.audioBytes + ' bytes)' : ' (no audio at all)') + '; heard: "' + c.inn.trim().slice(0, 160) + '"';
@@ -219,6 +257,7 @@ for (const l of summary) {
   console.log('  text turn -> speech: ' + l.text);
   console.log('  spoken question: ' + l.speech);
   console.log('  speaking over the model: ' + l.interrupt);
+  console.log('  order after the interrupting speech began: ' + l.order);
   console.log('  message shapes seen: ' + (l.shapes.length ? l.shapes.join(' | ') : '(none)'));
 }
 process.exit(0);
