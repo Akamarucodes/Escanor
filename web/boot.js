@@ -5,6 +5,7 @@
 
 import { createWebStore } from "./store.js";
 import { createShim, installShim } from "./shim.js";
+import { MAX_BACKUP_BYTES, backupFileName, makeBackup, parseBackup, addedMessage, countWords, tooLarge } from "./backup.js";
 
 function blockedStorage(e) {
   var why = e && typeof e.message === "string" && e.message !== "" ? e.message : String(e);
@@ -44,26 +45,107 @@ export function showWebWelcome(doc) {
   for (var i = 0; i < chips.length && i < WEB_WELCOME.chips.length; i++) chips[i].textContent = WEB_WELCOME.chips[i];
 }
 
-/* p136, RED stage: not built yet. */
-export function addBackupBox() { return null; }
+/* Chat backup (p136): the browser keeps the chats only in its own storage, so Settings gets a box to download them as a file and to restore such a file as
+   new chats. It is added here and not in src/index.html, so the desktop window does not change. Nothing from a file is ever shown as HTML or run. */
+export function addBackupBox(doc, win, store, opts) {
+  var card = typeof doc.querySelector === "function" ? doc.querySelector(".settings-card") : null;
+  if (!card) return null;
+  var existing = doc.getElementById("backupBox");
+  if (existing) return existing;
+  var now = (opts && opts.now) || function () { return new Date(); };
 
-function adaptPage(doc) { hideDesktopOnly(doc); showWebWelcome(doc); }
+  function node(tag, cls, content) {
+    var n = doc.createElement(tag);
+    if (cls) n.className = cls;
+    if (content !== undefined) n.textContent = content;
+    return n;
+  }
+  function button(cls, label) { var b = node("button", cls, label); b.setAttribute("type", "button"); return b; }
+  function why(e) {
+    var words = e && typeof e.message === "string" && e.message !== "" ? e.message : String(e);
+    return /[.!?]$/.test(words) ? words : words + ".";
+  }
 
-function hideWhenReady(doc) {
+  var box = node("div", "keypanel");
+  box.setAttribute("id", "backupBox");
+  var row = node("div", "kp-row"), download = button("kp-save", "Download chats"), restore = button("kp-remove", "Restore chats");
+  var input = node("input"), status = node("div", "kp-hint"), reload = null;
+  input.setAttribute("type", "file");
+  input.setAttribute("accept", ".json,application/json");
+  input.style.display = "none";
+  status.setAttribute("role", "status");
+  status.setAttribute("aria-live", "polite");
+  row.appendChild(download);
+  row.appendChild(restore);
+  box.appendChild(node("div", "kp-hint", "Your chats are saved only in this browser. Download them to keep a copy."));
+  box.appendChild(row);
+  box.appendChild(input);
+  box.appendChild(status);
+  card.appendChild(node("h3", "", "Chat backup"));
+  card.appendChild(box);
+
+  function say(words) {
+    if (reload) { reload.remove(); reload = null; }
+    status.textContent = words;
+  }
+
+  download.addEventListener("click", function () {
+    try {
+      var chats = store.exportChats();
+      if (chats.length === 0) { say("There are no chats to download yet."); return; }
+      var text = makeBackup(chats);
+      /* a file that Restore would refuse is not a backup, so it is read back before it is offered */
+      try { parseBackup(text); } catch (e) { throw new Error("Restore would refuse this file. " + why(e)); }
+      var name = backupFileName(now()), url = win.URL.createObjectURL(new win.Blob([text], { type: "application/json" })), link = node("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", name);
+      doc.body.appendChild(link);
+      link.click();
+      link.remove();
+      win.setTimeout(function () { win.URL.revokeObjectURL(url); }, 10000);
+      say("Download started: " + name + " (" + countWords(chats) + ").");
+    } catch (e) { say("No backup was made: " + why(e)); }
+  });
+
+  restore.addEventListener("click", function () { input.click(); });
+
+  input.addEventListener("change", async function () {
+    var file = input.files && input.files[0];
+    if (!file) return;
+    input.value = ""; /* so that choosing the same file again is a change again */
+    try {
+      if (file.size > MAX_BACKUP_BYTES) throw new Error(tooLarge());
+      var added = store.addChats(parseBackup(await file.text()).chats);
+      say(addedMessage(added));
+      if (added.chats > 0) {
+        reload = button("kp-save", "Reload page");
+        reload.addEventListener("click", function () { win.location.reload(); });
+        box.appendChild(reload);
+      }
+    } catch (e) { say("Not restored: " + why(e) + " Nothing was changed."); }
+  });
+
+  return box;
+}
+
+function adaptPage(doc, win, store) { hideDesktopOnly(doc); showWebWelcome(doc); addBackupBox(doc, win, store); }
+
+function hideWhenReady(doc, win, store) {
   if (!doc || typeof doc.getElementById !== "function") return;
-  if (doc.readyState === "loading" && typeof doc.addEventListener === "function") doc.addEventListener("DOMContentLoaded", function () { adaptPage(doc); });
-  else adaptPage(doc);
+  if (doc.readyState === "loading" && typeof doc.addEventListener === "function") doc.addEventListener("DOMContentLoaded", function () { adaptPage(doc, win, store); });
+  else adaptPage(doc, win, store);
 }
 
 export function boot(win) {
   if (win.__TAURI__ !== undefined && win.__TAURI__ !== null) return false;
-  hideWhenReady(win.document);
   var storage;
   try {
     storage = win.localStorage;
     if (!storage) throw new Error("this browser has no local storage");
   } catch (e) { storage = blockedStorage(e); }
-  return installShim(win, createShim({ store: createWebStore({ storage: storage }) }));
+  var store = createWebStore({ storage: storage });
+  hideWhenReady(win.document, win, store);
+  return installShim(win, createShim({ store: store }));
 }
 
 if (typeof window !== "undefined") boot(window);

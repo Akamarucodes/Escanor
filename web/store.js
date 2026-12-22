@@ -10,7 +10,7 @@
    createWebStore({ storage }): storage has getItem, setItem and removeItem like window.localStorage. Every method is synchronous and throws an Error with a
    readable message on failure; web/shim.js turns that into the rejected promise the window code expects. */
 
-import { providerById, providerOrDefault, workspaceIdOffered, cleanWorkspaceId, cleanKey, missingKeyMessage, providerViews, workspaceView, DEFAULT_PROVIDER_ID } from "./providers.js";
+import { PROVIDERS, providerById, providerOrDefault, workspaceIdOffered, cleanWorkspaceId, cleanKey, missingKeyMessage, providerViews, workspaceView, DEFAULT_PROVIDER_ID } from "./providers.js";
 
 export const DATA_KEY = "escanor.web.data";
 export const SCHEMA_VERSION = 1;
@@ -20,6 +20,14 @@ function reason(e) { return e && typeof e.message === "string" && e.message !== 
 function isId(v) { return typeof v === "number" && Number.isInteger(v); }
 function isText(v) { return typeof v === "string"; }
 function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
+
+function isMessage(m) { return isObject(m) && isText(m.r) && isText(m.t) && Array.isArray(m.steps) && m.steps.every(isText); }
+function savedMessage(m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }
+/* whether `text` holds any 8 characters in a row of `key` */
+function sharesPiece(text, key) {
+  for (var i = 0; i + 8 <= key.length; i++) if (text.indexOf(key.slice(i, i + 8)) !== -1) return true;
+  return false;
+}
 
 function unreadable(why) { return new Error("Saved chats in this browser could not be read: " + why); }
 
@@ -98,12 +106,12 @@ export function createWebStore(opts) {
     write(data);
   }
   function addMessage(chatId, msg) {
-    if (!isObject(msg) || !isText(msg.r) || !isText(msg.t) || !Array.isArray(msg.steps) || !msg.steps.every(isText)) {
+    if (!isMessage(msg)) {
       throw new Error("That message cannot be saved: it needs r and t as text and steps as a list of text.");
     }
     var data = read(), chat = chatOf(data, chatId);
     if (!chat) throw new Error("There is no chat with id " + String(chatId).slice(0, 40) + " to save the message in.");
-    chat.msgs.push({ r: msg.r, t: msg.t, steps: msg.steps.slice(), ev: msg.ev === undefined ? null : msg.ev });
+    chat.msgs.push(savedMessage(msg));
     write(data);
   }
   function deleteChat(id) {
@@ -124,6 +132,41 @@ export function createWebStore(opts) {
     data.meta.open = open.slice();
     data.meta.active = active === undefined ? null : active;
     write(data);
+  }
+
+  /* ---- backup (p136) ---- */
+  /* The chats and nothing else, as loadState gives them. A chat that holds one of the saved keys is not exported; the answer names the chat, unless its
+     title (the start of the first message) shares a piece of that key. */
+  function exportChats() {
+    var keys = PROVIDERS.map(function (p) { return readRaw(keyStorageKey(p.id)); }).filter(function (k) { return isText(k) && k !== ""; });
+    var chats = loadState().chats;
+    chats.forEach(function (c) {
+      var texts = [c.title];
+      c.msgs.forEach(function (m) { texts.push.apply(texts, [m.t].concat(m.steps)); });
+      keys.forEach(function (key) {
+        if (!texts.some(function (t) { return t.indexOf(key) !== -1; })) return;
+        var name = sharesPiece(c.title, key) ? "A chat" : "The chat \"" + c.title + "\"";
+        throw new Error(name + " contains the API key you saved. Delete that chat, then download again.");
+      });
+    });
+    return chats;
+  }
+  /* Adds the chats as new chats with new numbers, so nothing saved is changed. The first of the list gets the highest number (loadState shows newest first). */
+  function addChats(list) {
+    if (!Array.isArray(list)) throw new Error("The chats to add must be a list.");
+    var chats = list.map(function (c) {
+      if (!isObject(c) || !isText(c.title) || !Array.isArray(c.msgs) || !c.msgs.every(isMessage)) throw new Error("A chat to add is damaged.");
+      return { title: c.title, msgs: c.msgs.map(savedMessage) };
+    });
+    if (chats.length === 0) return { chats: 0, messages: 0 };
+    var data = read(), messages = 0;
+    for (var i = chats.length - 1; i >= 0; i--) {
+      data.chats.push({ id: data.nextId, title: chats[i].title, msgs: chats[i].msgs });
+      data.nextId += 1;
+      messages += chats[i].msgs.length;
+    }
+    write(data);
+    return { chats: chats.length, messages: messages };
   }
 
   /* ---- settings ---- */
@@ -186,7 +229,7 @@ export function createWebStore(opts) {
     getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,
     keySaved: keySaved, saveKey: saveKey, removeKey: removeKey, loadKey: loadKey,
     keyStatus: keyStatus, saveSelectedKey: saveSelectedKey, removeSelectedKey: removeSelectedKey,
-    addChats: function () { throw new Error("p136 is not built yet"); }, exportChats: function () { throw new Error("p136 is not built yet"); },
+    exportChats: exportChats, addChats: addChats,
     /* the browser build runs no tools, so these two lists of the desktop app are always empty */
     listAnalyses: function () { return []; }, listActions: function () { return []; },
     defaultProviderId: DEFAULT_PROVIDER_ID
