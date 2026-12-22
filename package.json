@@ -69,6 +69,7 @@
     "check:keychain-reads": "node scripts/check-keychain-reads.mjs",
     "check:key-file": "node scripts/check-key-file.mjs",
     "check:probe-key": "node scripts/check-probe-key.mjs",
+    "check:probe-order": "node scripts/check-probe-order.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
     "check:evidence-cleanup": "node scripts/check-evidence-cleanup.mjs",
