@@ -128,6 +128,10 @@ export function addBackupBox(doc, win, store, opts) {
   return box;
 }
 
+/* p142, RED stage: not built yet. */
+export var KEY_NOTE = "";
+export function addKeyNote() { return null; }
+
 function adaptPage(doc, win, store) { hideDesktopOnly(doc); showWebWelcome(doc); addBackupBox(doc, win, store); }
 
 function hideWhenReady(doc, win, store) {

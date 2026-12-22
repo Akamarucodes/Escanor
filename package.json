@@ -125,7 +125,8 @@
     "check:perm-ctl": "node scripts/check-perm-ctl.mjs",
     "check:perm-wiring": "node scripts/check-perm-wiring.mjs",
     "check:web-pages": "node scripts/check-web-pages.mjs",
-    "check:web-backup": "node scripts/check-web-backup.mjs"
+    "check:web-backup": "node scripts/check-web-backup.mjs",
+    "check:web-keynote": "node scripts/check-web-keynote.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"
