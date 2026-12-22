@@ -3,7 +3,7 @@
 // build into a temporary folder. The page differs from the desktop one in exactly two places: a Content-Security-Policy that lets the page talk to the two
 // providers and nothing else, and the boot script that installs the shim before src/main.js runs. Also here: every command the window code uses must be one the shim
 // answers, so a new desktop command cannot silently break the browser version.
-import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, writeFileSync, mkdirSync, rmSync, statSync, symlinkSync, cpSync } from 'node:fs';
 import { resolve, join, dirname, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -170,6 +170,31 @@ check('R7: a link that points nowhere on the way to the output folder is refused
   const m = msg(() => buildWeb({ root, out: join(l, 'site') }));
   return m !== null && /refusing/i.test(m) && /points nowhere/i.test(m) && !existsSync(join(root, 'src', 'not-there-yet')) && repoFiles()[0] === walk(join(root, 'src')).length;
 });
+
+// ---------- F5: a disk that ignores the case of letters (the macOS default) ----------
+// These run only on such a disk (the macOS job of CI, the Mac); on a disk that tells the spellings apart there is nothing to test.
+// The repository here is a copy in the temporary folder, so a build that goes wrong never writes into the real one.
+const copyHome = join(tmp, 'casecheck'), copy = join(copyHome, 'repo');
+mkdirSync(copy, { recursive: true });
+for (const d of ['src', 'web']) cpSync(join(root, d), join(copy, d), { recursive: true });
+const otherLetters = join(copyHome, 'REPO');
+if (existsSync(otherLetters)) {
+  check('F5: src/ of the repository written in other letters is refused, and nothing is written into it', () => {
+    const m = msg(() => buildWeb({ root: copy, out: join(otherLetters, 'src', 'newcase') }));
+    return m !== null && /refusing/i.test(m) && /only dist-web/i.test(m) && !existsSync(join(copy, 'src', 'newcase'));
+  });
+  check('F5: the repository itself written in other letters is refused as the repository', () => {
+    const m = msg(() => buildWeb({ root: copy, out: otherLetters }));
+    return m !== null && /refusing/i.test(m) && /holds it/i.test(m);
+  });
+  check('F5: dist-web inside the repository written in other letters is still allowed', () => {
+    mkdirSync(join(copy, 'dist-web'), { recursive: true });
+    const m = msg(() => buildWeb({ root: copy, out: join(otherLetters, 'DIST-WEB', 'build-case') }));
+    return m === null && existsSync(join(copy, 'dist-web', 'build-case', 'index.html'));
+  });
+} else {
+  console.log('skip F5: this disk tells the case of letters apart');
+}
 
 // ---------- how it is run ----------
 const pkg = JSON.parse(rd('package.json'));
