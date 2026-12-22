@@ -11,7 +11,7 @@
    repository, the folders that hold it, and anything inside it except dist-web, judged by where the path really leads (links are followed). */
 
 import { readFileSync, writeFileSync, readdirSync, existsSync, mkdirSync, copyFileSync, statSync, lstatSync, realpathSync } from "node:fs";
-import { resolve, join, dirname, basename, sep } from "node:path";
+import { resolve, join, dirname, basename, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PROVIDERS } from "./providers.js";
 
@@ -60,11 +60,30 @@ function real(p, asked) {
   return rest.length ? join.apply(null, [base].concat(rest)) : base;
 }
 
+/* Two paths are the same folder when the disk says so (same device and file number). Comparing their text is not enough: on a disk that ignores the
+   case of letters (the macOS default) one folder has many spellings. */
+function sameFolder(a, b) {
+  try {
+    var x = statSync(a, { bigint: true }), y = statSync(b, { bigint: true });
+    return x.dev === y.dev && x.ino === y.ino;
+  } catch (e) { return false; }
+}
+
+/* The path and every folder above it, the path itself first. */
+function upwards(p) {
+  var list = [p];
+  while (dirname(p) !== p) { p = dirname(p); list.push(p); }
+  return list;
+}
+
 function checkOutput(root, out) {
   var realRoot = real(root, out), realOut = real(out, out);
-  var allowed = join(realRoot, "dist-web");
-  if (realOut === realRoot || realRoot.startsWith(realOut + sep)) throw refuse(out, "that is the repository or a folder that holds it.");
-  if (realOut.startsWith(realRoot + sep) && realOut !== allowed && !realOut.startsWith(allowed + sep)) throw refuse(out, "inside the repository only dist-web is allowed.");
+  if (upwards(realRoot).some(function (d) { return sameFolder(d, realOut); })) throw refuse(out, "that is the repository or a folder that holds it.");
+  var repo = upwards(realOut).find(function (d) { return sameFolder(d, realRoot); });
+  if (repo !== undefined) {
+    var first = relative(repo, realOut).split(sep)[0];
+    if (first !== "dist-web" && !sameFolder(join(repo, first), join(realRoot, "dist-web"))) throw refuse(out, "inside the repository only dist-web is allowed.");
+  }
   if (existsSync(out)) {
     if (!statSync(out).isDirectory()) throw refuse(out, "it is a file.");
     if (readdirSync(out).length > 0) throw refuse(out, "it is not empty. The build never deletes anything: give a new or empty folder.");
