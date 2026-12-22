@@ -96,21 +96,24 @@ async function probe(script) {
 
 const orderLine = (r) => ((r.out.split('PROBE SUMMARY')[1] || '').match(/^ {2}order after the interrupting speech began: (.*)$/m) || [])[1] || '';
 
-/* three recorded orders, run side by side. The waits are longer than the gaps inside an answer and shorter than the probe's quiet time. */
-const [first, second, closed] = await Promise.all([
-  probe([heard, 200, cut, end, 200, heard, audio, audio, { ...audio, ...said }, end]),
-  probe([cut, end, 2000, heard, said, audio, end, 200, { generationComplete: true }]),
-  probe([cut, 200, 'close']),
+/* four recorded orders, run side by side. The waits are longer than the gaps inside an answer and shorter than the probe's quiet time. */
+const [first, second, closed, early] = await Promise.all([
+  probe([heard, 200, cut, end, 200, heard, audio, audio, { ...said, ...audio }, end]),
+  probe([cut, end, 4300, heard, said, audio, end, 200, { generationComplete: true }]),
+  probe([cut, { 'odd name': WORDS }, { interrupted: false, ...said }, 200, 'close']),
+  probe([end, 5600, cut, end]), /* a turn that ends before interrupted, and a long wait, must not stop the recording */
 ]);
 
 const checks = [];
 const check = (name, ok, r) => checks.push([name, ok, r ? orderLine(r) || r.out.trim().slice(-600) : '']);
 check('the summary gives the order in which the signals arrived, what was heard before interrupted included', orderLine(first).startsWith('inputTranscription -> interrupted -> turnComplete -> inputTranscription -> modelTurn x2 -> modelTurn+outputTranscription -> turnComplete'), first);
-check('a different order is printed differently, and the answer that starts 2 s after the cut turn ends is still recorded', orderLine(second).startsWith('interrupted -> turnComplete -> inputTranscription -> outputTranscription -> modelTurn -> turnComplete -> generationComplete'), second);
+check('a different order is printed differently, and the answer that starts 4.3 s after the cut turn ends, later than the 3.5 s the speech takes to send, is still recorded', orderLine(second).startsWith('interrupted -> turnComplete -> inputTranscription -> outputTranscription -> modelTurn -> turnComplete -> generationComplete'), second);
 check('it says why recording stopped: no new signal for a while after a finished turn', /\(recording stopped after 5 s with no new message\)$/.test(orderLine(first)), first);
-check('a connection that closes is shown in the order and as the reason', /^interrupted -> connection closed/.test(orderLine(closed)), closed);
-check('the order line holds kinds only, no spoken or heard text', [first, second, closed].every((r) => orderLine(r) !== '' && !orderLine(r).includes(WORDS)), first);
-check('the probe ends normally and never prints the key', [first, second, closed].every((r) => r.status === 0 && !r.out.includes('AIzaSy')), first);
+check('a connection that closes is shown in the order and as the reason', /^interrupted -> .*-> connection closed  \(recording stopped because the connection closed\)$/.test(orderLine(closed)), closed);
+check('only plain names are printed, and a signal sent as false is not listed', /^interrupted -> other -> outputTranscription -> connection closed/.test(orderLine(closed)), closed);
+check('a turn that finished before interrupted does not stop the recording, however long the wait after it', orderLine(early).startsWith('turnComplete -> interrupted -> turnComplete'), early);
+check('the order line holds kinds only, no spoken or heard text', [first, second, closed, early].every((r) => orderLine(r) !== '' && !orderLine(r).includes(WORDS)), first);
+check('the probe ends normally and never prints the key', [first, second, closed, early].every((r) => r.status === 0 && !r.out.includes('AIzaSy')), first);
 const doc = readFileSync(join(root, 'docs', 'ON-DEVICE-CHECKS.md'), 'utf8');
 const four = (doc.split('\n## Check 4')[1] || '').split('\n## ')[0];
 check('check 4 in docs/ON-DEVICE-CHECKS.md says the probe prints the order, and names the line', /order after the interrupting speech began/.test(four) && !/does not print the order/.test(four));
