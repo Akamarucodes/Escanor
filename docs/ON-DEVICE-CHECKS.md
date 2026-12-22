@@ -28,7 +28,7 @@ How the desktop app is installed (added by Claude A, 2026-12-21): `install-app.s
 - macOS allowed to use the microphone for Escanor. The first time, macOS asks.
 - An open chat (Live needs one) and no answer being written.
 - Headphones for check 1 and check 2 (they keep Escanor's voice out of the microphone, so they test one thing at a time). No headphones for check 3.
-- The Live button is the one with five vertical bars, at the right of the message box, next to the microphone and the headphones (hands-free) buttons. When Live is on, the button looks pressed.
+- The Live button is the one with five vertical bars, at the right of the message box, next to the microphone button. When Live is on, the button looks pressed.
 - The status line (the small text near the orb) tells you what Live is doing. The texts to look for are `CONNECTING...`, `LIVE. JUST TALK, EVEN OVER ME. TAP LIVE TO END`, and anything starting with `LIVE ENDED` or `LIVE ERROR`.
 
 ## Check 1: click Live, cancel while it connects, click Live again (review finding R1)
@@ -114,7 +114,7 @@ Steps:
 1. In the repository open the Actions tab, pick "Web version on GitHub Pages" in the list on the left, press Run workflow, keep the branch `main`, press the green Run workflow button.
 2. Wait until the run shows two jobs, `build` and `deploy`, both with a green tick. If one is red, open it, find the step with the red mark and copy the last 20 lines of its log. Stop there and paste them back.
 3. On the run page, the `deploy` job has a link named `github-pages`: that is the address of the page. Open it in Chrome.
-4. The start text should say "This is the browser version of Escanor: a chat with Gemini or Claude." and there should be no microphone, hands-free or Live button.
+4. The start text should say "This is the browser version of Escanor: a chat with Gemini or Claude." and there should be no microphone or Live button.
 5. Open Settings (the button named Settings in the left bar) and find the API key section. In the Provider drop-down choose Google Gemini, paste your Gemini key into the box that says "Paste your key here" and press Save key.
 6. Close Settings, type "Say hello in one short sentence." and send.
 7. If an error shows, open the browser console (Chrome: Cmd+Option+J) and copy the red lines.

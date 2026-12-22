@@ -2,7 +2,7 @@
    A click on the mic starts a take (the orb is cleared and any speech stopped first, so the mic does not hear Escanor);
    a click while recording, the time limit, or a pause after speech ends it; the take is judged, sent to the transcribe_audio
    command as a 16 kHz WAV and the text is put in the composer for the person to read, change and send. Nothing is sent
-   from here; hands-free (handsfree-ctl.js) sends it when that mode is on. Everything it needs comes in as an argument:
+   automatically. Everything it needs comes in as an argument:
      makeRecorder(onLimit, onEnd)  builds the recorder (the page gives it its browser pieces) and hands it the two callbacks
      world        the shared orb state ({ mode }); busy() says whether a reply is being made; setStatus(text) writes the status line
                   (while a reply is being made the status line and the orb belong to the reply: the take still goes on and its text still
@@ -10,8 +10,6 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
-     taken(kind)  optional: told what became of a take (hands-free, P122): "text" (it is in the box), "unsure" (in the box, but the
-                  recorder had heard no speech, so the words may come from noise), "nothing" or "failed"
    The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
    that is still recording or still opening is thrown away, so it cannot go on while the reply is made and spoken, hear Escanor and
    put that in the composer; a take that is already being transcribed is left alone (its text still reaches the composer).
@@ -28,8 +26,6 @@ export function createMicController(o) {
   /* the status line belongs to a reply while one is being made */
   function say(text) { if (!o.busy()) o.setStatus(text); }
 
-  function report(kind) { if (o.taken) o.taken(kind); }
-
   function setState(next) {
     state = next;
     o.button.setPressed(next === "recording");
@@ -40,9 +36,9 @@ export function createMicController(o) {
   function onLimit() { if (state === "recording") endTake(); }
   /* ended by itself (a pause after speech, or no speech found): transcribed like a click, since Whisper's voice filter
      decides if words are in it and a misjudged quiet take must not be thrown away unheard */
-  function onEnd(why) {
+  function onEnd() {
     if (state !== "recording") return;
-    endTake(why);
+    endTake();
   }
 
   function startTake() {
@@ -58,27 +54,24 @@ export function createMicController(o) {
       o.log("mic start failed", err);
       setState("idle"); if (!o.busy()) world.mode = "idle";
       say(explainMicError(err));
-      report("failed");
     });
   }
 
-  function endTake(why) {
+  function endTake() {
     setState("transcribing"); say("TRANSCRIBING...");
     if (!o.busy()) world.mode = "processing";
     recorder.stop().then(function (samples) {
       var verdict = judgeTake(samples);
-      if (!verdict.ok) { say(verdict.message); report("nothing"); return null; }
+      if (!verdict.ok) { say(verdict.message); return null; }
       return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
-        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); report("nothing"); return; }
+        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
         o.composer.put(joinTranscript(o.composer.read(), said));
         say("");
-        report(why === "no-speech" ? "unsure" : "text");
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);
       say(explainTranscribeError(err));
-      report("failed");
     }).then(function () { setState("idle"); if (!o.busy()) world.mode = "idle"; });
   }
 

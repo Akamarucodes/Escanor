@@ -12,7 +12,7 @@
      o.button { setPressed(on) }    o.busy()   an answer is being made      o.lock(on)    locks the chat while live (as a reply does)
      o.chat()                  the open chat ({ id }) or undefined      o.addMessage(chatId, { r, t })   puts a message in the chat and keeps it
      o.autoTitle(chat, text)   names a new chat after the first thing said
-     o.stopSpeech(), o.cancelMic(), o.handsfreeOff()   what must not run at the same time
+     o.stopSpeech(), o.cancelMic()   what must not run at the same time
      o.log(text, error)
    A turn is saved when Google says it is complete, when it is cut off by the person speaking, and when the conversation ends.
    Nothing here touches the page, storage or timers. */
@@ -96,7 +96,7 @@ export function createLive(o) {
     if (!chat) { o.setStatus(noChatMessage()); return; }
     var r = { chat: chat, u: "", b: "", titled: false, audio: null, player: null, uplink: null };
     run = r; state = "starting"; bare = null;
-    o.lock(true); o.stopSpeech(); o.cancelMic(); o.handsfreeOff(); o.button.setPressed(true);
+    o.lock(true); o.stopSpeech(); o.cancelMic(); o.button.setPressed(true);
     o.world.mode = "processing"; o.setStatus("CONNECTING...");
     var channel = o.channel();
     channel.onmessage = function (ev) {

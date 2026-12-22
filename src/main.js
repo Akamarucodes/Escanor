@@ -31,7 +31,6 @@ import { permissionView, renderPermissions } from "./perm-ui.js";
 import { createPermissions } from "./perm-ctl.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
-import { createHandsfree } from "./handsfree-ctl.js";
 import { OUTPUT_RATE, openLiveAudio } from "./live-audio.js";
 import { createPlayer } from "./live-play.js";
 import { createLive } from "./live-ctl.js";
@@ -177,7 +176,7 @@ import { createLiveChat } from "./live-chat.js";
 
   /* ================= Mic input (P11) ================= */
   /* Click the mic, speak, click it again (or just pause): the take becomes text through the transcribe_audio command (Whisper) and is put
-     in the composer for the user to read, change and send. Only hands-free (below) sends it by itself. The logic is in mic-ctl.js. */
+     in the composer for the user to read, change and send. It is never sent automatically. The logic is in mic-ctl.js. */
   var micCtl = createMicController({
     makeRecorder: function (onLimit, onEnd) {
       return createRecorder({
@@ -199,10 +198,9 @@ import { createLiveChat } from "./live-chat.js";
       read: function () { return $("input").value; },
       put: function (text) { $("input").value = text; $("input").dispatchEvent(new Event("input")); $("input").focus(); }
     },
-    taken: function (kind) { handsfree.outcome(kind); },
     log: function (m, e) { console.error(m, e); }
   });
-  $("mic").addEventListener("click", function () { if (!handsfree.tap()) micCtl.click(); });
+  $("mic").addEventListener("click", function () { micCtl.click(); });
 
   /* ================= Skills map ================= */
   var mapCanvas = $("mapCanvas");
@@ -276,25 +274,6 @@ import { createLiveChat } from "./live-chat.js";
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
   $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
-  /* Hands-free conversation (P122): listen, send what was heard after a short wait, listen again once the answer has been spoken. The logic is in handsfree-ctl.js */
-  var handsfree = createHandsfree({
-    timers: { setInterval: function (fn, ms) { return setInterval(fn, ms); }, clearInterval: function (id) { clearInterval(id); } },
-    now: function () { return performance.now(); },
-    button: { setPressed: function (on) { $("handsfree").setAttribute("aria-pressed", on ? "true" : "false"); } },
-    mic: { state: function () { return micCtl.state(); }, click: function () { micCtl.click(); }, cancel: function () { micCtl.cancel(); } },
-    busy: function () { return busy; },
-    quiet: function () { return voiceCtl.isQuiet(); },
-    blocked: function () { return view !== "chat" || settingsModal.isOpen(); },
-    composer: { read: function () { return $("input").value; } },
-    chatId: function () { var c = chatsCtl.current(); return c ? c.id : null; },
-    send: function (text) { send(text); },
-    stopAnswer: function () { $("stop").click(); },
-    rest: function () { if (!busy) { world.mode = "idle"; setStatus(""); } },
-    setStatus: function (text) { if (!busy) setStatus(text); }
-  });
-  $("handsfree").addEventListener("click", function () { handsfree.toggle(); });
-  $("input").addEventListener("keydown", function () { handsfree.hold(); });
-  $("input").addEventListener("pointerdown", function () { handsfree.hold(); });
   /* Live voice (P123): talk with Google's Live API like a phone call; the microphone goes to Google while it is on, and what was said is saved into the chat. The logic is in live-ctl.js, the sound in live-audio.js and live-play.js, the connection and the key in live_cmd.rs. */
   var liveChat = createLiveChat({ chats: chatsCtl, invoke: function (c, a) { return T.invoke(c, a); }, render: function () { renderMsgs(); }, setStatus: setStatus, log: function (m, e) { console.error(m, e); } });
   var liveCtl = createLive({
@@ -317,7 +296,6 @@ import { createLiveChat } from "./live-chat.js";
     autoTitle: function (c, text) { chatsCtl.autoTitle(c, text); },
     stopSpeech: stopSpeech,
     cancelMic: function () { micCtl.cancel(); },
-    handsfreeOff: function () { if (handsfree.isOn()) handsfree.toggle(); },
     log: function (m, e) { console.error(m, e); }
   });
   $("live").addEventListener("click", function () { liveCtl.toggle(); });
