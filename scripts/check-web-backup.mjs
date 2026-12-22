@@ -78,7 +78,7 @@ check('the file text has exactly app, version and chats at the top, and the chat
   const o = JSON.parse(makeBackup(CHATS));
   return same(Object.keys(o).sort(), ['app', 'chats', 'version']) && o.app === BACKUP_APP && o.version === BACKUP_VERSION && same(o.chats, CHATS);
 });
-check('the constants are what the README will say: app escanor-web-chats, version 1, at most 10 MB', () => BACKUP_APP === 'escanor-web-chats' && BACKUP_VERSION === 1 && MAX_BACKUP_BYTES === 10 * 1024 * 1024);
+check('the constants are what the README will say: app escanor-web-chats, version 1, at most 32 MB, 10,000 chats and 20,000 messages in a chat', () => BACKUP_APP === 'escanor-web-chats' && BACKUP_VERSION === 1 && MAX_BACKUP_BYTES === 32 * 1024 * 1024 && LIMITS.chats === 10000 && LIMITS.msgsPerChat === 20000);
 check('reading what makeBackup wrote gives the chats back without their numbers, newest first, with ev null and ev cut kept', () => {
   const got = parseBackup(makeBackup(CHATS)).chats;
   return same(got, CHATS.map((c) => ({ title: c.title, msgs: c.msgs })));
@@ -133,12 +133,14 @@ check('a message with ev missing, null, or a cut of failed or stopped is accepte
   return same(read({ r: 'u', t: 'a', steps: [] }), { r: 'u', t: 'a', steps: [], ev: null }) && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'failed' } }).ev.cut === 'failed' && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'stopped' } }).ev.cut === 'stopped';
 });
 check('the limits are refused in words: file size, chats, messages in a chat, a long title, steps and a long step', () =>
-  /larger than 10 MB/.test(refusal('x'.repeat(MAX_BACKUP_BYTES + 1)) || '') &&
-  /too many chats \(more than 1000\)/.test(refusal(file(Array.from({ length: LIMITS.chats + 1 }, () => ({ title: 'T', msgs: [] })))) || '') &&
-  /Chat 1 has too many messages \(more than 5000\)/.test(refusal(file([{ title: 'T', msgs: Array.from({ length: LIMITS.msgsPerChat + 1 }, () => user('x')) }])) || '') &&
+  /larger than 32 MB/.test(refusal('x'.repeat(MAX_BACKUP_BYTES + 1)) || '') &&
+  /too many chats \(more than 10000\)/.test(refusal(file(Array.from({ length: LIMITS.chats + 1 }, () => ({ title: 'T', msgs: [] })))) || '') &&
+  /Chat 1 has too many messages \(more than 20000\)/.test(refusal(file([{ title: 'T', msgs: Array.from({ length: LIMITS.msgsPerChat + 1 }, () => user('x')) }])) || '') &&
   /Chat 1 has a title that is too long \(more than 300 characters\)/.test(refusal(oneChat({ title: 'x'.repeat(LIMITS.titleChars + 1) })) || '') &&
   /Message 1 of chat 1 has too many steps \(more than 100\)/.test(refusal(oneMsg({ steps: Array.from({ length: LIMITS.steps + 1 }, () => 's') })) || '') &&
   /Message 1 of chat 1 has a step that is too long \(more than 1000 characters\)/.test(refusal(oneMsg({ steps: ['s'.repeat(LIMITS.stepChars + 1)] })) || ''));
+check('the size limit counts bytes: a text under it in characters but over it in bytes is refused', () =>
+  /larger than 32 MB/.test(refusal(file([{ title: 'T', msgs: [user('\u0915'.repeat(Math.ceil(MAX_BACKUP_BYTES / 3) + 1))] }])) || ''));
 check('what is read is built fresh from the known fields: nothing from the file\'s own objects is kept', () => {
   const text = file([{ id: 4, title: 'T', msgs: [{ r: 'b', t: 'a', steps: ['s'], ev: { cut: 'failed' } }] }]);
   const a = parseBackup(text), b = parseBackup(text);
@@ -161,6 +163,17 @@ check('a chat that contains a saved key is not exported: the answer names the ch
   store.addMessage(id, user('my key is ' + KEY));
   const before = storage.writes, m = message(() => store.exportChats());
   return m !== null && /contains the API key/.test(m) && m.includes('"First"') && !m.includes(KEY) && storage.writes === before;
+});
+check('a chat named after a pasted key is not quoted: no part of the key shows in the refusal', () => {
+  const { store } = seeded();
+  const id = store.createChat(KEY.slice(0, 30) + '\u2026'); store.addMessage(id, user(KEY));
+  const m = message(() => store.exportChats());
+  return m !== null && /contains the API key/.test(m) && !m.includes(KEY.slice(0, 8)) && !m.includes(KEY.slice(20, 30));
+});
+check('a saved key in a chat title or a step is found too', () => {
+  const t = fresh(); t.store.saveKey('gemini', KEY); t.store.createChat('x ' + KEY);
+  const u = fresh(); u.store.saveKey('gemini', KEY); u.store.addMessage(u.store.createChat('S'), { r: 'b', t: 'a', steps: ['read ' + KEY], ev: null });
+  return /contains the API key/.test(message(() => t.store.exportChats()) || '') && /contains the API key/.test(message(() => u.store.exportChats()) || '');
 });
 check('a message that merely looks like a key, with no key saved, is exported', () => {
   const { store } = fresh(); const id = store.createChat('Notes'); store.addMessage(id, user('AIzaSyNOT_A_SAVED_KEY_0123456789'));
@@ -279,6 +292,22 @@ await checkAsync('with a saved key inside a chat nothing is downloaded and the s
   await s.btn('Download chats').click();
   return s.created.length === 0 && /^No backup was made: /.test(s.status.textContent) && /contains the API key/.test(s.status.textContent) && !s.status.textContent.includes(KEY);
 });
+await checkAsync('a large Hindi chat that fits in a browser store downloads and restores', async () => {
+  const s = setup({ empty: true });
+  const hindi = '\u0915'.repeat(5 * 1024 * 1024);
+  s.store.addMessage(s.store.createChat('Hindi'), user(hindi));
+  await s.btn('Download chats').click();
+  if (s.created.length !== 1) return false;
+  const text = await s.created[0].text();
+  await restore(s, text);
+  return /^Added 1 chat \(1 message\)\./.test(s.status.textContent) && s.store.loadState().chats[0].msgs[0].t === hindi;
+});
+await checkAsync('nothing is downloaded that Restore would refuse: the status says no backup was made and why', async () => {
+  const s = setup({ empty: true });
+  s.store.createChat('x'.repeat(LIMITS.titleChars + 1));
+  await s.btn('Download chats').click();
+  return s.created.length === 0 && /^No backup was made: Restore would refuse this file\. Chat 1 has a title that is too long/.test(s.status.textContent);
+});
 await checkAsync('Restore chats opens the file picker', async () => {
   const s = setup();
   await s.btn('Restore chats').click();
@@ -312,7 +341,7 @@ await checkAsync('a refused file changes nothing and the status says Not restore
 await checkAsync('a file over the size limit is refused before it is read', async () => {
   const s = setup();
   const f = await restore(s, 'x', MAX_BACKUP_BYTES + 1);
-  return f.read === false && /^Not restored: The file is larger than 10 MB\. Nothing was changed\.$/.test(s.status.textContent);
+  return f.read === false && /^Not restored: The file is larger than 32 MB\. Nothing was changed\.$/.test(s.status.textContent);
 });
 await checkAsync('a file that is not JSON is refused in words and a second good file can still be restored after it', async () => {
   const s = setup({ empty: true });
@@ -370,7 +399,7 @@ const changelog = readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8');
 const unreleased = (changelog.split('\n## Unreleased')[1] || '').split('\n## ')[0];
 check('the README Web version section explains the backup: where the chats live, both buttons, the file name, that no key is in it, that a restore adds new chats, and the limits', () =>
   /only in this browser/.test(webSection) && /Download chats/.test(webSection) && /Restore chats/.test(webSection) && /escanor-web-chats-YYYY-MM-DD\.json/.test(webSection) &&
-  /never holds an API key/.test(webSection) && /new chats/.test(webSection) && /never replaces a chat/.test(webSection) && /10 MB/.test(webSection) && /a key you pasted into a chat/.test(webSection));
+  /never holds an API key/.test(webSection) && /new chats/.test(webSection) && /never replaces a chat/.test(webSection) && /32 MB/.test(webSection) && /a key you pasted into a chat/.test(webSection));
 check('the CHANGELOG Unreleased section has an Added bullet for the backup', () => /^- .*Download chats.*Restore chats/m.test(unreleased));
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 check('package.json lists this check as check:web-backup', () => pkg.scripts['check:web-backup'] === 'node scripts/check-web-backup.mjs');
