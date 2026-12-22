@@ -128,6 +128,7 @@ check('a message must be an object with role u or b, text, a list of text steps,
   /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { rows: [1] } })) || '') &&
   /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { cut: 'weird' } })) || '') &&
   /ev field is not one this page saves/.test(refusal(oneMsg({ ev: [] })) || ''));
+check('an ev that is a cut plus anything else is refused', () => /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { cut: 'failed', rows: [1] } })) || ''));
 check('a message with ev missing, null, or a cut of failed or stopped is accepted; ev missing reads as null', () => {
   const read = (m) => parseBackup(file([{ title: 'T', msgs: [m] }])).chats[0].msgs[0];
   return same(read({ r: 'u', t: 'a', steps: [] }), { r: 'u', t: 'a', steps: [], ev: null }) && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'failed' } }).ev.cut === 'failed' && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'stopped' } }).ev.cut === 'stopped';
@@ -271,6 +272,7 @@ await checkAsync('Download chats starts a download of the chats with the file na
   await s.btn('Download chats').click();
   const a = s.made.find((e) => e.tagName === 'A'), blob = s.created[0];
   const text = blob ? await blob.text() : '';
+  if (s.revoked.length !== 0) return false; /* the browser is still reading the address when click() returns */
   s.timers.forEach((fn) => fn());
   return s.created.length === 1 && a && a.getAttribute('download') === 'escanor-web-chats-2026-12-21.json' && a.getAttribute('href') === 'blob:fake/1' && a.clicks === 1 && /json/.test(blob.type) &&
     same(JSON.parse(text).chats, s.store.exportChats()) && s.revoked.join() === 'blob:fake/1' && /Download started: escanor-web-chats-2026-12-21\.json \(3 chats, 3 messages\)\./.test(s.status.textContent);
@@ -337,6 +339,14 @@ await checkAsync('a refused file changes nothing and the status says Not restore
   await restore(s, file([], { apiKey: 'x' }));
   const t = s.status.textContent;
   return /^Not restored: .*does not know: "apiKey"\. Nothing was changed\.$/.test(t) && s.storage.m.get(DATA_KEY) === raw && s.storage.writes === writes && s.input.value === '' && s.btn('Reload page') === null;
+});
+await checkAsync('there is never more than one Reload page button, and none after a later refusal', async () => {
+  const s = setup();
+  const buttons = () => s.card.all((e) => e.tagName === 'BUTTON' && e.textContent === 'Reload page').length;
+  await restore(s, makeBackup(CHATS)); await restore(s, makeBackup(CHATS));
+  const twice = buttons();
+  await restore(s, 'not json');
+  return twice === 1 && buttons() === 0;
 });
 await checkAsync('a file over the size limit is refused before it is read', async () => {
   const s = setup();
