@@ -13,8 +13,10 @@ const t = (f) => { try { return f(); } catch (e) { return false; } };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const P = m.parseMarkdown;
 const tx = (v) => ({ t: 'text', v });
-// Stub for p145: one run, wall clock.
-const fastest = (run, clock = Date.now) => { const t0 = clock(); run(); return clock() - t0; };
+// How long the slow link inputs may take: the fastest of three runs, in processor time of this process. Wall time on a
+// busy machine also counts the wait for a free core, which made the 1.5 second guard fail on a loaded Linux box (p145).
+const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+const fastest = (run, clock = cpuMs) => Math.min(...[1, 2, 3].map(() => { const t0 = clock(); run(); return clock() - t0; }));
 // A pretend clock and a run that takes the next of the given times, so the guard itself can be tested without waiting.
 const pretend = (times) => { let now = 0, n = 0; return { run: () => { now += times[n++]; }, clock: () => now, runs: () => n }; };
 const checks = [
@@ -62,7 +64,7 @@ const checks = [
   ['brackets that pair up inside a link label stay in the label', t(() => same(P('[arr[0] docs](https://x.com)')[0].inline, [{ t: 'a', v: 'arr[0] docs', href: 'https://x.com' }]))],
   ['a stray [ before a link stays text', t(() => same(P('a [b [c](https://x.com)')[0].inline, [tx('a [b '), { t: 'a', v: 'c', href: 'https://x.com' }]))],
   ['an address the browser cannot read stays plain text', t(() => same(P('[a](https://[)')[0].inline, [tx('[a](https://[)')]))],
-  ['a long run of unfinished links parses in under 1.5 seconds', t(() => { const t0 = Date.now(); P('[a]('.repeat(20000)); P('['.repeat(60000) + '](https://x.com)'); P('[a](https://x.com/' + '('.repeat(60000)); return Date.now() - t0 < 1500; })],
+  ['a long run of unfinished links parses in under 1.5 seconds', t(() => fastest(() => { P('[a]('.repeat(20000)); P('['.repeat(60000) + '](https://x.com)'); P('[a](https://x.com/' + '('.repeat(60000)); }) < 1500)],
 ];
 
 let failed = 0;
