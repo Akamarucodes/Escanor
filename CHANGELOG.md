@@ -4,6 +4,12 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.4.0 - 2026-12-23
+
+A release with everything made since 0.3.4: Live voice (a spoken conversation through Google's Gemini Live API), spoken replies that start while the answer is still arriving, and a browser version with a chat backup that can be put on GitHub Pages. The download is not yet published as a GitHub Release. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key. Free-tier billing for Live voice has not been checked.
+
 ### Added
 
 - In the browser version, a sentence under the key box in Settings says that the key stays in this browser, that other pages on the same github.io address can share the browser's storage, and to remove the key when done.

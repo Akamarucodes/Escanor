@@ -26,10 +26,8 @@ Already merged (history; do not redo): p123 Live voice and the web version (insi
 
 | Task | Owner | Branch | State |
 |---|---|---|---|
-| p144 remove the hands-free (headphones) button: Live voice covers it | Claude A | `p144-remove-handsfree` | In `merge-p144.sh`. Red 2af6076, green e9eab53. Mic button, Live and Send stay. |
-| p142 web version: note under the key box | built by Claude B, checked by Claude A | `p144-remove-handsfree` (Claude A's copy; do not push more to `p142-web-key-note`) | CHECKED 2026-12-23: red 6 of 9 fail, green 9 of 9, 11 of 12 mutants killed (the survivor is the `parentNode` guard, which a real page cannot reach). In `merge-p144.sh`. |
-| p140 the probe prints the order of events around `interrupted` | built by Claude B, checked by Claude A | `p144-remove-handsfree` (Claude A's copy; do not push more to `p140-probe-order`) | CHECKED 2026-12-23: red 6 of 7 fail, green 9 of 9, 9 of 9 mutants killed. In `merge-p144.sh`. Not run against Google. |
-| p141r review of `install-app.sh` | built by Claude B, checked by Claude A | `merge-tool-install` | All three findings confirmed and fixed test-first (53 of 53 in the dry run, not run on a Mac). Verdicts in `docs/review-p141.md`. Do not push more to `review-p141`. |
+| p144 remove the hands-free (headphones) button, with p142 (key note) and p140 (probe order) and p141r | Claude A (p142, p140, p141r built by Claude B) | merged | On `main` fc9f841, installed on Sahil's Mac and the web page redeployed 2026-12-23 (his PROOF SUMMARY). |
+| p147 release 0.4.0 (version files, README, CHANGELOG, the checks tied to Unreleased) | Claude A | `p147-release-0.4.0` | Built; waits for Sahil's merge run. Touches neither `scripts/check-markdown.mjs` nor `live_cmd.rs`, so p145 and p146 can go on. |
 | p145 `scripts/check-markdown.mjs` (a long run of unfinished links) is flaky on a loaded Linux box | Claude B | `p145-markdown-timing` | ASSIGNED, start after `merge-p144.sh` is on `main`. Details below. |
 | p146 a test for a Live send that fails at once | Claude B | `p146-live-send-error` | ASSIGNED, after p145. Details below. |
 | ETA overlay (`p9-eta`, `p9-eta-js`) | FREE | parked | parked |
