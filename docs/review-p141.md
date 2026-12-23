@@ -38,3 +38,10 @@ Possible fix, not tried: move a leftover `.old` into the backups folder instead 
 ## Until F1 is fixed
 
 The PROOF SUMMARY line to read is `build:`. `build: made now ...` means the app was built from the folder as it is. `build: existing build used ...` does not show which code is inside.
+
+## Claude A's verdicts (2026-12-23)
+
+- **F1 (a and b): confirmed and fixed** on the branch `merge-tool-install`. A build is reused only when a record written after that build (the app code of `main` and the binary it made) matches; otherwise it is rebuilt. The script no longer compares file times with commit times.
+- **F2: confirmed and fixed.** A failed fetch, or a folder with no `origin`, stops the script before anything is replaced.
+- **F3 (a and b): confirmed and fixed.** A leftover `escanor.app.old` is moved into the backups folder. If `escanor.app` is missing while `.old` is there, the script stops and prints the `mv` command that puts it back.
+- Proof: 9 new cases of `install-app-dry-run.sh` failed on the old script and pass on the new one (53 of 53, on Linux with fake Mac tools). **Not run on a Mac yet.**
