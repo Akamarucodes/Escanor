@@ -13,7 +13,14 @@ const t = (f) => { try { return f(); } catch (e) { return false; } };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const P = m.parseMarkdown;
 const tx = (v) => ({ t: 'text', v });
+// Stub for p145: one run, wall clock.
+const fastest = (run, clock = Date.now) => { const t0 = clock(); run(); return clock() - t0; };
+// A pretend clock and a run that takes the next of the given times, so the guard itself can be tested without waiting.
+const pretend = (times) => { let now = 0, n = 0; return { run: () => { now += times[n++]; }, clock: () => now, runs: () => n }; };
 const checks = [
+  ['the timing guard takes the fastest of three runs, so one interrupted run does not fail it', t(() => { const f = pretend([4000, 900, 800]); return fastest(f.run, f.clock) === 800 && f.runs() === 3; })],
+  ['the timing guard still reports a parser that is slow on every run', t(() => { const f = pretend([4000, 3000, 5000]); return fastest(f.run, f.clock) >= 1500; })],
+  ['the timing guard counts processor time, not time spent waiting for a turn', t(() => { const cell = new Int32Array(new SharedArrayBuffer(4)); return fastest(() => Atomics.wait(cell, 0, 0, 200)) < 100; })],
   ['empty input gives no blocks', t(() => P('').length === 0)],
   ['plain text is one paragraph', t(() => same(P('hello'), [{ type: 'p', inline: [tx('hello')] }]))],
   ['a blank line splits paragraphs', t(() => { const b = P('a\n\nb'); return b.length === 2 && b[0].type === 'p' && b[1].type === 'p'; })],
