@@ -1,5 +1,5 @@
 #!/bin/bash
-# install-app-dry-run.sh (runs on Linux, not on a Mac): dry-run harness for install-app.sh (45 checks): a real git repo, fake Mac tools on PATH (shasum, lipo, plutil, ditto, pgrep, osascript, open, npm, cargo, cp, mv) and a fake HOME,
+# install-app-dry-run.sh (runs on Linux, not on a Mac): dry-run harness for install-app.sh (53 checks): a real git repo, fake Mac tools on PATH (shasum, lipo, plutil, ditto, pgrep, osascript, open, npm, cargo, cp, mv) and a fake HOME,
 # with fault injection. Usage: bash install-app-dry-run.sh [path to install-app.sh] (default: the one next to it). It writes only under /tmp/idry (HROOT overrides). Ends with "RESULT: N passed, M failed".
 SCRIPT="${1:-$(cd "$(dirname "$0")" && pwd)/install-app.sh}"
 ROOT="${HROOT:-/tmp/idry/work}"
@@ -62,6 +62,13 @@ EOF
   chmod +x "$b"/*
 }
 
+BIN_REL="src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor"
+# what install-app.sh writes after a build: the app code it was made from and the binary it made
+record() { local r="$ROOT/repo"; { git -C "$r" ls-tree HEAD -- src src-tauri package.json package-lock.json rust-toolchain.toml; sha256sum "$r/$BIN_REL" | cut -d' ' -f1; } > "$r/src-tauri/target/escanor-built-from.txt"; }
+# a commit dated in the past (so the build file is newer than it), pushed to origin
+commit_old() { ( cd "$ROOT/repo" && git add -A && GIT_COMMITTER_DATE="2026-02-01T00:00:00" GIT_AUTHOR_DATE="2026-02-01T00:00:00" git commit -q -m "$1" && git push -q origin main 2>/dev/null ); }
+built() { [ -e "$ROOT/log/npm.txt" ] && [ "$(cat "$ROOT/Applications/escanor.app/Contents/MacOS/escanor")" = "BUILT-NEW" ]; }
+
 setup() {
   rm -rf "$ROOT"; mkdir -p "$ROOT/home" "$ROOT/log"
   mkstubs
@@ -75,6 +82,8 @@ setup() {
   mkdir -p "$n/MacOS"; echo NEW-BINARY > "$n/MacOS/escanor"; echo plist > "$n/Info.plist"
   mkdir -p "$ROOT/Applications/escanor.app/Contents/MacOS"; echo OLD-BINARY > "$ROOT/Applications/escanor.app/Contents/MacOS/escanor"
   mkdir -p "$ROOT/data"; echo DB-CONTENT > "$ROOT/data/escanor.db"; echo WAL > "$ROOT/data/escanor.db-wal"
+  git init -q --bare "$ROOT/o.git"; ( cd "$r" && git remote add origin "$ROOT/o.git" && git push -q origin main 2>/dev/null )
+  record
   export HOME="$ROOT/home" ESCANOR_REPO="$r" ESCANOR_APP="$ROOT/Applications/escanor.app" ESCANOR_BACKUPS="$ROOT/backups" ESCANOR_DATA="$ROOT/data"
   export FAKE_LOG="$ROOT/log" FAKE_RUNNING_FILE="$ROOT/running"
   export PATH="$ROOT/bin:$PATH"
@@ -125,15 +134,23 @@ expect "not the escanor folder" '[ $CODE -eq 1 ] && old_untouched && grep -q "no
 setup; mkdir -p "$ROOT/Applications2/escanor.app/Contents"; ESCANOR_APP="$ROOT/Applications2/escanor.app" run
 expect "target folder that is not an Escanor app is not touched" '[ $CODE -eq 1 ] && [ -d "$ROOT/Applications2/escanor.app/Contents" ] && grep -q "not an Escanor app" "$OUT"'
 
-echo "### 5 stale or missing build is rebuilt"
-setup; touch -d '2025-12-01' "$ROOT/repo/src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor"; run
-expect "stale build: npm run build:universal ran, new build installed" '[ $CODE -eq 0 ] && grep -q "npm run build:universal" "$ROOT/log/npm.txt" && [ "$(cat "$ROOT/Applications/escanor.app/Contents/MacOS/escanor")" = "BUILT-NEW" ]'
+echo "### 5 a build is reused only when it was made from this main; otherwise it is rebuilt"
+setup; echo y >> "$ROOT/repo/src/a.js"; commit_old later; run
+expect "F1a: main moved after the build, though the build file is newer than the commit: rebuilt" '[ $CODE -eq 0 ] && built'
+setup; echo EXPERIMENT-BUILD > "$ROOT/repo/$BIN_REL"; run
+expect "F1b: a build from another branch or by hand is not installed: rebuilt" '[ $CODE -eq 0 ] && built'
+setup; rm "$ROOT/repo/src-tauri/target/escanor-built-from.txt"; run
+expect "F1c: a build with no record of what it was made from: rebuilt" '[ $CODE -eq 0 ] && built'
+cp "$ROOT/out.txt" "$ROOT/first.txt"; rm -f "$ROOT/log/npm.txt"; run
+expect "F1d: the next run reuses that build, npm is not run" '[ $CODE -eq 0 ] && [ ! -e "$ROOT/log/npm.txt" ] && grep -q "existing build used" "$OUT"'
+setup; echo words > "$ROOT/repo/README.md"; commit_old docs; run
+expect "a commit outside the app code does not rebuild" '[ $CODE -eq 0 ] && [ ! -e "$ROOT/log/npm.txt" ]'
+setup; echo 'channel = "9"' > "$ROOT/repo/rust-toolchain.toml"; commit_old toolchain; run
+expect "a new Rust toolchain file rebuilds" '[ $CODE -eq 0 ] && built'
 setup; rm -rf "$ROOT/repo/src-tauri/target"; run
-expect "missing build: built and installed" '[ $CODE -eq 0 ] && [ "$(cat "$ROOT/Applications/escanor.app/Contents/MacOS/escanor")" = "BUILT-NEW" ]'
+expect "missing build: built and installed" '[ $CODE -eq 0 ] && built'
 setup; rm -rf "$ROOT/repo/src-tauri/target"; FAKE_BUILD_FAIL=1 run
 expect "build fails: exit 1, old app untouched, output shows the build error" '[ $CODE -eq 1 ] && old_untouched && grep -q "build exploded" "$OUT" && grep -q "the build failed" "$OUT"'
-setup; ( cd "$ROOT/repo" && echo y >> src/a.js && git add -A && git commit -q -m later ); touch -d '2026-06-01' "$ROOT/repo/src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor"; run
-expect "build older than a newer commit on the app code is rebuilt (commit now, binary dated June)" '[ $CODE -eq 0 ] && [ -e "$ROOT/log/npm.txt" ]'
 
 echo "### 6 failures in the middle"
 setup; FAKE_DITTO_FAIL_ZIP=1 run
@@ -146,10 +163,19 @@ setup; echo changed > "$ROOT/data/escanor.db"; chmod 000 "$ROOT/data/escanor.db"
 expect "unreadable database: exit 1, old app untouched (skipped when running as root)" '[ "$(id -u)" = 0 ] || { [ $CODE -eq 1 ] && old_untouched; }'
 
 echo "### 7 origin handling"
-setup; rm -rf "$ROOT/o.git"; git init -q --bare "$ROOT/o.git"; ( cd "$ROOT/repo" && git remote add origin "$ROOT/o.git" && git push -q origin main && echo z >> src/a.js && git commit -qam second && git push -q origin main && git reset -q --hard HEAD~1 ); touch "$ROOT/repo/src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor"; run
-expect "local main behind origin: moved forward, then the build is seen as older than the new commit? (touch made it newer than commit time)" '[ $CODE -eq 0 ] && grep -q "moved your main forward" "$OUT"'
-setup; rm -rf "$ROOT/o.git"; git init -q --bare "$ROOT/o.git"; ( cd "$ROOT/repo" && git remote add origin "$ROOT/o.git" && git push -q origin main && echo z >> src/a.js && git commit -qam local-only ); run
+behind() { ( cd "$ROOT/repo" && echo z >> src/a.js && git commit -qam second && git push -q origin main 2>/dev/null && git reset -q --hard HEAD~1 ); }
+setup; behind; run
+expect "local main behind origin: moved forward, then rebuilt from the new commit" '[ $CODE -eq 0 ] && grep -q "moved your main forward" "$OUT" && built'
+setup; ( cd "$ROOT/repo" && echo z >> src/a.js && git commit -qam local-only ); run
 expect "local main has commits origin does not: exit 1, old app untouched" '[ $CODE -eq 1 ] && old_untouched && grep -q "origin/main does not have" "$OUT"'
+setup; git -C "$ROOT/repo" remote set-url origin "$ROOT/nowhere.git"; run
+expect "F2: GitHub cannot be reached: exit 1, old app untouched, no ALL STEPS PASSED" '[ $CODE -eq 1 ] && old_untouched && grep -q "could not fetch" "$OUT" && ! grep -q "^ALL STEPS PASSED" "$OUT"'
+setup; git -C "$ROOT/repo" remote remove origin; run
+expect "F2: a folder with no origin is refused" '[ $CODE -eq 1 ] && old_untouched && grep -q "could not fetch" "$OUT"'
+setup; mkdir -p "$ROOT/Applications/escanor.app.old"; echo MINE > "$ROOT/Applications/escanor.app.old/keep"; run
+expect "F3a: an escanor.app.old that was already there is moved into the backups, not deleted" '[ $CODE -eq 0 ] && [ "$(cat "$ROOT"/backups/leftover-*/keep)" = "MINE" ] && grep -q "leftover" "$OUT"'
+setup; /bin/mv "$ROOT/Applications/escanor.app" "$ROOT/Applications/escanor.app.old"; run
+expect "F3b: the app is missing and only .old holds it: stop and say how to put it back" '[ $CODE -eq 1 ] && [ "$(cat "$ROOT/Applications/escanor.app.old/Contents/MacOS/escanor")" = "OLD-BINARY" ] && [ ! -e "$ROOT/Applications/escanor.app" ] && grep -q "escanor.app.old" "$OUT" && grep -q "mv " "$OUT"'
 
 echo
 
@@ -180,7 +206,7 @@ setup; FAKE_MV_NEW_FAIL=1 run
 expect "the new app cannot be put in place: the old app is put back and nothing is left behind" '[ $CODE -eq 1 ] && old_untouched && grep -q "the old app was put back" "$OUT"'
 setup; FAKE_MV_CORRUPT=1 run
 expect "an installed app that differs from the build: reported and the old app is put back" '[ $CODE -eq 1 ] && [ "$(cat "$ROOT/Applications/escanor.app/Contents/MacOS/escanor")" = "OLD-BINARY" ] && [ ! -e "$ROOT/Applications/escanor.app.old" ] && [ ! -e "$ROOT/Applications/escanor.app.new" ] && grep -q "the old app was put back" "$OUT"'
-setup; rm -rf "$ROOT/o.git"; git init -q --bare "$ROOT/o.git"; ( cd "$ROOT/repo" && git remote add origin "$ROOT/o.git" && git push -q origin main && echo z >> src/a.js && git commit -qam second && git push -q origin main && git reset -q --hard HEAD~1 ); touch "$ROOT/repo/src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app/Contents/MacOS/escanor"; run
+setup; behind; run
 expect "behind origin: the folder really is on origin/main afterwards and the proof names that commit" '[ $CODE -eq 0 ] && [ "$(git -C "$ROOT/repo" rev-parse HEAD)" = "$(git -C "$ROOT/repo" rev-parse origin/main)" ] && grep -q "main = $(git -C "$ROOT/repo" rev-parse origin/main)" "$OUT"'
 
 echo "RESULT: $PASS passed, $FAILN failed"
