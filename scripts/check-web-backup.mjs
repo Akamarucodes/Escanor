@@ -406,11 +406,11 @@ check('the backup box is built without innerHTML, eval or anything that runs tex
 const readme = readFileSync(resolve(root, 'README.md'), 'utf8');
 const webSection = (readme.split('\n## Web version')[1] || '').split('\n## ')[0];
 const changelog = readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8');
-const unreleased = (changelog.split('\n## Unreleased')[1] || '').split('\n## ')[0];
+const released = (changelog.split('\n## 0.4.0 - ')[1] || '').split('\n## ')[0];
 check('the README Web version section explains the backup: where the chats live, both buttons, the file name, that no key is in it, that a restore adds new chats, and the limits', () =>
   /only in this browser/.test(webSection) && /Download chats/.test(webSection) && /Restore chats/.test(webSection) && /escanor-web-chats-YYYY-MM-DD\.json/.test(webSection) &&
   /never holds an API key/.test(webSection) && /new chats/.test(webSection) && /never replaces a chat/.test(webSection) && /32 MB/.test(webSection) && /a key you pasted into a chat/.test(webSection));
-check('the CHANGELOG Unreleased section has an Added bullet for the backup', () => /^- .*Download chats.*Restore chats/m.test(unreleased));
+check('the CHANGELOG 0.4.0 section has an Added bullet for the backup', () => /^- .*Download chats.*Restore chats/m.test(released));
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 check('package.json lists this check as check:web-backup', () => pkg.scripts['check:web-backup'] === 'node scripts/check-web-backup.mjs');
 

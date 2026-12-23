@@ -10,6 +10,7 @@ const code = ['src', 'web'].flatMap((dir) => readdirSync(at(dir)).filter((n) => 
 const naming = code.filter((f) => /hands.?free/i.test(read(f)));
 const documents = ['README.md', 'SECURITY.md', 'docs/ON-DEVICE-CHECKS.md'].filter((f) => /hands.?free|headphones button|\(hands/i.test(read(f)));
 const unreleased = (read('CHANGELOG.md').split(/^## /m).find((s) => s.startsWith('Unreleased')) || '');
+const released = (read('CHANGELOG.md').split(/^## /m).find((s) => s.startsWith('0.4.0 - ')) || '');
 const scripts = Object.keys(JSON.parse(read('package.json')).scripts);
 const order = ['id="attach"', 'id="input"', 'id="mic"', 'id="live"', 'id="stop"', 'id="send"'].map((id) => composer.indexOf(id));
 
@@ -20,7 +21,7 @@ const checks = [
   ['no file of the window or of the browser version names hands-free', code.length > 20 && naming.length === 0, naming.join(', ')],
   ['what only hands-free used is gone too: the mic controller no longer reports takes and the voice controller has no isQuiet', !/\btaken\b\s*[:(]|o\.taken/.test(read('src/mic-ctl.js')) && !/isQuiet|\.quiet\b/.test(read('src/voice-ctl.js'))],
   ['README, SECURITY.md and docs/ON-DEVICE-CHECKS.md no longer describe it', documents.length === 0, documents.join(', ')],
-  ['CHANGELOG Unreleased does not list it: it was added and removed between two releases', unreleased.length > 0 && !/hands.?free/i.test(unreleased)],
+  ['CHANGELOG does not list it, in Unreleased or in 0.4.0: it was added and removed between two releases', unreleased.length > 0 && released.length > 0 && !/hands.?free/i.test(unreleased + released)],
   ['package.json runs this check and no hands-free check', scripts.includes('check:no-handsfree') && !scripts.some((s) => /^check:handsfree/.test(s))],
 ];
 

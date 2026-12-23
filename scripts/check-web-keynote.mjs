@@ -80,8 +80,8 @@ check('the desktop window does not change: nothing is added where the app is rea
   return ran === false && notes(p.card).length === 0 && !/github\.io/.test(desktop) && !/web\/boot\.js/.test(desktop);
 });
 const changelog = readFileSync(resolve(root, 'CHANGELOG.md'), 'utf8');
-const unreleased = (changelog.split('\n## Unreleased')[1] || '').split('\n## ')[0];
-check('the CHANGELOG Unreleased section says the browser version has the note under the key box', () => /^- .*under the key box.*github\.io/m.test(unreleased));
+const released = (changelog.split('\n## 0.4.0 - ')[1] || '').split('\n## ')[0];
+check('the CHANGELOG 0.4.0 section says the browser version has the note under the key box', () => /^- .*under the key box.*github\.io/m.test(released));
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 check('package.json lists this check as check:web-keynote', () => pkg.scripts['check:web-keynote'] === 'node scripts/check-web-keynote.mjs');
 

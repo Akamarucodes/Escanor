@@ -183,7 +183,7 @@ export function checkDocs({ readme, security, changelog }) {
   const flat = (s) => s.replace(/\s+/g, ' ');
   const r = flat(section(readme, 'Web version'));
   const s = flat(section(security, 'Web version'));
-  const unreleased = changelog.split(/^## /m).find((p) => p.startsWith('Unreleased')) || '';
+  const released = changelog.split(/^## /m).find((p) => p.startsWith('0.4.0 - ')) || '';
   const both = (label, re) => [[`README "Web version" ${label}`, re.test(r)], [`SECURITY.md "Web version" ${label}`, re.test(s)]];
   return [
     ['README.md has a "Web version" section', r.length > 0],
@@ -199,7 +199,7 @@ export function checkDocs({ readme, security, changelog }) {
     ['README "Web version" says what was tested: Gemini\'s OpenAI-compatible address from http://localhost:8080 in Chrome', /localhost:8080/.test(r) && /\bChrome\b/.test(r) && /OpenAI-compatible/.test(r)],
     ['README "Web version" says the workflow is started by hand, only runs once it is on the default branch, and needs Settings > Pages > Source: GitHub Actions', /\bby hand\b/i.test(r) && /\bdefault branch\b/i.test(r) && /\bSettings\b/.test(r) && /\bGitHub Actions\b/.test(r) && /web-pages\.yml/.test(r)],
     ['SECURITY.md "Web version" says a meta policy cannot carry frame-ancestors', /frame-ancestors/.test(s) && /\bmeta\b/i.test(s)],
-    ['CHANGELOG.md Unreleased has an Added bullet for the GitHub Pages workflow', /^- .*GitHub Pages/m.test(unreleased) && /web-pages\.yml/.test(unreleased)],
+    ['CHANGELOG.md 0.4.0 has an Added bullet for the GitHub Pages workflow', /^- .*GitHub Pages/m.test(released) && /web-pages\.yml/.test(released)],
   ];
 }
 
@@ -289,7 +289,7 @@ export function runAll() {
   const docs = { readme: read('README.md'), security: read('SECURITY.md'), changelog: read('CHANGELOG.md') };
   checks.push(...checkDocs(docs));
   const gone = checkDocs({ ...docs, readme: '', changelog: '' }).filter((c) => !c[1]).map((c) => c[0]);
-  checks.push(['self-test: a README without the section and a CHANGELOG without the bullet are caught', gone.includes('README.md has a "Web version" section') && gone.includes('CHANGELOG.md Unreleased has an Added bullet for the GitHub Pages workflow')]);
+  checks.push(['self-test: a README without the section and a CHANGELOG without the bullet are caught', gone.includes('README.md has a "Web version" section') && gone.includes('CHANGELOG.md 0.4.0 has an Added bullet for the GitHub Pages workflow')]);
   const stale = checkDocs({ ...docs, readme: '## Web version\n\nA page served from a `github.io` address is unproven until the deployed page has been run.\n', security: '## Web version\n\n- **A `github.io` page is unproven.** Tried only from localhost.\n' }).filter((c) => !c[1]).map((c) => c[0]);
   const staleUntested = checkDocs({ ...docs, readme: '## Web version\n\nA page served from a `github.io` address is untested until the deployed page has been run.\n', security: '## Web version\n\n- **A `github.io` page is untested.** Tried only from localhost.\n' }).filter((c) => !c[1]).map((c) => c[0]);
   checks.push(['self-test: the old "github.io page is untested" wording is caught in the README and in SECURITY.md', ['README', 'SECURITY.md'].every((f) => staleUntested.includes(`${f} "Web version" does not still call the github.io page unproven or untested`))]);
