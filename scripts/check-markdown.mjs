@@ -35,7 +35,7 @@ const checks = [
   ['asterisks with spaces around them stay text', t(() => same(P('2 * 3 * 4')[0].inline, [tx('2 * 3 * 4')]))],
   ['an unclosed single asterisk stays literal (streaming)', t(() => same(P('*Mech')[0].inline, [tx('*Mech')]) && same(P('a *b')[0].inline, [tx('a *b')]))],
   ['a star glued to letters or digits is not italic (2*3*4, a*b*c stay text)', t(() => same(P('2*3*4')[0].inline, [tx('2*3*4')]) && same(P('a*b*c')[0].inline, [tx('a*b*c')]))],
-  ['a long run of unmatched stars parses in under 1.5 seconds (the reply is re-rendered on every streamed chunk)', t(() => { const t0 = Date.now(); P('*a '.repeat(20000)); P('**a '.repeat(20000)); return Date.now() - t0 < 1500; })],
+  ['a long run of unmatched stars parses in under 1.5 seconds (the reply is re-rendered on every streamed chunk)', t(() => fastest(() => { P('*a '.repeat(20000)); P('**a '.repeat(20000)); }) < 1500)],
   ['underscores are not italic (snake_case_name stays text)', t(() => same(P('snake_case_name')[0].inline, [tx('snake_case_name')]))],
   ['a bullet line whose text starts with italic is a list item with an italic label', t(() => { const b = P('* *Mechanism:* EDRs'); return b.length === 1 && b[0].type === 'ul' && same(b[0].items[0], [{ t: 'i', kids: [tx('Mechanism:')] }, tx(' EDRs')]); })],
   ['--- is a horizontal rule', t(() => same(P('---'), [{ type: 'hr' }]))],

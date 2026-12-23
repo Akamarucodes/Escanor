@@ -32,8 +32,10 @@ const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return see
 const checks = [];
 const check = (name, ok) => checks.push([name, ok === true]);
 const t = (fn) => { try { return fn(); } catch (e) { console.log('     threw: ' + (e && e.stack || e)); return false; } };
-// Stub for p148: one run, wall clock.
-const fastest = (run, clock = Date.now) => { const t0 = clock(); run(); return clock() - t0; };
+// How long a slow input may take: the fastest of three runs, in processor time of this process. Wall time on a busy
+// machine also counts the wait for a free core, which made such a guard fail on a loaded Linux box (p145, p148).
+const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
+const fastest = (run, clock = cpuMs) => Math.min(...[1, 2, 3].map(() => { const t0 = clock(); run(); return clock() - t0; }));
 // A pretend clock and a run that takes the next of the given times, so the guard itself can be tested without waiting.
 const pretend = (times) => { let now = 0, n = 0; return { run: () => { now += times[n++]; }, clock: () => now, runs: () => n }; };
 
@@ -74,7 +76,7 @@ check('a long unchanged run after the last change is folded to a gap, keeping th
   return kinds(r) === 'del,add,same,same,same,gap' && r.rows[2].text === 'line 0' && r.rows[5].count === 17;
 }));
 check('texts of 30,000 lines with nothing in common are refused at once, not compared (the limit keeps the table small)', t(() => {
-  const t0 = Date.now(); const r = diffLines(text(lines(30000, 'old')), text(lines(30000, 'new'))); const ms = Date.now() - t0;
+  const a = text(lines(30000, 'old')), b = text(lines(30000, 'new')); let r; const ms = fastest(() => { r = diffLines(a, b); });
   return r.tooLarge === true && r.changed === true && r.rows.length === 0 && ms < 2000;
 }));
 check('a gap sits in the middle too: 3 lines of context after the first change, the gap, 3 lines before the next', t(() => {
@@ -94,7 +96,7 @@ check('context: 0 keeps no unchanged line around a change', t(() => { const r = 
 check('the counts of added and removed lines are the rows of that kind, not the folded ones', t(() => { const r = diffLines(text(['a', 'b', ...lines(30)]), text(['x', 'y', 'z', ...lines(30)])); return r.removed === 2 && r.added === 3; }));
 check('a big file with one changed line is compared quickly and in full (the same start and end cost nothing)', t(() => {
   const big = lines(50000); const neu = big.slice(); neu[25000] = 'changed';
-  const t0 = Date.now(); const r = diffLines(text(big), text(neu)); const ms = Date.now() - t0;
+  const a = text(big), b = text(neu); let r; const ms = fastest(() => { r = diffLines(a, b); });
   return r.tooLarge === false && r.changed && r.added === 1 && r.removed === 1 && ms < 3000;
 }));
 check('two long texts with nothing in common are too large to compare: no rows, but still a change', t(() => { const r = diffLines(text(lines(3000, 'old')), text(lines(3000, 'new'))); return r.tooLarge === true && r.changed === true && r.rows.length === 0; }));
