@@ -956,6 +956,44 @@ mod tests {
         });
     }
 
+    // ----- a send that fails at once (p146) -----
+
+    /// A connection that fails every write at once and never has anything to read, so only the failed send can end the conversation as lost.
+    struct BrokenWrites;
+
+    impl tokio::io::AsyncRead for BrokenWrites {
+        fn poll_read(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Pending
+        }
+    }
+
+    impl tokio::io::AsyncWrite for BrokenWrites {
+        fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, _: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Err(std::io::ErrorKind::BrokenPipe.into()))
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[test]
+    fn a_send_that_fails_at_once_ends_the_conversation_as_lost() {
+        run(async {
+            let ws = WebSocketStream::from_raw_socket(BrokenWrites, tokio_tungstenite::tungstenite::protocol::Role::Client, None).await;
+            let (tx, rx) = mpsc::channel(QUEUE_LEN);
+            tx.send(Outgoing::Text("x".to_string())).await.unwrap();
+            /* if the failed send were taken for a success, this Stop would end the conversation as a normal one */
+            tx.send(Outgoing::Stop).await.unwrap();
+            let mut views = Vec::new();
+            let finished = tokio::time::timeout(Duration::from_secs(2), pump_with(ws, rx, KEY, &mut |v| views.push(v), Duration::from_secs(5))).await;
+            assert!(finished.is_ok(), "a send that failed at once must not wait for the send limit");
+            assert_eq!(views, vec![LiveView::Closed { message: "The live connection was lost.".into() }]);
+        });
+    }
+
     // ----- Stop while a send is stalled (p134) -----
 
     #[test]
