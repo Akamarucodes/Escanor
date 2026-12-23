@@ -1,7 +1,7 @@
 #!/bin/bash
 # install-app.sh: puts the desktop app built from the main branch of your escanor folder into /Applications.
-# Before it replaces anything it saves the old app (a zip it opens and compares) and the database. It builds the universal app first when there is no build
-# or the build is older than the last change to the app code (a few minutes); otherwise it installs the build that is there. If the swap fails it puts the old app back.
+# Before it replaces anything it saves the old app (a zip it opens and compares) and the database. It reuses the build that is there only when its own record
+# says that build was made from the app code main has now; otherwise it builds the universal app first (a few minutes). If the swap fails it puts the old app back.
 # Overrides for a dry run only: ESCANOR_REPO, ESCANOR_APP (default /Applications/escanor.app), ESCANOR_BACKUPS, ESCANOR_DATA, ESCANOR_NEW_APP.
 set -u
 REPO="${ESCANOR_REPO:-$HOME/Projects/escanor}"
@@ -25,12 +25,6 @@ fail() {
   printf 'NOT ALL STEPS PASSED. Nothing was replaced unless a line above says installed. Paste this block back to Claude.\n'
   exit 1
 }
-mtime() {
-  local t
-  t="$(stat -f %m "$1" 2>/dev/null)"
-  case "$t" in ''|*[!0-9]*) t="$(stat -c %Y "$1" 2>/dev/null)" ;; esac
-  printf '%s' "$t"
-}
 quit_app() {
   if pgrep -x escanor >/dev/null 2>&1; then
     echo "...  quitting Escanor"
@@ -42,29 +36,28 @@ quit_app() {
 
 say "1/6 Tools, the escanor folder and the target"
 if [ -f "$HOME/.cargo/env" ]; then . "$HOME/.cargo/env"; fi
-for t in git node shasum lipo plutil ditto osascript pgrep open stat; do
+for t in git node shasum lipo plutil ditto osascript pgrep open; do
   command -v "$t" >/dev/null 2>&1 || fail "tool not found: $t (this script is for the Mac)"
 done
 case "$APP" in /?*) ;; *) fail "ESCANOR_APP must be a full path, got: $APP" ;; esac
 [ "$(basename "$APP")" = "escanor.app" ] || fail "the app to replace must be called escanor.app, got: $APP"
 if [ -e "$APP" ] && [ ! -d "$APP" ]; then fail "$APP exists but is not a folder"; fi
+if [ ! -e "$APP" ] && [ -d "$APP.old" ]; then fail "$APP is missing and $APP.old is there (an earlier run stopped half way). Put it back with:  mv \"$APP.old\" \"$APP\"  and run this again"; fi
 [ -e "$REPO/.git" ] && [ -f "$REPO/src-tauri/tauri.conf.json" ] && grep -q '"com.vivekkumar.escanor"' "$REPO/src-tauri/tauri.conf.json" || fail "$REPO is not the escanor folder (set ESCANOR_REPO)"
 cd "$REPO" || fail "cannot enter $REPO"
 note "escanor folder: $REPO; app to replace: $APP"
 
 say "2/6 The folder must be on main with no unsaved change to the app code"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || fail "the folder is not on branch main (git checkout main first): the app would not be what main contains"
-DIRTY="$(git status --porcelain -- src src-tauri package.json package-lock.json | head -5 | tr '\n' ' ')"
+DIRTY="$(git status --porcelain -- src src-tauri package.json package-lock.json rust-toolchain.toml | head -5 | tr '\n' ' ')"
 [ -z "$DIRTY" ] || fail "the app code has uncommitted changes, so a build would not be what main contains: $DIRTY"
-if git remote get-url origin >/dev/null 2>&1; then
-  git fetch -q origin main 2>&1 | tail -2
-  if git rev-parse -q --verify origin/main >/dev/null 2>&1 && [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
-    if git merge-base --is-ancestor HEAD origin/main; then
-      git merge --ff-only -q origin/main || fail "cannot move your main forward to origin/main"
-      echo "ok   moved your main forward to origin/main"
-    else
-      fail "your main has commits that origin/main does not have (or the two have split apart); look at git log before installing"
-    fi
+git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || fail "could not fetch main from origin, so this run cannot tell whether your folder has the newest main (check the network and run it again)"
+if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]; then
+  if git merge-base --is-ancestor HEAD origin/main; then
+    git merge --ff-only -q origin/main || fail "cannot move your main forward to origin/main"
+    echo "ok   moved your main forward to origin/main"
+  else
+    fail "your main has commits that origin/main does not have (or the two have split apart); look at git log before installing"
   fi
 fi
 HEAD_SHA="$(git rev-parse HEAD)"
@@ -74,16 +67,18 @@ echo "ok   on main at ${HEAD_SHA:0:7}, app code clean"
 say "3/6 The universal app: use the build that is there, or build one"
 NEW_APP="${ESCANOR_NEW_APP:-$REPO/src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app}"
 BIN="$NEW_APP/Contents/MacOS/escanor"
-CODE_TIME="$(git log -1 --format=%ct -- src src-tauri package.json package-lock.json)"
-CODE_TIME="${CODE_TIME:-0}"
+# The record of the last build made here: the app code it was made from and the binary it made. A build from another branch, from unsaved changes or
+# made by hand does not match it, and neither does a build made before main moved, whatever the file times say.
+RECORD="$REPO/src-tauri/target/escanor-built-from.txt"
+built_from() { git ls-tree HEAD -- src src-tauri package.json package-lock.json rust-toolchain.toml; shasum -a 256 "$BIN" | cut -d' ' -f1; }
 NEED_BUILD=0
 REASON=""
 if [ ! -f "$BIN" ]; then
   NEED_BUILD=1; REASON="there is no build yet"
-else
-  BIN_TIME="$(mtime "$BIN")"
-  [ -n "$BIN_TIME" ] || fail "cannot read the time of the build at $BIN"
-  if [ "$BIN_TIME" -lt "$CODE_TIME" ]; then NEED_BUILD=1; REASON="the build is older than the last change to the app code"; fi
+elif [ ! -f "$RECORD" ]; then
+  NEED_BUILD=1; REASON="there is no record of what the build that is there was made from"
+elif [ "$(cat "$RECORD")" != "$(built_from)" ]; then
+  NEED_BUILD=1; REASON="the build that is there was not made from the app code of this main"
 fi
 if [ "$NEED_BUILD" -eq 1 ]; then
   echo "...  building the universal app ($REASON); this takes a few minutes"
@@ -95,9 +90,10 @@ if [ "$NEED_BUILD" -eq 1 ]; then
   if ! CI=true npm run build:universal > "$LOGS/build.log" 2>&1; then tail -40 "$LOGS/build.log"; fail "the build failed"; fi
   [ -f "$BIN" ] || fail "the build made no app at $NEW_APP"
   [ "$BIN" -nt "$LOGS/before-build" ] || fail "the app at $NEW_APP is older than this build"
+  mkdir -p "$(dirname "$RECORD")" && built_from > "$RECORD" || fail "cannot write the record of the build at $RECORD"
 else
-  echo "ok   using the build that is there (newer than the last change to the app code)"
-  note "build: existing build used (newer than the last change to the app code)"
+  echo "ok   using the build that is there (made from the app code of this main)"
+  note "build: existing build used (its record matches the app code of this main)"
 fi
 ARCHS="$(lipo -archs "$BIN")" || fail "lipo failed"
 case " $ARCHS " in *" x86_64 "*) ;; *) fail "the app is not universal: $ARCHS" ;; esac
@@ -141,7 +137,12 @@ else
 fi
 
 say "5/6 Install"
-rm -rf "$APP.new" "$APP.old"
+if [ -e "$APP.old" ]; then
+  KEPT="$BACKUPS/leftover-escanor.app.old-$LABEL"
+  mv "$APP.old" "$KEPT" || fail "cannot move the leftover $APP.old into the backups"
+  note "leftover: an $APP.old from before was moved (not deleted) to $KEPT"
+fi
+rm -rf "$APP.new"
 ditto "$NEW_APP" "$APP.new" || { rm -rf "$APP.new"; fail "copying the new app failed; the old app is untouched"; }
 [ "$(shasum -a 256 "$APP.new/Contents/MacOS/escanor" | cut -d' ' -f1)" = "$NEW_SHA" ] || { rm -rf "$APP.new"; fail "the copy differs from the built app; the old app is untouched"; }
 if [ -d "$APP" ]; then mv "$APP" "$APP.old" || { rm -rf "$APP.new"; fail "cannot move the old app aside; the old app is untouched"; }; fi
@@ -174,9 +175,9 @@ printf 'ALL STEPS PASSED\n'
 if [ -n "$BACKUP" ]; then
   printf '\nTo go back to the old app: quit Escanor, then run:\n  rm -rf "%s" && ditto -x -k "%s" "%s"\n' "$APP" "$BACKUP" "$(dirname "$APP")"
 fi
-printf '\nNow check what the new build changed (Live voice, desktop only). Use headphones.\n'
-printf '1. Tap Live. The status says CONNECTING... Tap Live again right away, before it says LIVE. Does it go back to off, with no error?\n'
-printf '2. Tap Live again and let it connect. Does it say LIVE and answer when you speak?\n'
-printf '3. Tap Live to stop it and tap it again at once. Does the second conversation still work (not cut off by the first one ending)?\n'
+printf '\nNow check what the new build changed.\n'
+printf '1. Under the message box there is no headphones button. You see: paperclip, the box, microphone, Live (five bars), Send.\n'
+printf '2. Click the microphone, say one sentence. Do the words appear in the box, without being sent by themselves?\n'
+printf '3. Tap Live, say hello, wait for the answer, tap Live again. Did it answer and stop?\n'
 printf 'Tell Claude what you see and hear, with the exact words of any message.\n'
 exit 0
