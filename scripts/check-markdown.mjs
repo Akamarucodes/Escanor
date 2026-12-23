@@ -24,6 +24,7 @@ const checks = [
   ['the timing guard still reports a parser that is slow on every run', t(() => { const f = pretend([4000, 3000, 5000]); return fastest(f.run, f.clock) >= 1500; })],
   ['the timing guard counts processor time, not time spent waiting for a turn', t(() => { const cell = new Int32Array(new SharedArrayBuffer(4)); return fastest(() => Atomics.wait(cell, 0, 0, 200)) < 100; })],
   ['the timing guard counts the time the code itself spends computing', t(() => fastest(() => { const end = Date.now() + 300; let x = 0; while (Date.now() < end) for (let i = 0; i < 1e6; i++) x = (x + i) % 7; }) >= 50)],
+  ['no timing guard in this file reads the wall clock around a run', !/Date\.now\(\)\s*-/.test(readFileSync(new URL(import.meta.url), 'utf8'))],
   ['empty input gives no blocks', t(() => P('').length === 0)],
   ['plain text is one paragraph', t(() => same(P('hello'), [{ type: 'p', inline: [tx('hello')] }]))],
   ['a blank line splits paragraphs', t(() => { const b = P('a\n\nb'); return b.length === 2 && b[0].type === 'p' && b[1].type === 'p'; })],

@@ -3,6 +3,8 @@
 // or { kind: 'gap', count } (a run of unchanged lines that is folded away, with `context` lines (3 by default) kept on both sides).
 // Besides fixed cases, a seeded random run checks two things that must hold for any input: the same and deleted rows join back to the old text, the same and
 // added rows join back to the new text (so the diff loses and invents nothing), and the number of unchanged rows is the longest common subsequence (so it is minimal).
+import { readFileSync } from 'node:fs';
+
 let d;
 try {
   d = await import('../src/diff.js');
@@ -30,6 +32,16 @@ const rnd = (n) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return see
 const checks = [];
 const check = (name, ok) => checks.push([name, ok === true]);
 const t = (fn) => { try { return fn(); } catch (e) { console.log('     threw: ' + (e && e.stack || e)); return false; } };
+// Stub for p148: one run, wall clock.
+const fastest = (run, clock = Date.now) => { const t0 = clock(); run(); return clock() - t0; };
+// A pretend clock and a run that takes the next of the given times, so the guard itself can be tested without waiting.
+const pretend = (times) => { let now = 0, n = 0; return { run: () => { now += times[n++]; }, clock: () => now, runs: () => n }; };
+
+check('the timing guard takes the fastest of three runs, so one interrupted run does not fail it', t(() => { const f = pretend([4000, 900, 800]); return fastest(f.run, f.clock) === 800 && f.runs() === 3; }));
+check('the timing guard still reports code that is slow on every run', t(() => { const f = pretend([4000, 3000, 5000]); return fastest(f.run, f.clock) >= 3000; }));
+check('the timing guard counts processor time, not time spent waiting for a turn', t(() => { const cell = new Int32Array(new SharedArrayBuffer(4)); return fastest(() => Atomics.wait(cell, 0, 0, 200)) < 100; }));
+check('the timing guard counts the time the code itself spends computing', t(() => fastest(() => { const end = Date.now() + 300; let x = 0; while (Date.now() < end) for (let i = 0; i < 1e6; i++) x = (x + i) % 7; }) >= 50));
+check('no timing guard in this file reads the wall clock around a run', !/Date\.now\(\)\s*-/.test(readFileSync(new URL(import.meta.url), 'utf8')));
 
 check('diffLines is exported, with the limits it works within', typeof diffLines === 'function' && d.MAX_CELLS === 4000000 && d.MAX_ROWS === 2000 && d.CONTEXT === 3);
 check('the same text is not a change: no rows, nothing added or removed', t(() => { const r = diffLines('a\nb\n', 'a\nb\n'); return r.changed === false && r.tooLarge === false && r.rows.length === 0 && r.added === 0 && r.removed === 0; }));
