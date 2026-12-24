@@ -674,6 +674,12 @@ mod stream_end_tests {
     }
 
     #[test]
+    fn a_reply_stopped_by_the_safety_filter_is_named() {
+        let filtered = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\",\"index\":0}]}\n\n";
+        assert_eq!(ended(&format!("{TEXT}{filtered}{DONE}")), Some("the reply was stopped by the service's safety filter".to_string()));
+    }
+
+    #[test]
     fn an_error_inside_the_stream_is_reported_even_when_the_stream_closes_properly() {
         let error = "data: {\"error\":{\"message\":\" The model is overloaded. \",\"code\":503}}\n\n";
         assert_eq!(ended(&format!("{TEXT}{error}{DONE}")), Some("the service reported an error: The model is overloaded.".to_string()));
