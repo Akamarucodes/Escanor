@@ -557,6 +557,11 @@ fn run_analysis_with(
     result
 }
 
+/// After REA has exited, its stderr is read until it has been quiet this long ...
+const STDERR_QUIET: std::time::Duration = std::time::Duration::from_millis(500);
+/// ... and never for longer than this.
+const STDERR_LAST: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// The run itself, without the clean-up of `run_analysis_with`.
 fn analysis_run(
     path: &str,
@@ -597,15 +602,13 @@ fn analysis_run(
     let stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
 
     let (tx, rx) = mpsc::channel::<String>();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines() {
-            match line {
-                Ok(l) => {
-                    if tx.send(l).is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
+    // Read as bytes: a line that is not UTF-8 must not end the reading, because REA is killed by the closed pipe at its next line.
+    // The thread is not joined. A process REA leaves behind can hold the pipe open for as long as it lives.
+    std::thread::spawn(move || {
+        for line in BufReader::new(stderr).split(b'\n') {
+            let Ok(line) = line else { break };
+            if tx.send(String::from_utf8_lossy(&line).into_owned()).is_err() {
+                break;
             }
         }
     });
@@ -634,8 +637,21 @@ fn analysis_run(
         Ended::Stopped => return Err(STOPPED.to_string()),
     };
 
-    let _ = reader.join();
-    take_lines(&rx, on_progress);
+    // What REA wrote last may still be on its way: take lines until the pipe closes, or until it has been quiet for a moment.
+    // Something left behind that never stops writing is cut off after STDERR_LAST.
+    let until = std::time::Instant::now() + STDERR_LAST;
+    while let Some(left) = until.checked_duration_since(std::time::Instant::now()) {
+        let Ok(line) = rx.recv_timeout(left.min(STDERR_QUIET)) else { break };
+        match parse_progress(&line) {
+            Some(p) => on_progress(p),
+            None => {
+                tail.push_back(line);
+                if tail.len() > 12 {
+                    tail.pop_front();
+                }
+            }
+        }
+    }
 
     match condense_output_file(&stdout_path) {
         Ok(v) => Ok(v),
@@ -1032,6 +1048,20 @@ mod cleanup_tests {
         let _ = std::fs::remove_dir_all(&dir);
         let value = result.expect("the analysis must end although something still holds its stderr").expect("and succeed");
         assert_eq!(value["subject"]["name"], "media-preview");
+    }
+
+    #[test]
+    fn a_process_left_behind_that_keeps_writing_does_not_hold_the_analysis() {
+        // it ends by itself after about a minute, and at once when the pipe is closed
+        let dir = fake_npx("chatty", &format!("(i=0; while [ $i -lt 600 ]; do echo noise >&2 || exit; sleep 0.1; i=$((i+1)); done) &\ncat '{FIXTURE}'"));
+        let (send, recv) = std::sync::mpsc::channel();
+        let folder = dir.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(run(&folder, Some(Duration::from_secs(90)), &StopFlag::new()).0);
+        });
+        let result = recv.recv_timeout(Duration::from_secs(20));
+        let _ = std::fs::remove_dir_all(&dir);
+        result.expect("the analysis must end although something keeps writing to its stderr").expect("and succeed");
     }
 
     #[test]

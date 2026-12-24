@@ -12,9 +12,10 @@ use std::sync::Mutex;
 /// True when the card for `call` may offer "Allow for this chat". `file_exists` says whether a write would replace a file.
 pub fn offers_chat(call: &ToolCall, file_exists: bool) -> bool {
     match call {
-        ToolCall::Analyze { .. } | ToolCall::RunTests => true,
+        ToolCall::Analyze { .. } => true,
         ToolCall::WriteFile { .. } => !file_exists,
-        ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
+        // A test run's output is text the user did not write, which ends the test grant before the next call: the button could never help.
+        ToolCall::RunTests | ToolCall::Remember { .. } | ToolCall::Forget { .. } => false,
         ToolCall::ReadFile { .. } => true,
         ToolCall::ReadEvidence { .. } => true,
     }
