@@ -24,6 +24,7 @@ import { createMapView } from "./map-engine.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
+import { createFocusKeeper } from "./keep-focus.js";
 import { createMap } from "./map-ctl.js";
 import { actionRows, renderActions } from "./actions-ui.js";
 import { createActionLog } from "./actions-ctl.js";
@@ -72,10 +73,11 @@ import { createLiveChat } from "./live-chat.js";
   function loadVoices() { return voiceCtl.load(); }
   function stopSpeech() { voiceCtl.stop(); }
   /* ================= API key (P11, P13): the provider is picked and its key pasted in Settings; the key is kept in a private file (keystore.rs). The logic is in key-ctl.js ================= */
+  var keyFocus = createFocusKeeper($("keyBox"), document);
   var keyCtl = createKeyController({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     box: function () { return $("keyBox"); },
-    render: function (state) { renderKeyPanel($("keyBox"), state, document); },
+    render: function (state) { keyFocus(function () { renderKeyPanel($("keyBox"), state, document); }); },
     log: function (m, e) { console.error(m, e); }
   });
   $("keyBox").addEventListener("click", function (ev) {
@@ -307,9 +309,10 @@ import { createLiveChat } from "./live-chat.js";
   });
   function loadActions() { return actionsCtl.load(); }
   /* Settings > Permissions: saved Always allow folders (Revoke) and a Blocked switch per tool; the logic is in perm-ctl.js. */
+  var permFocus = createFocusKeeper($("permBox"), document);
   var permCtl = createPermissions({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
-    render: function (data) { renderPermissions($("permBox"), permissionView(data), { revoke: function (id) { return permCtl.revoke(id); }, block: function (tool, on) { return permCtl.setBlocked(tool, on); } }, document); },
+    render: function (data) { permFocus(function () { renderPermissions($("permBox"), permissionView(data), { revoke: function (id) { return permCtl.revoke(id); }, block: function (tool, on) { return permCtl.setBlocked(tool, on); } }, document); }); },
     log: function (m, e) { console.error(m, e); }
   });
   var personaCtl = createPersona({
