@@ -16,7 +16,7 @@ function setup(opts = {}) {
   const w = { busy: !!opts.busy, chat: opts.noChat ? undefined : { id: 7, title: 'New chat', msgs: [] }, world: { mode: 'idle' } };
   const log = { invokes: [], locks: [], status: [], pressed: [], saved: [], titles: [], stops: 0, cancels: 0, closed: 0, opened: 0, pushed: [], cleared: 0, order: [] };
   const hook = { micError: opts.micError || null, liveStart: opts.liveStart || (() => Promise.resolve('gemini-3.8-live')), invoke: opts.invoke || null };
-  let blockFn = null;
+  let blockFn = null, lostFn = null;
   const player = { push: (d) => { log.pushed.push(d); }, clear: () => { log.cleared++; }, playing: () => false };
   const live = m.createLive({
     invoke: (cmd, args) => {
@@ -26,8 +26,8 @@ function setup(opts = {}) {
       return Promise.resolve(cmd === 'live_stop' ? true : undefined);
     },
     channel: () => { log.channel = { onmessage: null }; return log.channel; },
-    openAudio: (onBlock) => {
-      log.order.push('openAudio'); log.opened++; blockFn = onBlock;
+    openAudio: (onBlock, onLost) => {
+      log.order.push('openAudio'); log.opened++; blockFn = onBlock; lostFn = onLost;
       return (opts.micGate || Promise.resolve()).then(() => (hook.micError ? Promise.reject(hook.micError) : { ctx: { name: 'ctx' }, rate: 48000, close: () => { log.closed++; } }));
     },
     makePlayer: (ctx, handlers) => { log.handlers = handlers; return player; },
@@ -46,7 +46,7 @@ function setup(opts = {}) {
   const emit = (ev) => log.channel.onmessage(ev);
   const last = () => log.status[log.status.length - 1] || '';
   const mic = (n, v) => blockFn(new Float32Array(n).fill(v === undefined ? 0.2 : v));
-  return { live, w, log, emit, last, mic, hook };
+  return { live, w, log, emit, last, mic, hook, lost: () => lostFn };
 }
 /* started and ready */
 async function running(opts) {
@@ -351,6 +351,21 @@ await check('R6: Google\'s close reason replaces the bare text once: a second cl
   const before = s.log.status.length;
   s.emit({ kind: 'closed', message: 'The live conversation ended.' }); await settle();
   return s.log.status.length === before && s.last() === 'LIVE ENDED: Check the Gemini API key and its limits.';
+});
+await check('a microphone that stops by itself ends Live, says why and lets the chat go', async () => {
+  const s = await running();
+  const lost = s.lost();
+  if (typeof lost !== 'function') return false;
+  lost(); await settle();
+  return s.live.state() === 'off' && /MICROPHONE/.test(s.last()) && s.log.closed === 1 && s.log.invokes.some(([c]) => c === 'live_stop') && s.w.busy === false;
+});
+await check('a microphone lost by an earlier run does nothing to the next one', async () => {
+  const s = await running();
+  const earlier = s.lost();
+  if (typeof earlier !== 'function') return false;
+  s.live.toggle(); await settle(); s.live.toggle(); await settle();
+  earlier(); await settle();
+  return s.live.state() === 'starting';
 });
 
 let failed = 0;

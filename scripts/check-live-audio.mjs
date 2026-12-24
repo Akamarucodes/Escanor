@@ -111,6 +111,7 @@ check('blocks of the usual 2048 samples at 44.1 kHz make a piece about every 100
 function fakeBrowser(opts = {}) {
   const log = { constraints: null, tracksStopped: 0, resumed: 0, closed: 0, disconnects: 0, connects: [], ctxMade: 0 };
   const track = { stop: () => { log.tracksStopped++; } };
+  log.track = track;
   const stream = { getTracks: () => [track] };
   const node = (name) => ({ name, connect: (to) => { log.connects.push(name + '>' + (to.name || 'destination')); }, disconnect: () => { log.disconnects++; } });
   class FakeContext {
@@ -181,6 +182,21 @@ await checkAsync('no microphone support rejects with "unsupported"', async () =>
 await checkAsync('if the audio context cannot be made the microphone is let go again', async () => {
   const f = fakeBrowser({ contextFails: true });
   try { await m.openLiveAudio(f.deps, () => {}); return false; } catch (e) { return f.log.tracksStopped === 1; }
+});
+await checkAsync('a microphone that stops by itself (unplugged, or permission taken back) is reported', async () => {
+  const f = fakeBrowser(); let lost = 0;
+  await m.openLiveAudio(f.deps, () => {}, () => { lost++; });
+  if (typeof f.log.track.onended !== 'function') return false;
+  f.log.track.onended();
+  return lost === 1;
+});
+await checkAsync('after closing, a track that ends is not reported', async () => {
+  const f = fakeBrowser(); let lost = 0;
+  const a = await m.openLiveAudio(f.deps, () => {}, () => { lost++; });
+  const handler = f.log.track.onended;
+  a.close();
+  if (handler) handler();
+  return !!handler && lost === 0;
 });
 
 let failed = 0;
