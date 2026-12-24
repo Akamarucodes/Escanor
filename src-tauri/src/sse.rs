@@ -228,6 +228,16 @@ impl StreamDecoder {
         Self::default()
     }
 
+    /// Call when the connection has ended: reads a last line that came with no line end. Gives any text that was in it.
+    pub fn finish(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// What was wrong with how the reply ended, or None when it ended properly.
+    pub fn ending_problem(&self) -> Option<String> {
+        None
+    }
+
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
         let mut texts = Vec::new();
         for line in self.lines.push(chunk) {
@@ -576,5 +586,65 @@ mod tool_fragment_tests {
         assert_eq!(calls.len(), 2, "got: {calls:?}");
         assert_eq!(calls[0]["function"]["arguments"], "");
         assert_eq!(calls[1]["function"]["arguments"], "{}");
+    }
+}
+
+#[cfg(test)]
+mod stream_end_tests {
+    use super::*;
+
+    const TEXT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"index\":0}]}\n\n";
+    const STOP: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}]}\n\n";
+    const LENGTH: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\",\"index\":0}]}\n\n";
+    const CALLS: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\",\"index\":0}]}\n\n";
+    const DONE: &str = "data: [DONE]\n\n";
+
+    fn ended(stream: &str) -> Option<String> {
+        let mut d = StreamDecoder::new();
+        d.push(stream.as_bytes());
+        d.finish();
+        d.ending_problem()
+    }
+
+    #[test]
+    fn a_reply_that_says_it_is_finished_has_no_problem() {
+        for stream in [format!("{TEXT}{STOP}{DONE}"), format!("{TEXT}{STOP}"), format!("{TEXT}{DONE}"), format!("{CALLS}{DONE}")] {
+            assert_eq!(ended(&stream), None, "{stream}");
+        }
+    }
+
+    #[test]
+    fn a_reply_that_just_ends_is_not_complete() {
+        for stream in [TEXT.to_string(), String::new(), format!("{TEXT}data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":null}}]}}\n\n")] {
+            assert_eq!(ended(&stream), Some("the reply ended before it was complete".to_string()), "{stream}");
+        }
+    }
+
+    #[test]
+    fn a_reply_cut_at_its_length_limit_is_named_even_when_the_stream_closes_properly() {
+        assert_eq!(ended(&format!("{TEXT}{LENGTH}{DONE}")), Some("the reply was cut off at its length limit".to_string()));
+    }
+
+    #[test]
+    fn an_error_inside_the_stream_is_reported_even_when_the_stream_closes_properly() {
+        let error = "data: {\"error\":{\"message\":\" The model is overloaded. \",\"code\":503}}\n\n";
+        assert_eq!(ended(&format!("{TEXT}{error}{DONE}")), Some("the service reported an error: The model is overloaded.".to_string()));
+        assert_eq!(ended("data: {\"error\":{\"code\":500}}\n\n"), Some("the service reported an error".to_string()));
+    }
+
+    #[test]
+    fn a_long_error_message_is_cut_to_200_characters() {
+        let long = "é".repeat(500);
+        let problem = ended(&format!("data: {{\"error\":{{\"message\":\"{long}\"}}}}\n\n")).unwrap();
+        assert_eq!(problem, format!("the service reported an error: {}...", "é".repeat(200)));
+    }
+
+    #[test]
+    fn a_last_line_with_no_line_end_is_read() {
+        let mut d = StreamDecoder::new();
+        assert_eq!(d.push(TEXT.as_bytes()), vec!["Hello".to_string()]);
+        assert_eq!(d.push(b"data: {\"choices\":[{\"delta\":{\"content\":\" there\"},\"finish_reason\":\"stop\"}]}"), Vec::<String>::new());
+        assert_eq!(d.finish(), vec![" there".to_string()]);
+        assert_eq!(d.ending_problem(), None);
     }
 }

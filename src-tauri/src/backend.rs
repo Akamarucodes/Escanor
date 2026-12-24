@@ -2533,3 +2533,108 @@ mod analysis_limit_tests {
         assert_eq!(APPROVAL_WAIT, Duration::from_secs(600), "an Allow card that nobody answers still counts as Deny after 10 minutes");
     }
 }
+
+#[cfg(test)]
+mod cut_off_reply_tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    const TEXT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello, how\"},\"index\":0}]}\n\n";
+    const STOP: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}]}\n\ndata: [DONE]\n\n";
+
+    /// A server that answers 200 with `body` and then closes the connection cleanly, as a finished response.
+    fn closing_server(body: String) -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for stream in listener.incoming() {
+                if let Ok(mut s) = stream {
+                    let mut data = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    /* the whole request is read first: closing with unread bytes would reset the connection */
+                    loop {
+                        let n = s.read(&mut buf).unwrap_or(0);
+                        data.extend_from_slice(&buf[..n]);
+                        let text = String::from_utf8_lossy(&data).to_lowercase();
+                        let whole = text.find("\r\n\r\n").is_some_and(|head| {
+                            let length: usize = text.split("content-length:").nth(1).and_then(|v| v.split("\r\n").next()).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                            data.len() >= head + 4 + length
+                        });
+                        if n == 0 || whole {
+                            break;
+                        }
+                    }
+                    let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n");
+                    let _ = s.write_all(body.as_bytes());
+                }
+            }
+        });
+        url
+    }
+
+    fn ask(body: String) -> (Result<Vec<Value>, String>, String) {
+        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: closing_server(body), account: "test-account", models: &["model-a", "model-b"], smart_model: None, image_model: None, key_hint: "" }));
+        let waits = Waits { connect: Duration::from_secs(2), read: Duration::from_secs(5) };
+        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        let mut shown = String::new();
+        let result = tauri::async_runtime::block_on(complete_with_waits(provider, "secret-key-123", &[], &messages, &[], &mut |t: &str| shown.push_str(t), waits));
+        (result, shown)
+    }
+
+    fn failed(body: String) -> String {
+        let (result, shown) = ask(body);
+        let error = result.expect_err("a reply that did not finish well is an error, not an answer");
+        assert_eq!(shown, "Hello, how", "the text that did arrive stays shown");
+        assert!(error.starts_with("model-a: "), "{error}");
+        assert!(!error.contains("model-b"), "a second model must not start after text was shown: {error}");
+        error
+    }
+
+    #[test]
+    fn a_finished_reply_is_an_answer() {
+        let (result, shown) = ask(format!("{TEXT}{STOP}"));
+        assert_eq!(result, Ok(Vec::new()));
+        assert_eq!(shown, "Hello, how");
+    }
+
+    #[test]
+    fn a_connection_that_closes_before_the_reply_is_finished_is_an_error() {
+        assert_eq!(failed(TEXT.to_string()), "model-a: the reply ended before it was complete");
+    }
+
+    #[test]
+    fn a_reply_cut_at_its_length_limit_is_an_error() {
+        let length = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\",\"index\":0}]}\n\ndata: [DONE]\n\n";
+        assert_eq!(failed(format!("{TEXT}{length}")), "model-a: the reply was cut off at its length limit");
+    }
+
+    #[test]
+    fn an_error_sent_inside_the_reply_is_shown_without_the_key() {
+        let error = "data: {\"error\":{\"message\":\"bad secret-key-123 here\"}}\n\n";
+        let message = failed(format!("{TEXT}{error}"));
+        assert!(message.contains("the service reported an error: bad "), "{message}");
+        assert!(!message.contains("secret-key-123"), "{message}");
+    }
+
+    #[test]
+    fn no_part_of_the_key_shows_when_the_long_error_is_cut() {
+        let error = format!("data: {{\"error\":{{\"message\":\"{}secret-key-123 tail\"}}}}\n\n", "x".repeat(195));
+        let message = failed(format!("{TEXT}{error}"));
+        assert!(!message.contains("secre"), "{message}");
+    }
+
+    #[test]
+    fn a_tool_call_from_an_unfinished_reply_is_not_returned() {
+        let call = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"get_time\",\"arguments\":\"{}\"}}]},\"index\":0}]}\n\n";
+        assert_eq!(failed(format!("{TEXT}{call}")), "model-a: the reply ended before it was complete");
+    }
+
+    #[test]
+    fn a_last_line_with_no_line_end_still_counts() {
+        let (result, shown) = ask(format!("{TEXT}data: {{\"choices\":[{{\"delta\":{{\"content\":\" are you\"}},\"finish_reason\":\"stop\"}}]}}"));
+        assert_eq!(result, Ok(Vec::new()));
+        assert_eq!(shown, "Hello, how are you");
+    }
+}
