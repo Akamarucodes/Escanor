@@ -175,9 +175,6 @@ printf 'ALL STEPS PASSED\n'
 if [ -n "$BACKUP" ]; then
   printf '\nTo go back to the old app: quit Escanor, then run:\n  rm -rf "%s" && ditto -x -k "%s" "%s"\n' "$APP" "$BACKUP" "$(dirname "$APP")"
 fi
-printf '\nNow check what the new build changed.\n'
-printf '1. Under the message box there is no headphones button. You see: paperclip, the box, microphone, Live (five bars), Send.\n'
-printf '2. Click the microphone, say one sentence. Do the words appear in the box, without being sent by themselves?\n'
-printf '3. Tap Live, say hello, wait for the answer, tap Live again. Did it answer and stop?\n'
-printf 'Tell Claude what you see and hear, with the exact words of any message.\n'
+printf '\nNow check the new build: send one message and wait for the whole answer, then try what Claude asked you to check.\n'
+printf 'Tell Claude what you see, with the exact words of any message.\n'
 exit 0
