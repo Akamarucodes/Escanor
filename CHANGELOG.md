@@ -9,6 +9,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - "Allow for this chat" is no longer offered for running the tests: the test output cancelled it before the next run, so the button never did anything. A test run is asked every time, as before.
 - More invisible characters, among them the Unicode tag characters that can hide whole sentences, are now shown as codes on the run-tests card and refused in file names.
 - An analysis no longer fails when REA writes a line that is not UTF-8, and no longer waits for ever on a process REA leaves behind.
+- Deleting a chat and saving the open tabs now happen completely or not at all, so a delete reported as failed no longer removes the chat.
 - A reply that was cut off is no longer shown as a finished answer: if the connection closes early, the model hits its length limit, or the service sends an error inside the reply, the app keeps the text that arrived and says what happened. No tool asked for in such a reply is run. A reply stopped by the service's safety filter is named too.
 - In the browser version, an answer that was stopped for safety reasons, refused, or filled the context window is now marked incomplete instead of looking finished.
 - In the browser version, the API key is removed from a provider's error text, and Stop now wins over an error that is still arriving.
