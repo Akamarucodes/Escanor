@@ -58,3 +58,29 @@ incomplete mark show, the key shows as [key] and is nowhere on the page, no page
 
 What else I read for p149 with no finding: web/store.js (refused and damaged writes), web/backup.js (restore of a bad file), web/shim.js, web/boot.js,
 web/providers.js. A refused write leaves stored data unchanged (existing store tests; not re-run in Chrome with a full store).
+
+## p150 READY (no branch: nothing changed; two findings for Claude A, one note)
+Read: src-tauri/src/grants.rs, approval.rs, stop.rs, and the callers (agent.rs handle_call and ActionRecorder, backend.rs grant/approve/stop code),
+against every sentence of SECURITY.md on Allow cards, "this chat", "Always allow" and Stop. Linux baseline on main ab7513e: cargo test --lib 1119 passed, 7 ignored.
+
+1. "ALLOW FOR THIS CHAT" ON A TEST RUN DOES NOTHING (confirmed by a failing test). The next test run shows the card again.
+   Cause: approve() saves the test grant, then agent.rs handle_call calls outside_text_entered() for RunTests before the tool runs, and
+   ChatGrants::revoke_outside_text clears grant.tests. SECURITY.md says both "Allow for this chat covers ... running the tests" and that a test run
+   cancels the test grant, so the button can never help. The existing tests check the grant and the revoke separately, so none sees the two together.
+   Test used (appended to grants.rs, then removed; it drives run_agent with the real RealBackend, two run_tests calls, answering Chat):
+     cards shown: 2, (auto, scopes) per request: [(false, ["chat"]), (false, ["chat"])]   -> left: 2, right: 1
+   Needs a decision (this is why I did not change it; backend.rs is also in your p161):
+     (a) no "chat" button for run_tests (offers_chat returns false): same behaviour as today, only the dead button goes. SECURITY.md, README and
+         CHANGELOG sentences change; backend.rs tests that answer Chat for RunTests change.
+     (b) a test run's own output does not cancel the test grant (other outside text still does): the button works, but the model can then re-run the
+         tests without a card after reading their output. Writes would still ask (write grant is still cancelled).
+   I would take (a) if unsure: it changes nothing about what runs without asking.
+2. SETTINGS > ACTIVITY DOES NOT LIST "EVERY CALL" (reading; an existing test asserts it). A call refused before the card (blocked tool, path outside the
+   sandbox, Escanor's data folder) is not logged: agent.rs handle_call returns before ToolRequest, and the test
+   a_call_rejected_before_the_user_was_asked_is_not_logged expects that. Suggested SECURITY.md wording: "Settings > Activity lists every call that
+   reached an Allow card or was allowed without one, with what happened".
+Note (reading): the "this chat holds text you did not write" warning from an analysis or test output lasts until Escanor quits (CHANGELOG says so),
+while the reply that may quote that text stays in the saved history. SECURITY.md could say "until you quit Escanor".
+
+Linux tip for both of us: put a kill wrapper first in PATH before cargo test (#!/bin/bash then builtin kill "$@"). Without it my cloud machine
+restarted twice during the tests; with it they finished (HANDOFF.md mentions the wrapper, this is what happens without it).
