@@ -859,6 +859,31 @@ mod tests {
     }
 
     #[test]
+    fn a_delete_that_cannot_save_the_tabs_deletes_nothing_and_says_so() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.create_chat("keep").unwrap();
+        s.add_message(id, &user("hi")).unwrap();
+        s.set_tabs(&[id], Some(id)).unwrap();
+        // stands for a write that fails part way, such as a full disk
+        s.conn.execute_batch("CREATE TRIGGER no_meta BEFORE UPDATE ON meta BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;").unwrap();
+        assert!(s.delete_chat(id).unwrap_err().contains("the disk is full"));
+        let st = s.load_state().unwrap();
+        assert_eq!(st.chats.len(), 1, "a delete that is reported as failed must not have happened");
+        assert_eq!(st.chats[0].msgs, vec![user("hi")]);
+        assert_eq!((st.open, st.active), (vec![id], Some(id)));
+    }
+
+    #[test]
+    fn the_open_tabs_and_the_active_chat_are_saved_together_or_not_at_all() {
+        let s = Store::open_in_memory().unwrap();
+        s.set_tabs(&[1], Some(1)).unwrap();
+        s.conn.execute_batch("CREATE TRIGGER no_active BEFORE UPDATE ON meta WHEN new.key = 'active' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;").unwrap();
+        assert!(s.set_tabs(&[2], Some(2)).is_err());
+        let st = s.load_state().unwrap();
+        assert_eq!((st.open, st.active), (vec![1], Some(1)));
+    }
+
+    #[test]
     fn adding_a_message_to_a_missing_chat_is_an_error() {
         let s = Store::open_in_memory().unwrap();
         assert!(s.add_message(999, &user("x")).is_err());
