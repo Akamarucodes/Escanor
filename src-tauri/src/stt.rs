@@ -210,6 +210,23 @@ impl Drop for Take {
     }
 }
 
+/// A take older than this cannot belong to a transcription that still runs (one is stopped after TRANSCRIBE_TIMEOUT).
+const STALE_TAKE: Duration = Duration::from_secs(2 * TRANSCRIBE_TIMEOUT.as_secs());
+
+/// Removes recordings that an earlier run left behind: quitting the app during a transcription skips `Take`'s cleanup.
+/// The age comes from the name (`take-<nanoseconds>-...`); any other file is left alone. Best effort.
+fn remove_stale_takes(takes_dir: &Path) {
+    let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) else { return };
+    let Ok(entries) = std::fs::read_dir(takes_dir) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let made = name.strip_prefix("take-").and_then(|rest| rest.split('-').next()).and_then(|n| n.parse::<u128>().ok());
+        if made.is_some_and(|made| now.as_nanos().saturating_sub(made) > STALE_TAKE.as_nanos()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Writes the recording to a new file (readable only by the user) in `takes_dir`.
 fn write_take(takes_dir: &Path, wav: &[u8]) -> Result<Take, String> {
     use std::os::unix::fs::OpenOptionsExt;
@@ -242,6 +259,7 @@ pub fn transcribe_with(
 ) -> Result<String, String> {
     check_wav(wav)?;
     std::fs::create_dir_all(takes_dir).map_err(|e| format!("cannot create {}: {e}", takes_dir.display()))?;
+    remove_stale_takes(takes_dir);
     let take = write_take(takes_dir, wav)?;
     let mut args = interp.flags.clone();
     args.extend(stt_args(helper, &take.0, model));

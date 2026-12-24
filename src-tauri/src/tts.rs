@@ -472,6 +472,24 @@ pub fn chunk_wav(voice_dir: &Path, id: u32) -> PathBuf {
     voice_dir.join("out").join(format!("chunk-{}.wav", id % CHUNK_SLOTS))
 }
 
+/// An unfinished chunk file untouched for this long is not being written any more (Piper is stopped well before).
+const STALE_PART: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Removes unfinished chunk files that an earlier run left behind: their names are never used again, so they would pile up.
+/// Finished chunks are left alone (there are at most CHUNK_SLOTS of them). Best effort.
+fn remove_stale_parts(out_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(out_dir) else { return };
+    for entry in entries.flatten() {
+        if !entry.file_name().to_string_lossy().ends_with(".part.wav") {
+            continue;
+        }
+        let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+        if age.is_some_and(|age| age > STALE_PART) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// Makes the audio of chunk `id` of a reply with the saved voice (or the default). `turn` is `speaker.turn()` from when the
 /// chunk was asked for: after a stop the audio is not made, or thrown away. Piper writes a temporary file that is renamed
 /// into place, so a late chunk can never overwrite a newer one.
@@ -493,6 +511,7 @@ pub fn make_chunk(
     if speaker.turn() != turn {
         return Ok(chunk(false));
     }
+    remove_stale_parts(&voice_dir.join("out"));
     let wav = chunk_wav(voice_dir, id);
     let part = wav.with_extension(format!("{id}-{turn}.part.wav"));
     if let Err(e) = synthesize(voice_dir, voice.id, &text, &part, timeout) {

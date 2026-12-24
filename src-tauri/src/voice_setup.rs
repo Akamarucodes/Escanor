@@ -63,15 +63,26 @@ fn venv_python(voice_dir: &Path) -> PathBuf {
     voice_dir.join("venv").join("bin").join("python3")
 }
 
-/// Is `package` installed in the venv? The python3.x folder name is not assumed.
-fn has_package(voice_dir: &Path, package: &str) -> bool {
+/// Is a package installed in the venv? `folder` is what Python imports, `dist` the name pip files it under.
+/// A stopped pip leaves the folder with only some of its files, so the folder alone is not enough: pip writes INSTALLER into
+/// the dist-info only after every file is in place. The python3.x folder name is not assumed.
+fn has_package(voice_dir: &Path, folder: &str, dist: &str) -> bool {
     let lib = voice_dir.join("venv").join("lib");
-    match std::fs::read_dir(lib) {
-        Ok(entries) => entries
-            .flatten()
-            .any(|e| e.file_name().to_string_lossy().starts_with("python") && e.path().join("site-packages").join(package).is_dir()),
-        Err(_) => false,
-    }
+    let Ok(pythons) = std::fs::read_dir(lib) else { return false };
+    pythons.flatten().filter(|e| e.file_name().to_string_lossy().starts_with("python")).any(|python| {
+        let site = python.path().join("site-packages");
+        site.join(folder).is_dir() && finished(&site, dist)
+    })
+}
+
+fn finished(site: &Path, dist: &str) -> bool {
+    let prefix = format!("{dist}-");
+    std::fs::read_dir(site).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            name.starts_with(&prefix) && name.ends_with(".dist-info") && e.path().join("INSTALLER").is_file()
+        })
+    })
 }
 
 /// Is the Whisper model `model` (for example "small.en") in the Hugging Face cache `hf_home`?
@@ -86,9 +97,10 @@ fn has_whisper_model(hf_home: &Path, model: &str) -> bool {
 /// Looks at the files only (nothing is started), so it is quick enough to call whenever Settings opens.
 pub fn status(voice_dir: &Path, voice_ids: &[&str], hf_home: &Path, whisper_model: &str) -> SetupStatus {
     SetupStatus {
-        venv: venv_python(voice_dir).is_file(),
-        piper: has_package(voice_dir, "piper"),
-        whisper_package: has_package(voice_dir, "faster_whisper"),
+        // pip too: a stopped `python3 -m venv` leaves bin/python3 without it, and running the same command again repairs that
+        venv: venv_python(voice_dir).is_file() && has_package(voice_dir, "pip", "pip"),
+        piper: has_package(voice_dir, "piper", "piper_tts"),
+        whisper_package: has_package(voice_dir, "faster_whisper", "faster_whisper"),
         voices: voice_ids
             .iter()
             .map(|id| {
