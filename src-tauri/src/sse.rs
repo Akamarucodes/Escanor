@@ -218,6 +218,8 @@ pub struct StreamDecoder {
     finished: bool,
     /// The provider said the reply hit its length limit.
     cut_short: bool,
+    /// The provider said its safety filter stopped the reply.
+    filtered: bool,
     /// The message of an error the provider put inside the stream ("" when it sent none).
     error: Option<String>,
     /// The API key, so that an error message never shows any of it.
@@ -265,6 +267,9 @@ impl StreamDecoder {
         if self.cut_short {
             return Some("the reply was cut off at its length limit".to_string());
         }
+        if self.filtered {
+            return Some("the reply was stopped by the service's safety filter".to_string());
+        }
         (!self.finished).then(|| "the reply ended before it was complete".to_string())
     }
 
@@ -282,6 +287,7 @@ impl StreamDecoder {
         if let Some(reason) = chunk.pointer("/choices/0/finish_reason").and_then(|r| r.as_str()).filter(|r| !r.is_empty()) {
             self.finished = true;
             self.cut_short |= reason == "length";
+            self.filtered |= reason == "content_filter";
         }
     }
 
