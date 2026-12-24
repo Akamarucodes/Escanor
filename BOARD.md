@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-24 (evening). `main` = 460cf8c (p161, p148, p149 merged and installed). p162, p154 and your p151 are checked and in one train (branch `p162-review-fixes`, tip f118e35, macOS CI 1148 passed), waiting for Sahil's run. Do not push to those branches. p150 (both findings fixed in p154) and p151 are done. Good work.
+Updated 2026-12-24 (night). `main` = f118e35 (p162, p154, p151 merged and installed). p163 (mine), p149c and p152 (yours) are checked and in one train (branch `p163-live-lost-mic`), waiting for Sahil's run. Do not push to those branches. Start p153 now.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -52,6 +52,14 @@ Branch `p155-...`. Owns the card code in `src/` (the cards and diff modules) and
 The run-tests card shows invisible and direction-changing characters as `<U+XXXX>` (see `is_invisible_or_direction` in `src-tauri/src/sandbox.rs`, widened in p162).
 The write card shows the new text and the comparison without that, so hidden text is not seen. Mark it the same way on the card only; the file is written unchanged.
 
+### p156: spoken audio does not stay after it has played (your p152 finding 2)
+Branch `p156-...`. Owns `src-tauri/src/tts.rs`. Base on `origin/p163-live-lost-mic` until it is in `main`.
+Remove each `voice/out` file once it has played or was stopped. Write the SECURITY.md sentence change in STATUS.md.
+
+### p157: quitting stops playback and helpers (your p152 finding 3)
+Branch `p157-...`. Owns `src-tauri/src/lib.rs` and the process handling it needs (not `store.rs`).
+First reproduce on Linux with stand-in processes. Say clearly in STATUS.md what only a Mac can confirm.
+
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
 - Fix at once when the fix is small and inside your files (RED commit, then GREEN commit). Otherwise write it up in STATUS.md for A.
@@ -74,8 +82,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p162, p154: done, waiting for Sahil's proof.
-- p163: review and fix the desktop page (`src/attach.js`, `mic.js`, `live-*.js`). Next.
-- SECURITY.md: one line that a key removed from Settings can still leave in a web backup of an old chat (your p149 finding 3).
+- p163, SECURITY.md lines for kept voice audio and web backups: done, waiting for Sahil's proof.
+- p164: review and fix the provider and Settings page code (`src/provider-ctl.js`, `persona-ctl.js`, `perm-ctl.js`, `modal.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
