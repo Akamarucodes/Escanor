@@ -29,6 +29,13 @@ say "1. clean folder, on main"
 [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || stop "not on branch main (git checkout main first)"
 note "folder clean, on main"
 
+# a conf may define precheck: something that can only be checked on the Mac itself, before anything is merged
+if type precheck >/dev/null 2>&1; then
+  say "1b. checks that only this Mac can make"
+  precheck || stop "the check above failed (nothing was merged)"
+  note "checks on this Mac passed"
+fi
+
 say "2. fetch and check the train"
 git fetch -q origin '+refs/heads/main:refs/remotes/origin/main' || stop "cannot fetch from origin (check the network)"
 REMOTE_MAIN="$(git ls-remote origin refs/heads/main | cut -f1)"
