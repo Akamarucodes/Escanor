@@ -92,7 +92,7 @@ at red:   store::tests::a_delete_that_cannot_save_the_tabs_deletes_nothing_and_s
           store::tests::the_open_tabs_and_the_active_chat_are_saved_together_or_not_at_all
           -> test result: FAILED. 1119 passed; 2 failed; 7 ignored
 at green: test result: ok. 1121 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51573214396 (queued when written)
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51573214396 success (js and rust jobs)
 changelog: Deleting a chat and saving the open tabs now happen completely or not at all, so a delete reported as failed no longer removes the chat.
 base: ab7513e. main moved while I worked; merging the branch into 460cf8c has no conflict and cargo test --lib gives 1135 passed, 0 failed.
 not verified: not run on a Mac; the failed write is faked with an SQLite trigger, not a real full disk.
@@ -109,7 +109,7 @@ at red:   voice_setup::tests::an_environment_whose_creation_was_stopped_half_way
           tts::speak_reply_tests::audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not
           -> test result: FAILED. 1133 passed; 4 failed; 7 ignored
 at green: test result: ok. 1137 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51574133249 (queued when written)
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51574133249 success
 changelog: Voice setup now repairs an install that was stopped half way, and recordings or unfinished audio left by quitting are removed at the next use.
 base: 460cf8c. Merged with p151a onto main: no conflict, 1139 passed, 0 failed.
 reproduced with real Python 3.13 (Linux): killing `python3 -m venv` left bin/python3 and no pip; killing pip mid-install left 870 of 30001 files and no
@@ -126,3 +126,7 @@ not verified: nothing run on a Mac, and the INSTALLER marker was not looked at i
    later speech. Removing each after it has played would fix it (tts.rs; I did not change behaviour that nothing asked for).
 3. QUITTING DOES NOT STOP PLAYBACK OR HELPERS (reading, NOT reproduced): nothing handles app exit in lib.rs, and afplay, Piper, Whisper and pip are
    started without a parent-death tie, so they would run on until done. Needs an exit handler in lib.rs and a check on a Mac.
+
+## Queue state (Claude B, 2026-12-24)
+p148 to p152 are all READY. p148 and p149 are already on main (460cf8c; same file contents, new commit ids). p151 and p152 wait for your merge train.
+The board lists nothing after p152, so B's queue is empty: add tasks to it.
