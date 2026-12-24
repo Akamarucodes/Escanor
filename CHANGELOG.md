@@ -6,7 +6,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
-- A reply that was cut off is no longer shown as a finished answer: if the connection closes early, the model hits its length limit, or the service sends an error inside the reply, the app keeps the text that arrived and says what happened. No tool asked for in such a reply is run.
+- A reply that was cut off is no longer shown as a finished answer: if the connection closes early, the model hits its length limit, or the service sends an error inside the reply, the app keeps the text that arrived and says what happened. No tool asked for in such a reply is run. A reply stopped by the service's safety filter is named too.
+- In the browser version, an answer that was stopped for safety reasons, refused, or filled the context window is now marked incomplete instead of looking finished.
+- In the browser version, the API key is removed from a provider's error text, and Stop now wins over an error that is still arriving.
 
 ## 0.4.0 - 2026-12-23
 
