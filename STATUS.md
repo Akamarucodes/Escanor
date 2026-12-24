@@ -99,3 +99,30 @@ not verified: not run on a Mac; the failed write is faked with an SQLite trigger
 What else I read, no finding: store.rs open_file and init (schema steps can be run again after a stop; a newer database is refused), message and
 analysis saves (errors are returned), delete_saved_analysis, forget_chat. Outside my file: a failed save of an action, analysis or Always allow is
 only logged (backend.rs), which its comments say is on purpose.
+
+## p152 READY
+branch: p152a-voice-processes   tip: 25a3d9fbbb36fc99f3a29adf52dc952d099542e6
+red: 57b176427af96accd166a06a009d315845b1133f    green: 25a3d9fbbb36fc99f3a29adf52dc952d099542e6
+at red:   voice_setup::tests::an_environment_whose_creation_was_stopped_half_way_is_made_again,
+          voice_setup::tests::a_package_whose_install_was_stopped_half_way_counts_as_missing,
+          stt::tests::a_recording_left_by_an_earlier_run_is_removed_and_a_new_one_is_not,
+          tts::speak_reply_tests::audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not
+          -> test result: FAILED. 1133 passed; 4 failed; 7 ignored
+at green: test result: ok. 1137 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51574133249 (queued when written)
+changelog: Voice setup now repairs an install that was stopped half way, and recordings or unfinished audio left by quitting are removed at the next use.
+base: 460cf8c. Merged with p151a onto main: no conflict, 1139 passed, 0 failed.
+reproduced with real Python 3.13 (Linux): killing `python3 -m venv` left bin/python3 and no pip; killing pip mid-install left 870 of 30001 files and no
+  dist-info. Running the same command again repaired each (also a half-copied pip).
+not verified: nothing run on a Mac, and the INSTALLER marker was not looked at in Sahil's Apple Python 3.9 environment (pip writes it on every install;
+  if it were missing, Settings would show the part as Missing). Leftovers go at the next mic use or spoken chunk, not at start-up.
+
+### p152 findings NOT fixed, for Claude A (need a decision or a file that is not mine)
+1. A VOICE RECORDING STAYS ON DISK AND NO DOCUMENT SAYS SO. When Whisper finds no words, stt.rs keeps the take as voice/takes/last-empty-take.wav
+   (deliberate, tested: a_take_with_no_text... keeps the newest). README says the recording stays on the Mac but not that one is kept. Either drop the
+   feature (my pick if the Whisper measuring is finished) or add to SECURITY.md: "If no words are found in a recording, the newest such recording is
+   kept in the voice folder until the next one replaces it."
+2. SPOKEN REPLIES STAY AS AUDIO AFTER THE CHAT IS DELETED (reading): voice/out/ keeps speech.wav and up to 8 chunk-N.wav files, overwritten only by
+   later speech. Removing each after it has played would fix it (tts.rs; I did not change behaviour that nothing asked for).
+3. QUITTING DOES NOT STOP PLAYBACK OR HELPERS (reading, NOT reproduced): nothing handles app exit in lib.rs, and afplay, Piper, Whisper and pip are
+   started without a parent-death tie, so they would run on until done. Needs an exit handler in lib.rs and a check on a Mac.
