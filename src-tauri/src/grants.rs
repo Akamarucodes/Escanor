@@ -169,10 +169,10 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_button_is_offered_for_analyse_new_files_and_tests_only() {
+    fn the_chat_button_is_offered_for_analyse_and_new_files_but_not_tests() {
         assert!(offers_chat(&analyze("/work/app"), false));
         assert!(offers_chat(&write("a.js"), false));
-        assert!(offers_chat(&ToolCall::RunTests, false));
+        assert!(!offers_chat(&ToolCall::RunTests, false), "a test run cancels its own grant, so the button could never help");
         assert!(!offers_chat(&write("a.js"), true), "replacing a file is only ever allowed once");
         assert!(!offers_chat(&remember(), false));
         assert!(!offers_chat(&forget(), false));

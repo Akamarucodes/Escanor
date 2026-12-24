@@ -890,3 +890,35 @@ mod test_card_tests {
         let _ = std::fs::remove_dir_all(base);
     }
 }
+
+#[cfg(test)]
+mod hidden_text_tests {
+    use super::*;
+    use crate::sandbox::{is_invisible_or_direction, resolve_in_sandbox};
+
+    /// Characters a person cannot see (or that turn the reading direction) and that a model can still read.
+    const HIDDEN: &[char] = &['\u{034F}', '\u{061C}', '\u{115F}', '\u{1160}', '\u{180E}', '\u{3164}', '\u{FFA0}', '\u{FFF9}', '\u{FFFB}', '\u{1D173}', '\u{E0001}', '\u{E0041}', '\u{E007F}', '\u{E0100}', '\u{E01EF}'];
+
+    #[test]
+    fn every_hidden_character_is_known_and_ordinary_text_is_not() {
+        for c in HIDDEN {
+            assert!(is_invisible_or_direction(*c), "U+{:04X}", *c as u32);
+        }
+        for c in ['a', ' ', 'é', '€', 'ह', '한', '\u{0301}', '\u{FE0F}', '😀'] {
+            assert!(!is_invisible_or_direction(c), "U+{:04X}", c as u32);
+        }
+    }
+
+    #[test]
+    fn the_test_card_shows_text_that_is_hidden_in_a_test_file() {
+        let base = std::env::temp_dir().join(format!("escanor-hidden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let chat = base.join("chat-1");
+        std::fs::create_dir_all(&chat).unwrap();
+        std::fs::write(chat.join("a.test.js"), "const key = '\u{E0041}\u{E0042}';\n").unwrap();
+        let card = describe_test_run(&chat, &crate::sandbox::list_test_files(&chat).unwrap());
+        assert!(card.contains("| const key = '<U+E0041><U+E0042>';"), "{card}");
+        assert!(resolve_in_sandbox(&chat, "a\u{E0041}.js").is_err(), "a file name with a hidden character is refused");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+}

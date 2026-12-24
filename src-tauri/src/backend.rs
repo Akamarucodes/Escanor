@@ -1805,7 +1805,7 @@ mod chat_grant_backend_tests {
         let mut b = backend(&approvals, &root, 1, &grants);
         let chat = vec!["chat".to_string()];
         assert_eq!(b.scopes(&write("a.js")), chat);
-        assert_eq!(b.scopes(&ToolCall::RunTests), chat);
+        assert!(b.scopes(&ToolCall::RunTests).is_empty(), "a test run is asked every time");
         assert_eq!(b.scopes(&ToolCall::Analyze { path: root.to_str().unwrap().to_string() }), chat);
         assert!(b.scopes(&ToolCall::Remember { text: "t".into() }).is_empty());
         assert!(b.scopes(&ToolCall::Forget { text: "t".into() }).is_empty());
@@ -1873,9 +1873,11 @@ mod chat_grant_backend_tests {
         let grants = Arc::new(ChatGrants::new());
         let mut one = backend(&approvals, &root, 1, &grants);
         let mut two = backend(&approvals, &root, 2, &grants);
-        assert!(answer(&mut one, &approvals, "1", &ToolCall::RunTests, Decision::Chat));
-        assert!(one.granted("2", &ToolCall::RunTests));
-        assert!(!two.granted("3", &ToolCall::RunTests));
+        assert!(answer(&mut one, &approvals, "1", &write("a.js"), Decision::Chat));
+        assert!(one.granted("2", &write("b.js")));
+        assert!(!two.granted("3", &write("b.js")));
+        assert!(!answer(&mut one, &approvals, "4", &ToolCall::RunTests, Decision::Chat), "not offered, so not taken");
+        assert!(!one.granted("5", &ToolCall::RunTests));
         let _ = std::fs::remove_dir_all(&root);
     }
 

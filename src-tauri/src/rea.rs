@@ -1005,6 +1005,36 @@ mod cleanup_tests {
     }
 
     #[test]
+    fn a_line_on_stderr_that_is_not_utf8_does_not_end_the_analysis() {
+        let step = r#"{"rea_progress":{"phase":"after","completed":1,"total":2,"message":"still here","sequence":2}}"#;
+        // the pause lets the reader see the bad line before the next one is written
+        let dir = fake_npx("bytes", &format!("printf 'warn \\377\\376\\n' >&2\nsleep 1\necho '{step}' >&2\ncat '{FIXTURE}'"));
+        let mut phases = Vec::new();
+        let out = evidence_path(&dir.join("analyses"), 1);
+        let result = run_analysis_with("/tmp", &out, Some(Duration::from_secs(30)), &StopFlag::new(), &path_with(&dir), &mut |p| phases.push(p.phase));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(result.expect("the run must succeed")["subject"]["name"], "media-preview");
+        assert_eq!(phases, vec!["after".to_string()]);
+    }
+
+    #[test]
+    fn a_process_left_behind_with_stderr_open_does_not_hold_the_analysis() {
+        let dir = fake_npx("leftover", &format!("sleep 60 >&2 &\necho $! > \"$(dirname \"$0\")/pid\"\ncat '{FIXTURE}'"));
+        let (send, recv) = std::sync::mpsc::channel();
+        let folder = dir.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(run(&folder, Some(Duration::from_secs(90)), &StopFlag::new()).0);
+        });
+        let result = recv.recv_timeout(Duration::from_secs(20));
+        if let Ok(pid) = std::fs::read_to_string(dir.join("pid")) {
+            let _ = std::process::Command::new("/bin/sh").arg("-c").arg(format!("kill {} 2>/dev/null", pid.trim())).status();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let value = result.expect("the analysis must end although something still holds its stderr").expect("and succeed");
+        assert_eq!(value["subject"]["name"], "media-preview");
+    }
+
+    #[test]
     fn a_run_that_ends_in_a_rea_error_leaves_no_files() {
         let error = r#"{"error":"failed","code":"provider_timeout","category":"timeout","message":"deadline hit","retryable":true}"#;
         let dir = fake_npx("error", &format!("echo '{error}'\nexit 1"));
