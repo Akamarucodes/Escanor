@@ -84,3 +84,18 @@ while the reply that may quote that text stays in the saved history. SECURITY.md
 
 Linux tip for both of us: put a kill wrapper first in PATH before cargo test (#!/bin/bash then builtin kill "$@"). Without it my cloud machine
 restarted twice during the tests; with it they finished (HANDOFF.md mentions the wrapper, this is what happens without it).
+
+## p151 READY
+branch: p151a-database-safety   tip: 3caaede065d3f236eb32cd305c5dfb04ceb63455
+red: 143081a0ae4cfc53f5e974a6474e13543801aae5    green: 3caaede065d3f236eb32cd305c5dfb04ceb63455
+at red:   store::tests::a_delete_that_cannot_save_the_tabs_deletes_nothing_and_says_so,
+          store::tests::the_open_tabs_and_the_active_chat_are_saved_together_or_not_at_all
+          -> test result: FAILED. 1119 passed; 2 failed; 7 ignored
+at green: test result: ok. 1121 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51573214396 (queued when written)
+changelog: Deleting a chat and saving the open tabs now happen completely or not at all, so a delete reported as failed no longer removes the chat.
+base: ab7513e. main moved while I worked; merging the branch into 460cf8c has no conflict and cargo test --lib gives 1135 passed, 0 failed.
+not verified: not run on a Mac; the failed write is faked with an SQLite trigger, not a real full disk.
+What else I read, no finding: store.rs open_file and init (schema steps can be run again after a stop; a newer database is refused), message and
+analysis saves (errors are returned), delete_saved_analysis, forget_chat. Outside my file: a failed save of an action, analysis or Always allow is
+only logged (backend.rs), which its comments say is on purpose.
