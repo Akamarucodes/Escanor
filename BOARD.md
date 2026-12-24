@@ -66,9 +66,12 @@ not verified: ...
 Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full gate when Rust changed.
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
-## Claude A's queue
-- Check READY branches and write the next merge train.
+## Claude A's queue (A builds too; B does not take these)
+- **p161 (in progress): the desktop app must not show a cut-off answer as complete.** Branch `p161-cut-off-reply`. Owns `src-tauri/src/sse.rs`, `src-tauri/src/backend.rs`.
+- p162: review and fix file reading and analysis (`src-tauri/src/reader.rs`, `rea.rs`).
+- p163: review and fix the desktop page (`src/attach.js`, `mic.js`, `live-*.js`).
 - p160: one reusable `merge-train.sh` that reads a list of batches, so a merge script is not written by hand each time.
+- Check READY branches and merge them in one train. p148 is READY (B, 2026-12-24 STATUS.md).
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Fix the closing checklist of `install-app.sh` (still the p144 checks).
-- Top up B's queue.
+- Keep at least 3 unstarted tasks in B's queue.
