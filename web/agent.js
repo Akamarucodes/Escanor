@@ -54,18 +54,20 @@ export async function chatAgent(o) {
     if (!response.ok) {
       var text = "";
       try { text = await response.text(); } catch (e) { text = ""; }
-      var failure = describeFailure(label, model, response.status, text);
+      if (wasStopped()) return stopped();
+      /* a provider or a proxy can repeat what was sent to it: the key is taken out before the text is cut and shown */
+      var failure = describeFailure(label, model, response.status, text.split(key).join("[key]"));
       if (shouldTryNextModel(response.status) && i < models.length - 1) continue;
       throw new Error(failure);
     }
-    return readAnswer(o, response, label);
+    return readAnswer(o, response, label, key);
   }
   throw new Error(label + " has no model to try.");
 }
 
 /* Reads one streamed answer to its end. Returns true when it was stopped, false when it finished; throws a sentence when it did not finish well. */
-async function readAnswer(o, response, label) {
-  var signal = o.signal, reader = createStreamReader(o.provider.id), body = response.body.getReader(), any = false;
+async function readAnswer(o, response, label, key) {
+  var signal = o.signal, reader = createStreamReader(o.provider.id, key), body = response.body.getReader(), any = false;
   function give(pieces) { pieces.forEach(function (t) { any = true; o.onEvent({ type: "text", text: t }); }); }
   try {
     for (;;) {

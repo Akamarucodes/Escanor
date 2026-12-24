@@ -1,5 +1,5 @@
 /* Reply stream reader for the web version (P84b). A model's answer arrives as server-sent events in network chunks that can end anywhere, even inside a
-   character. createStreamReader(providerId) returns a reader for one answer:
+   character. createStreamReader(providerId, secret) returns a reader for one answer (secret, when given, is the API key: it is replaced by [key] in failure()):
      push(chunk)   takes the next chunk (text, or bytes: a character split between two chunks is put together) and returns the new pieces of text to show
      end()         call it when the connection ends: a last line with no line end is read too; returns any piece that gave
      done()        true once the provider said the answer is complete ([DONE] for Gemini, message_stop for Claude); false means the stream was cut
@@ -21,13 +21,15 @@ function cut(message) {
   return all.length > ERROR_CHARS ? all.slice(0, ERROR_CHARS).join("") + "..." : all.join("");
 }
 
-export function createStreamReader(providerId) {
+export function createStreamReader(providerId, secret) {
   var kind = providerById(providerId).id;
   var decoder = new TextDecoder();
   var buffer = "", finished = false, cutShort = false, blocked = false, failure = null;
+  /* the key goes before the cut, so that no half of it is left at the end */
+  function shown(message) { return cut(secret ? message.split(secret).join("[key]") : message); }
 
   function geminiEvent(event, out) {
-    if (isObject(event.error) && typeof event.error.message === "string") failure = cut(event.error.message);
+    if (isObject(event.error) && typeof event.error.message === "string") failure = shown(event.error.message);
     var choice = Array.isArray(event.choices) ? event.choices[0] : undefined;
     if (!isObject(choice)) return;
     if (choice.finish_reason === "length") cutShort = true;
@@ -51,7 +53,7 @@ export function createStreamReader(providerId) {
     } else if (event.type === "message_stop") {
       finished = true;
     } else if (event.type === "error") {
-      if (isObject(event.error) && typeof event.error.message === "string") failure = cut(event.error.message);
+      if (isObject(event.error) && typeof event.error.message === "string") failure = shown(event.error.message);
     }
   }
 

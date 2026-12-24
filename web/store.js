@@ -145,7 +145,8 @@ export function createWebStore(opts) {
       c.msgs.forEach(function (m) { texts.push.apply(texts, [m.t].concat(m.steps)); });
       keys.forEach(function (key) {
         if (!texts.some(function (t) { return t.indexOf(key) !== -1; })) return;
-        var name = sharesPiece(c.title, key) ? "A chat" : "The chat \"" + c.title + "\"";
+        /* against every saved key: a title can hold part of another one than the key that was found */
+        var name = keys.some(function (k) { return sharesPiece(c.title, k); }) ? "A chat" : "The chat \"" + c.title + "\"";
         throw new Error(name + " contains the API key you saved. Delete that chat, then download again.");
       });
     });
