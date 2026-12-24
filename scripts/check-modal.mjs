@@ -22,7 +22,28 @@ function scene() {
   return { log, dialog, background, firstFocus, returnFocus, modal: m.createModal({ dialog, background, firstFocus, returnFocus }) };
 }
 
+// P164: a press on the dark area around the dialog closes it. The dialog element is the dark area; `card` stands for anything inside it.
+// The browser gives a click to the common ancestor of where the button went down and where it came up, so a drag from a text field out onto
+// the dark area (or the other way round) arrives as a click on the dark area and used to close Settings, losing what was typed.
+function backdrop() {
+  const handlers = {};
+  const dialog = { hidden: true, addEventListener(type, fn) { (handlers[type] = handlers[type] || []).push(fn); } };
+  const card = {};
+  let asked = 0;
+  const x = m.createModal({ dialog, background: { inert: false }, onBackdrop: () => { asked++; } });
+  const fire = (type, target) => (handlers[type] || []).forEach((fn) => fn({ target }));
+  const press = (down, up) => { fire('mousedown', down === 'card' ? card : dialog); fire('mouseup', up === 'card' ? card : dialog); fire('click', down === up && down === 'card' ? card : dialog); };
+  x.open();
+  return { press, fire, dialog, asked: () => asked };
+}
+
 const checks = [
+  ['a press and release on the dark area asks to close, once', t(() => { const s = backdrop(); s.press('outside', 'outside'); return s.asked() === 1; })],
+  ['a press and release inside the card does not', t(() => { const s = backdrop(); s.press('card', 'card'); return s.asked() === 0; })],
+  ['a drag from inside the card out onto the dark area does not close', t(() => { const s = backdrop(); s.press('card', 'outside'); return s.asked() === 0; })],
+  ['a drag from the dark area into the card does not close', t(() => { const s = backdrop(); s.press('outside', 'card'); return s.asked() === 0; })],
+  ['after such a drag the next plain press on the dark area still closes', t(() => { const s = backdrop(); s.press('card', 'outside'); s.press('outside', 'card'); s.press('outside', 'outside'); return s.asked() === 1; })],
+  ['a click with no press of its own reuses nothing from the press before it', t(() => { const s = backdrop(); s.press('outside', 'outside'); s.fire('click', s.dialog); return s.asked() === 1; })],
   ['modal.js exports createModal', typeof m.createModal === 'function'],
   ['createModal gives open, close and isOpen', t(() => { const s = scene(); return ['open', 'close', 'isOpen'].every((k) => typeof s.modal[k] === 'function'); })],
   ['creating it changes nothing yet (dialog stays hidden, page stays live)', t(() => { const s = scene(); return s.dialog.hidden === true && s.background.inert === false && s.log.length === 0; })],
