@@ -34,6 +34,10 @@ const checks = [
   ['focus that the user moved outside the panel meanwhile is left there', t(() => { const p = page(); const [a] = p.show(p.control('kp-save')); a.focus(); p.show(p.control('kp-save', undefined, true));
     const elsewhere = {}; p.doc.activeElement = elsewhere; p.show(p.control('kp-save')); return p.doc.activeElement === elsewhere; })],
   ['a panel that never had focus does not take it', t(() => { const p = page(); p.show(p.control('kp-save')); p.show(p.control('kp-save')); return p.doc.activeElement === p.body; })],
+  ['two controls without a label are told apart by their class', t(() => { const p = page(); const [, a] = p.show(p.control('kp-save'), p.control('kp-remove')); a.focus();
+    const [, a2] = p.show(p.control('kp-save'), p.control('kp-remove')); return p.doc.activeElement === a2; })],
+  ['once focus is back the note is dropped: after a click on the page body, a later redraw does not take focus again', t(() => { const p = page(); const [a] = p.show(p.control('kp-save')); a.focus(); p.show(p.control('kp-save'));
+    p.doc.activeElement = p.body; p.show(p.control('kp-save')); return p.doc.activeElement === p.body; })],
   ['main.js imports createFocusKeeper from ./keep-focus.js', /import \{ createFocusKeeper \} from "\.\/keep-focus\.js";/.test(main)],
   ['main.js: the API key panel is built through a focus keeper on #keyBox', /var keyFocus = createFocusKeeper\(\$\("keyBox"\), document\);/.test(main) && /keyFocus\(function \(\) \{ renderKeyPanel\(/.test(main)],
   ['main.js: the Permissions panel is built through a focus keeper on #permBox', /var permFocus = createFocusKeeper\(\$\("permBox"\), document\);/.test(main) && /permFocus\(function \(\) \{ renderPermissions\(/.test(main)],
