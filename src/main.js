@@ -279,11 +279,11 @@ import { createLiveChat } from "./live-chat.js";
   var liveCtl = createLive({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     channel: function () { return new window.__TAURI__.core.Channel(); },
-    openAudio: function (onBlock) {
+    openAudio: function (onBlock, onLost) {
       return openLiveAudio({
         getUserMedia: navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? function (constraints) { return navigator.mediaDevices.getUserMedia(constraints); } : null,
         AudioContext: window.AudioContext || window.webkitAudioContext
-      }, onBlock);
+      }, onBlock, onLost);
     },
     makePlayer: function (ctx, handlers) { return createPlayer({ ctx: ctx, rate: OUTPUT_RATE, lead: 0.06, onStart: handlers.onStart, onIdle: handlers.onIdle }); },
     world: world,

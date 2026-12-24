@@ -6,7 +6,8 @@
      o.invoke(command, args)   talks to the app: live_start({ onEvent }), live_audio({ pcmBase64 }), live_stop()
      o.channel()               a new event channel with an onmessage property (the events of live_cmd.rs: ready, audio, input_text,
                                output_text, interrupted, turn_complete, go_away, error, closed)
-     o.openAudio(onBlock)      opens the microphone; resolves { ctx, rate, close() } and calls onBlock(Float32Array) for every block
+     o.openAudio(onBlock, onLost)  opens the microphone; resolves { ctx, rate, close() }, calls onBlock(Float32Array) for every block and
+                               onLost() if the microphone stops by itself
      o.makePlayer(ctx, { onStart, onIdle })   the voice player { push(base64), clear(), playing() }
      o.world                   the shared orb state ({ mode })       o.setStatus(text)    writes the status line
      o.button { setPressed(on) }    o.busy()   an answer is being made      o.lock(on)    locks the chat while live (as a reply does)
@@ -103,7 +104,10 @@ export function createLive(o) {
       if (run === r) { onEvent(r, ev); return; }
       if (bare === r && ev && ev.kind === "closed") { bare = null; o.setStatus("LIVE ENDED: " + ev.message); } /* the reason behind "not running" */
     };
-    o.openAudio(function (block) { if (run === r && state === "on") sendBlock(r, block); }).then(function (audio) {
+    function onBlock(block) { if (run === r && state === "on") sendBlock(r, block); }
+    /* without this a lost microphone left Live on, listening to nothing */
+    function onLost() { if (run === r) end("LIVE ENDED: THE MICROPHONE STOPPED", true); }
+    o.openAudio(onBlock, onLost).then(function (audio) {
       if (run !== r) { audio.close(); return null; } /* ended while the microphone was being opened */
       r.audio = audio; r.uplink = createUplink(audio.rate);
       r.player = o.makePlayer(audio.ctx, {

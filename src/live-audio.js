@@ -87,10 +87,11 @@ export function createUplink(rate) {
 }
 
 /* Opens the microphone (one channel, with echo cancellation, noise suppression and automatic gain, so Escanor hears itself as
-   little as the browser can manage) and an audio context, and passes every block to onBlock as a copy. Resolves with
+   little as the browser can manage) and an audio context, and passes every block to onBlock as a copy. onLost() is called when the
+   microphone stops by itself (unplugged, or the permission taken back); closing it here does not call it. Resolves with
    { ctx, rate, close }: the context (the voice is played on it too), its sample rate and close(), which lets everything go
    (twice is the same as once). Rejects with the browser's own error; nothing stays open after a failure. */
-export function openLiveAudio(deps, onBlock) {
+export function openLiveAudio(deps, onBlock, onLost) {
   if (!deps || typeof deps.getUserMedia !== "function") return Promise.reject(new Error("unsupported"));
   var stream = null, ctx = null, source = null, proc = null, gain = null, closed = false;
   function close() {
@@ -104,6 +105,7 @@ export function openLiveAudio(deps, onBlock) {
   return Promise.resolve(deps.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } }))
     .then(function (s) {
       stream = s;
+      stream.getTracks().forEach(function (tr) { tr.onended = function () { if (!closed && onLost) onLost(); }; });
       ctx = new deps.AudioContext();
       return ctx.state === "suspended" ? ctx.resume() : null;
     })

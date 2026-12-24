@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- Live voice now ends and says so when the microphone stops by itself (unplugged, or its permission taken back), instead of staying on and hearing nothing.
 - "Allow for this chat" is no longer offered for running the tests: the test output cancelled it before the next run, so the button never did anything. A test run is asked every time, as before.
 - More invisible characters, among them the Unicode tag characters that can hide whole sentences, are now shown as codes on the run-tests card and refused in file names.
 - An analysis no longer fails when REA writes a line that is not UTF-8, and no longer waits for ever on a process REA leaves behind.
