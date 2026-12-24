@@ -243,11 +243,11 @@ impl Store {
 
     /// Deletes one chat with all its messages and removes it from the saved open tabs.
     /// Returns false (and changes nothing) when no chat has this id. Facts and analyses are never touched.
+    /// One transaction: when any step fails, the chat, its messages and the tabs all stay as they were, so the error is true.
     pub fn delete_chat(&self, id: i64) -> R<bool> {
         let tx = self.conn.unchecked_transaction().map_err(err)?;
         tx.execute("DELETE FROM messages WHERE chat_id = ?1", params![id]).map_err(err)?;
         let removed = tx.execute("DELETE FROM chats WHERE id = ?1", params![id]).map_err(err)?;
-        tx.commit().map_err(err)?;
         if removed == 0 {
             return Ok(false);
         }
@@ -259,12 +259,20 @@ impl Store {
                 None => None,
             };
             let active = if active == Some(id) { None } else { active };
-            self.set_tabs(&open, active)?;
+            self.write_tabs(&open, active)?;
         }
+        tx.commit().map_err(err)?;
         Ok(true)
     }
 
     pub fn set_tabs(&self, open: &[i64], active: Option<i64>) -> R<()> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        self.write_tabs(open, active)?;
+        tx.commit().map_err(err)
+    }
+
+    /// The two tab values. The caller holds the transaction.
+    fn write_tabs(&self, open: &[i64], active: Option<i64>) -> R<()> {
         self.meta_set("open", &serde_json::to_string(open).map_err(err)?)?;
         self.meta_set("active", &serde_json::to_string(&active).map_err(err)?)
     }
