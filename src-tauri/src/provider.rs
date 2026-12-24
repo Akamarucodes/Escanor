@@ -128,6 +128,10 @@ pub fn clean_workspace_id(raw: &str) -> Result<Option<String>, String> {
     if id.is_empty() {
         return Ok(None);
     }
+    // a key pasted into this field would be kept in the database and sent as a header: Google's keys start "AIza", Claude's and OpenAI's "sk-"
+    if id.starts_with("AIza") || id.starts_with("sk-") {
+        return Err("That looks like an API key, not a workspace ID. Paste it under API key instead.".to_string());
+    }
     if id.chars().count() > MAX_WORKSPACE_ID || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
         return Err("A workspace ID has only letters, digits, dashes and underscores, and at most 100 characters.".to_string());
     }

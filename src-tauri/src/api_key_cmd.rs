@@ -55,11 +55,9 @@ pub fn save_key(service: &str, account: &str, raw: &str) -> Result<(), String> {
     save_secret(service, account, &key)
 }
 
-/// Removes the key. A key that is not there is not an error.
+/// Removes the key. A key that is not there is not an error. The file is removed without reading it first: one that cannot
+/// be read (damaged, or its permissions changed) may still hold a key.
 pub fn remove_key(service: &str, account: &str) -> Result<(), String> {
-    if !key_saved(service, account) {
-        return Ok(());
-    }
     delete_secret(service, account)
 }
 

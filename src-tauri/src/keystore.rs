@@ -4,34 +4,45 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 /// Keys already read from their file in this run of the app, so a key is read once per run and then kept in memory, instead of once
 /// per model call. Only successful reads are kept; saving or deleting a key forgets its copy.
 pub struct SecretCache {
     map: Mutex<HashMap<(String, String), String>>,
+    /// Counts the calls to `forget`, so a key read before one is not remembered after it. It only changes while `map` is locked.
+    forgets: AtomicU64,
 }
 
 impl SecretCache {
     pub fn new() -> Self {
-        SecretCache { map: Mutex::new(HashMap::new()) }
+        SecretCache { map: Mutex::new(HashMap::new()), forgets: AtomicU64::new(0) }
     }
 
     /// The cached key for `service`/`account`, or the result of `load` (cached when it succeeds). The lock is not held while `load` runs.
     pub fn get_or_load(&self, service: &str, account: &str, load: &dyn Fn(&str, &str) -> Result<String, String>) -> Result<String, String> {
         let id = (service.to_string(), account.to_string());
-        let hit = { self.map.lock().unwrap_or_else(|e| e.into_inner()).get(&id).cloned() };
+        let (hit, forgets) = {
+            let map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+            (map.get(&id).cloned(), self.forgets.load(Ordering::SeqCst))
+        };
         if let Some(secret) = hit {
             return Ok(secret);
         }
         let secret = load(service, account)?;
-        self.map.lock().unwrap_or_else(|e| e.into_inner()).insert(id, secret.clone());
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if self.forgets.load(Ordering::SeqCst) == forgets {
+            map.insert(id, secret.clone());
+        }
         Ok(secret)
     }
 
     /// Drops the cached copy, so the next read goes to the key file.
     pub fn forget(&self, service: &str, account: &str) {
-        self.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&(service.to_string(), account.to_string()));
+        let mut map = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        self.forgets.fetch_add(1, Ordering::SeqCst);
+        map.remove(&(service.to_string(), account.to_string()));
     }
 }
 
@@ -128,14 +139,18 @@ pub fn load_secret_in(dir: &Path, service: &str, account: &str) -> Result<String
     }
 }
 
-/// Deletes the key from `dir`. A key that is not there is not an error.
+/// Deletes the key from `dir`, and the temporary file a stopped save may have left beside it, which holds a key too.
+/// A key that is not there is not an error.
 pub fn delete_secret_in(dir: &Path, service: &str, account: &str) -> Result<(), String> {
     let path = key_file(dir, service, account)?;
-    match std::fs::remove_file(&path) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("cannot remove the key: {e}")),
+    for file in [path.with_extension("tmp"), path] {
+        match std::fs::remove_file(&file) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("cannot remove the key: {e}")),
+        }
     }
+    Ok(())
 }
 
 pub fn save_secret(service: &str, account: &str, secret: &str) -> Result<(), String> {
