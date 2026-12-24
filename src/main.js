@@ -320,12 +320,11 @@ import { createLiveChat } from "./live-chat.js";
   $("personaMaster").addEventListener("change", function (ev) { personaCtl.change(ev.target.checked === true); });
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
-  var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget });
+  var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget, onBackdrop: closeSettings });
   function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); permCtl.load(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
-  $("settings").addEventListener("click", function (ev) { if (ev.target === $("settings")) closeSettings(); });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && settingsModal.isOpen()) { closeSettings(); }
     else if (ev.key === "Escape" && chatsCtl.isConfirming()) { chatsCtl.cancelConfirm(); }
