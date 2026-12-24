@@ -162,6 +162,15 @@ pub fn save_workspace_id(store: &Mutex<Store>, raw: &str) -> Result<(), String> 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_api_key_pasted_as_a_workspace_id_is_refused_and_not_repeated() {
+        for key in ["AIzaSyA1234567890abcdefghijklmnopqrstu", "sk-proj-abcdefghij1234567890"] {
+            let err = super::clean_workspace_id(key).expect_err("a key must not be saved as a workspace ID");
+            assert!(!err.contains(&key[..8]) && err.contains("API key"), "{err}");
+        }
+        assert_eq!(super::clean_workspace_id("wrkspc_01AbCd-9"), Ok(Some("wrkspc_01AbCd-9".to_string())));
+    }
+
     use super::*;
     use crate::chat::{GEMINI_ACCOUNT, GEMINI_MODELS, GEMINI_URL, IMAGE_MODEL, SMART_MODEL};
     use std::collections::HashSet;

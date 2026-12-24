@@ -46,6 +46,12 @@ pub fn load_secret_cached(service: &str, account: &str) -> Result<String, String
     cache().get_or_load(service, account, &load_secret)
 }
 
+/// Drops the copy kept in memory (tests that change a key file behind the store's back).
+#[cfg(test)]
+pub fn forget_cached(service: &str, account: &str) {
+    cache().forget(service, account);
+}
+
 static KEY_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
 /// Tells the key store which folder holds the key files. Called once at start-up with a `keys` folder inside the app data folder.
@@ -241,6 +247,29 @@ mod file_tests {
         let dir = std::env::temp_dir().join(format!("escanor-keyfile-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn removing_a_key_also_removes_what_a_stopped_save_left() {
+        let dir = fresh_dir("leftover-tmp");
+        save_secret_in(&dir, SERVICE, "gemini-api-key", "first-key").unwrap();
+        // the app was stopped between writing the new key and renaming it into place
+        let tmp = key_file(&dir, SERVICE, "gemini-api-key").unwrap().with_extension("tmp");
+        std::fs::write(&tmp, "second-key").unwrap();
+        delete_secret_in(&dir, SERVICE, "gemini-api-key").unwrap();
+        assert!(!tmp.exists(), "a key is still on disk after it was removed");
+    }
+
+    #[test]
+    fn a_key_removed_while_it_was_being_read_is_not_kept_in_memory() {
+        let cache = SecretCache::new();
+        // the removal lands between reading the file and remembering what was read
+        let read_then_removed = |s: &str, a: &str| {
+            cache.forget(s, a);
+            Ok("old-key".to_string())
+        };
+        assert_eq!(cache.get_or_load(SERVICE, "x", &read_then_removed), Ok("old-key".to_string()));
+        assert_eq!(cache.get_or_load(SERVICE, "x", &|_, _| Err("No key saved".to_string())), Err("No key saved".to_string()));
     }
 
     #[test]

@@ -105,6 +105,18 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_key_file_that_cannot_be_read_still_removes_it() {
+        let a = account("damaged");
+        save_key(SERVICE, &a, "first-key").unwrap();
+        let file = crate::keystore::key_file(&std::env::temp_dir().join("escanor-key-tests"), SERVICE, &a).unwrap();
+        // damaged on disk: part of a key is still in it, but it is not text any more
+        std::fs::write(&file, b"AIzaSy-half-a-key\xff\xfe").unwrap();
+        crate::keystore::forget_cached(SERVICE, &a);
+        assert_eq!(remove_key(SERVICE, &a), Ok(()));
+        assert!(!file.exists(), "Remove said it worked and the file is still there");
+    }
+
+    #[test]
     fn removing_a_key_that_is_not_there_is_fine() {
         let a = account("absent");
         assert_eq!(remove_key(SERVICE, &a), Ok(()));
