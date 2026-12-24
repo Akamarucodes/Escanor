@@ -257,6 +257,33 @@ check('a Claude answer that filled the context window is reported as cut off', a
   return r.error === claude.label + ' cut the answer off at its length limit.';
 });
 
+// ---------- a provider that repeats the key, and Stop during a refusal (p149b) ----------
+const echo = (text) => JSON.stringify({ error: { message: text } });
+check('a refusal that repeats the key is shown without it', async () => {
+  const r = await run([failResponse(400, echo('bad header Bearer ' + KEY + ' and again ' + KEY))], { provider: claude });
+  return r.error !== null && !r.error.includes(KEY) && r.error.endsWith('bad header Bearer [key] and again [key]');
+});
+check('a refusal that is not JSON and repeats the key is shown without it', async () => {
+  const r = await run([failResponse(400, 'proxy saw x-api-key ' + KEY)], { provider: claude });
+  return r.error !== null && !r.error.includes(KEY) && r.error.endsWith('proxy saw x-api-key [key]');
+});
+check('no piece of the key is left when the 200 character cut would fall inside it', async () => {
+  const r = await run([failResponse(400, echo('x'.repeat(193) + KEY + ' tail'))], { provider: claude });
+  return r.error !== null && !r.error.includes(KEY.slice(0, 6));
+});
+check('an error inside the stream that repeats the key is shown without it, also at the 200 character cut', async () => {
+  const bad = (text) => 'data: ' + JSON.stringify({ error: { message: text } }) + '\n\n';
+  const near = await run([okResponse([bad('key ' + KEY + ' refused')])]);
+  const far = await run([okResponse([bad('x'.repeat(193) + KEY + ' tail')])]);
+  return near.error === gemini.label + ' stopped the answer part way: key [key] refused' && far.error !== null && !far.error.includes(KEY.slice(0, 6));
+});
+check('Stop while the text of a refusal is still arriving ends the run as stopped, not with that error', async () => {
+  const ctl = new AbortController();
+  const slow = { ok: false, status: 401, body: null, text: async () => { ctl.abort(); throw abortError(); } };
+  const r = await run([slow], { signal: ctl.signal });
+  return r.result === true && r.error === null && same(r.events, [{ type: 'stopped' }]) && r.calls.length === 1;
+});
+
 // ---------- hygiene ----------
 check('the key never appears in an event or an error', async () => {
   const runs = await Promise.all([

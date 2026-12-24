@@ -171,6 +171,14 @@ check('a chat named after a pasted key is not quoted: no part of the key shows i
   const m = message(() => store.exportChats());
   return m !== null && /contains the API key/.test(m) && !m.includes(KEY.slice(0, 8)) && !m.includes(KEY.slice(20, 30));
 });
+check('a chat named after the other saved key is not quoted either: no part of either key shows in the refusal (p149b)', () => {
+  const { store } = seeded();
+  const OTHER = 'sk-ant-FAKE_other_provider_key_ABCDEFGHIJ';
+  store.saveKey('claude', OTHER);
+  const id = store.createChat(OTHER.slice(0, 30) + '\u2026'); store.addMessage(id, user(OTHER + ' and ' + KEY));
+  const m = message(() => store.exportChats());
+  return m !== null && /contains the API key/.test(m) && !m.includes(OTHER.slice(0, 12)) && !m.includes(KEY.slice(0, 8));
+});
 check('a saved key in a chat title or a step is found too', () => {
   const t = fresh(); t.store.saveKey('gemini', KEY); t.store.createChat('x ' + KEY);
   const u = fresh(); u.store.saveKey('gemini', KEY); u.store.addMessage(u.store.createChat('S'), { r: 'b', t: 'a', steps: ['read ' + KEY], ev: null });
