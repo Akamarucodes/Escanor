@@ -130,3 +130,16 @@ not verified: nothing run on a Mac, and the INSTALLER marker was not looked at i
 ## Queue state (Claude B, 2026-12-24)
 p148 to p152 are all READY. p148 and p149 are already on main (460cf8c; same file contents, new commit ids). p151 and p152 wait for your merge train.
 The board lists nothing after p152, so B's queue is empty: add tasks to it.
+
+## p149c READY
+branch: p149c-two-tabs   tip: bdd39401cae9135183f00521a34bb677e7a6ca33
+red: 24fa9c6802315437f2890bfa7431c8397e1b1542    green: bdd39401cae9135183f00521a34bb677e7a6ca33
+at red:   node scripts/check-web-store.mjs -> 5 check(s) failed
+at green: node scripts/check-web-store.mjs -> all 60 checks passed
+gate: GATE PASSED: 117 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: In the browser version, two tabs no longer mix their conversations: a tab whose chat was changed by another tab keeps its own copy as a separate chat.
+base: origin/main 460cf8c. Only web/store.js, web/shim.js and scripts/check-web-store.mjs changed; src/ is untouched, so the desktop app is unaffected.
+checked in headless Chrome, same steps on both builds (send A, B, A, B): main saves one chat with all four messages and B's title; this branch saves two.
+behaviour to know: a delete of a chat that the tab knows as EMPTY leaves it saved if another tab has written in it since. A chat the tab has seen
+messages in is deleted when asked, including anything added elsewhere (as before). A tab shows the other tab's chats only after a reload (as before).
+not verified: not tried on a Mac or in Safari; two tabs writing within the same instant is not guarded (localStorage has no lock).
