@@ -417,11 +417,27 @@ mod tests {
         std::fs::write(path, b"x").unwrap();
     }
 
+    /// What pip leaves for a finished install: the package folder, and INSTALLER inside its dist-info.
+    pub(super) fn pip_installed(voice: &Path, python: &str, folder: &str, dist: &str) {
+        let site = voice.join("venv/lib").join(python).join("site-packages");
+        std::fs::create_dir_all(site.join(folder)).unwrap();
+        touch(&site.join(format!("{dist}-1.0.dist-info/INSTALLER")));
+    }
+
+    pub(super) fn environment_made(voice: &Path, python: &str) {
+        touch(&voice.join("venv/bin/python3"));
+        pip_installed(voice, python, "pip", "pip");
+    }
+
+    pub(super) fn packages_made(voice: &Path, python: &str) {
+        pip_installed(voice, python, "piper", "piper_tts");
+        pip_installed(voice, python, "faster_whisper", "faster_whisper");
+    }
+
     /// Everything the setup installs, written into `voice` and `hf` as plain files.
     fn install_everything(voice: &Path, hf: &Path, ids: &[&str]) {
-        touch(&voice.join("venv/bin/python3"));
-        std::fs::create_dir_all(voice.join("venv/lib/python3.9/site-packages/piper")).unwrap();
-        std::fs::create_dir_all(voice.join("venv/lib/python3.9/site-packages/faster_whisper")).unwrap();
+        environment_made(voice, "python3.9");
+        packages_made(voice, "python3.9");
         for id in ids {
             touch(&voice.join("models").join(format!("{id}.onnx")));
             touch(&voice.join("models").join(format!("{id}.onnx.json")));
@@ -490,11 +506,35 @@ mod tests {
     }
 
     #[test]
+    fn an_environment_whose_creation_was_stopped_half_way_is_made_again() {
+        // a killed `python3 -m venv` leaves bin/python3 and no pip
+        let d = temp_dir("half-venv");
+        let voice = d.join("voice");
+        touch(&voice.join("venv/bin/python3"));
+        let s = status(&voice, &ids(), &d.join("hf"), "small.en");
+        assert!(!s.venv, "an environment without pip cannot install anything");
+        assert_eq!(plan(&voice, &s, Path::new("/usr/bin/python3"), "small.en")[0].id, "venv");
+    }
+
+    #[test]
+    fn a_package_whose_install_was_stopped_half_way_counts_as_missing() {
+        // a killed pip leaves the package folder with some of its files and no finished dist-info
+        let d = temp_dir("half-pip");
+        let voice = d.join("voice");
+        environment_made(&voice, "python3.9");
+        touch(&voice.join("venv/lib/python3.9/site-packages/piper/__init__.py"));
+        touch(&voice.join("venv/lib/python3.9/site-packages/faster_whisper/__init__.py"));
+        touch(&voice.join("venv/lib/python3.9/site-packages/faster_whisper-1.2.1.dist-info/METADATA"));
+        let s = status(&voice, &ids(), &d.join("hf"), "small.en");
+        assert!(!s.piper && !s.whisper_package, "piper {} whisper {}", s.piper, s.whisper_package);
+        assert!(plan(&voice, &s, Path::new("/usr/bin/python3"), "small.en").iter().any(|step| step.id == "packages"));
+    }
+
+    #[test]
     fn the_python_version_folder_does_not_matter_for_the_packages() {
         let d = temp_dir("pyver");
         let voice = d.join("voice");
-        std::fs::create_dir_all(voice.join("venv/lib/python3.13/site-packages/piper")).unwrap();
-        std::fs::create_dir_all(voice.join("venv/lib/python3.13/site-packages/faster_whisper")).unwrap();
+        packages_made(&voice, "python3.13");
         let s = status(&voice, &ids(), &d.join("hf"), "small.en");
         assert!(s.piper && s.whisper_package);
     }
@@ -936,6 +976,7 @@ mod tests {
 
 #[cfg(test)]
 mod setup_flow_tests {
+    use super::tests::{environment_made, packages_made};
     use super::*;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -960,11 +1001,8 @@ mod setup_flow_tests {
     /// Stands in for the real runner: makes the files the real step would make.
     fn pretend_to_install(voice: &Path, hf: &Path, step: &Step) -> Result<(), String> {
         match step.id.as_str() {
-            "venv" => touch(&voice.join("venv/bin/python3")),
-            "packages" => {
-                std::fs::create_dir_all(voice.join("venv/lib/python3.9/site-packages/piper")).unwrap();
-                std::fs::create_dir_all(voice.join("venv/lib/python3.9/site-packages/faster_whisper")).unwrap();
-            }
+            "venv" => environment_made(voice, "python3.9"),
+            "packages" => packages_made(voice, "python3.9"),
             "whisper-model" => touch(&hf.join("hub/models--Systran--faster-whisper-small.en/snapshots/abc/model.bin")),
             _ => match &step.action {
                 Action::Download { dest, .. } => touch(dest),

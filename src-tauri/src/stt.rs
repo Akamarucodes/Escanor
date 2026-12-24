@@ -534,6 +534,24 @@ mod tests {
     // ---- transcribing one take
 
     #[test]
+    fn a_recording_left_by_an_earlier_run_is_removed_and_a_new_one_is_not() {
+        let d = temp_dir("leftover");
+        let takes = d.join("takes");
+        std::fs::create_dir_all(&takes).unwrap();
+        // the app was quit during a transcription: nothing removed the recording
+        let old = takes.join("take-1000-999-0.wav");
+        std::fs::write(&old, wav(10)).unwrap();
+        // a take made a moment ago may belong to a transcription that is still running
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let running = takes.join(format!("take-{now}-999-0.wav"));
+        std::fs::write(&running, wav(10)).unwrap();
+        std::fs::write(last_empty_take_path(&takes), wav(10)).unwrap();
+        transcribe_with(&sh("echo hi"), &d.join("t.py"), &takes, &wav(100), "small.en", SEC).unwrap();
+        assert!(!old.exists(), "the old recording is still on disk");
+        assert!(running.exists() && last_empty_take_path(&takes).exists());
+    }
+
+    #[test]
     fn a_take_is_transcribed_and_the_text_is_trimmed() {
         let d = temp_dir("ok");
         let text = transcribe_with(&sh("echo '  Open the settings.  '"), &d.join("t.py"), &d.join("takes"), &wav(100), "small.en", SEC).unwrap();

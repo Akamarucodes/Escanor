@@ -1637,6 +1637,24 @@ mod speak_reply_tests {
     }
 
     #[test]
+    fn audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not() {
+        let dir = chunk_dir("leftover-part");
+        let out = dir.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        // the app was quit while Piper worked: nothing removed the unfinished file
+        let old = out.join("chunk-3.3-0.part.wav");
+        std::fs::write(&old, b"RIFFold").unwrap();
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        std::fs::write(out.join("chunk-4.4-0.part.wav"), b"RIFFrunning").unwrap();
+        std::fs::write(out.join("chunk-5.wav"), b"RIFFkept").unwrap();
+        std::fs::File::options().write(true).open(out.join("chunk-5.wav")).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+        made(&Speaker::new(), &dir, 1, "Hello there.").unwrap();
+        let mut files = out_files(&dir);
+        files.sort();
+        assert_eq!(files, vec!["chunk-1.wav", "chunk-4.4-0.part.wav", "chunk-5.wav"]);
+    }
+
+    #[test]
     fn a_chunk_is_made_from_the_speakable_text_into_its_slot_and_no_temporary_file_stays() {
         let dir = chunk_dir("make");
         let speaker = Speaker::new();
