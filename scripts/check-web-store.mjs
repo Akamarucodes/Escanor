@@ -277,6 +277,76 @@ check('a saved workspace ID that is not valid any more is not sent: workspaceIdF
 });
 check('a blank saved workspace ID gives exactly null for Claude', () => { const { store } = fresh(); store.setWorkspaceId('x'); store.setWorkspaceId(''); return store.workspaceIdFor('claude') === null; });
 
+// ---------- two tabs of the page (p149c) ----------
+// Each tab has its own shim over the one storage, and keeps its own picture of the chats from when it loaded.
+const { createShim } = await import('../web/shim.js');
+async function checkTabs(name, fn) {
+  let ok = false;
+  try {
+    const storage = makeStorage(), store = createWebStore({ storage });
+    const tab = () => { const s = createShim({ store: createWebStore({ storage }) }); return (command, args) => s.core.invoke(command, args); };
+    ok = (await fn({ store, tab })) === true;
+  } catch (e) { console.log('     threw: ' + (e && e.stack || e)); }
+  checks.push([name, ok]);
+}
+// what the window code does on Send: name a chat that has the default name, then save the message
+const send = async (tab, id, text, first) => { if (first) await tab('rename_chat', { id, title: text }); await tab('add_message', { chatId: id, msg: user(text) }); };
+const reply = (tab, id, text) => tab('add_message', { chatId: id, msg: bot(text) });
+const saved = (store) => store.loadState().chats.map((c) => c.title + ': ' + c.msgs.map((m) => m.t).join(' / ')).sort();
+// two tabs opened before anything was typed: both start in the same empty chat
+async function sameEmptyChat({ store, tab }) {
+  const id = store.createChat('New chat');
+  const a = tab(), b = tab();
+  await a('load_state'); await b('load_state');
+  return { id, a, b };
+}
+
+await checkTabs('two tabs that started in the same empty chat keep two conversations, each with its own title', async (t) => {
+  const { id, a, b } = await sameEmptyChat(t);
+  await send(a, id, 'from A', true); await reply(a, id, 'answer A');
+  await send(b, id, 'from B', true); await reply(b, id, 'answer B');
+  await send(a, id, 'more A'); await send(b, id, 'more B');
+  return same(saved(t.store), ['from A: from A / answer A / more A', 'from B: from B / answer B / more B']);
+});
+await checkTabs('a chat with messages opened in two tabs: the second to write gets its own copy of what it had seen', async (t) => {
+  const id = t.store.createChat('Notes'); t.store.addMessage(id, user('one'));
+  const a = t.tab(), b = t.tab(); await a('load_state'); await b('load_state');
+  await send(a, id, 'two A'); await send(b, id, 'two B');
+  return same(saved(t.store), ['Notes: one / two A', 'Notes: one / two B']);
+});
+await checkTabs('while a reply is being made in one tab, a message from another tab does not end up inside it', async (t) => {
+  const { id, a, b } = await sameEmptyChat(t);
+  await send(a, id, 'question A', true); await send(b, id, 'question B', true); await reply(a, id, 'answer A'); await reply(b, id, 'answer B');
+  return same(saved(t.store), ['question A: question A / answer A', 'question B: question B / answer B']);
+});
+await checkTabs('a tab that was given its own chat keeps its tabs and its delete on that chat, not on the other one', async (t) => {
+  const { id, a, b } = await sameEmptyChat(t);
+  await send(a, id, 'from A', true); await send(b, id, 'from B', true);
+  await b('set_tabs', { open: [id], active: id });
+  const own = t.store.loadState().chats.find((c) => c.title === 'from B');
+  if (!own || own.id === id || !same(t.store.loadState().open, [own.id]) || t.store.loadState().active !== own.id) return false;
+  const found = await b('delete_chat', { id });
+  return found === true && same(saved(t.store), ['from A: from A']);
+});
+await checkTabs('deleting a chat that looks empty in this tab does not delete what another tab wrote in it', async (t) => {
+  const { id, a, b } = await sameEmptyChat(t);
+  await send(a, id, 'keep me', true);
+  const found = await b('delete_chat', { id });
+  return found === false && same(saved(t.store), ['keep me: keep me']);
+});
+await checkTabs('a chat this tab has seen messages in is deleted when asked', async (t) => {
+  const id = t.store.createChat('Old'); t.store.addMessage(id, user('x'));
+  const a = t.tab(), b = t.tab(); await a('load_state'); await b('load_state');
+  await send(a, id, 'y');
+  return (await b('delete_chat', { id })) === true && same(saved(t.store), []);
+});
+await checkTabs('one tab alone never gets a second chat: its own messages are counted', async (t) => {
+  const a = t.tab(); await a('load_state'); const id = await a('create_chat', { title: 'New chat' });
+  await send(a, id, 'first', true); await reply(a, id, 'answer'); await send(a, id, 'second'); await reply(a, id, 'answer 2');
+  await a('load_state'); await send(a, id, 'third');
+  return same(saved(t.store), ['first: first / answer / second / answer 2 / third']);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
