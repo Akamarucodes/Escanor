@@ -98,25 +98,41 @@ export function createWebStore(opts) {
     write(data);
     return id;
   }
-  function renameChat(id, title) {
+  /* Another tab of the page may have written to this chat since the caller read it (p149c). `seen` is how many messages the caller knows of it. When the
+     chat holds a different number, the caller's conversation is kept apart as a new chat (those messages, same title), so two are never mixed. */
+  function ownChat(data, chat, seen) {
+    if (!isId(seen) || chat.msgs.length === seen) return chat;
+    var copy = { id: data.nextId, title: chat.title, msgs: chat.msgs.slice(0, seen) };
+    data.nextId += 1;
+    data.chats.push(copy);
+    return copy;
+  }
+  /* renameChat and addMessage answer with the number of the chat that was written, which is a new one when the caller's was kept apart */
+  function renameChat(id, title, seen) {
     if (!isText(title)) throw new Error("A chat title must be text.");
     var data = read(), chat = chatOf(data, id);
-    if (!chat) return;
+    if (!chat) return id;
+    chat = ownChat(data, chat, seen);
     chat.title = title;
     write(data);
+    return chat.id;
   }
-  function addMessage(chatId, msg) {
+  function addMessage(chatId, msg, seen) {
     if (!isMessage(msg)) {
       throw new Error("That message cannot be saved: it needs r and t as text and steps as a list of text.");
     }
     var data = read(), chat = chatOf(data, chatId);
     if (!chat) throw new Error("There is no chat with id " + String(chatId).slice(0, 40) + " to save the message in.");
+    chat = ownChat(data, chat, seen);
     chat.msgs.push(savedMessage(msg));
     write(data);
+    return chat.id;
   }
-  function deleteChat(id) {
+  function deleteChat(id, seen) {
     var data = read(), at = data.chats.findIndex(function (c) { return c.id === id; });
     if (at === -1) return false;
+    /* a chat the caller knows as empty, in which another tab has written since: that conversation was never on the caller's screen, so it stays */
+    if (seen === 0 && data.chats[at].msgs.length > 0) return false;
     data.chats.splice(at, 1);
     if (Array.isArray(data.meta.open)) {
       data.meta.open = data.meta.open.filter(function (t) { return t !== id; });

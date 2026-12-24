@@ -23,6 +23,15 @@ function Channel() { this.onmessage = function () {}; }
 
 export function createShim(o) {
   var store = o.store, running = null;
+  /* For two tabs of the page (p149c): how many messages this tab has seen in each chat, and the chat its writes moved to when the store had to keep them
+     apart (the window code goes on using the old number). Both start again at load_state. */
+  var seen = new Map(), moved = new Map();
+  function real(id) { return moved.has(id) ? moved.get(id) : id; }
+  function noteMove(asked, from, to) {
+    if (to === from) return;
+    moved.set(asked, to);
+    seen.set(to, seen.get(from));
+  }
 
   function refused(name) { return function () { throw unavailable(name); }; }
 
@@ -43,12 +52,28 @@ export function createShim(o) {
   }
 
   var handlers = {
-    load_state: function () { return store.loadState(); },
-    create_chat: function (a) { return store.createChat(a.title); },
-    rename_chat: function (a) { store.renameChat(a.id, a.title); },
-    add_message: function (a) { store.addMessage(a.chatId, a.msg); },
-    delete_chat: function (a) { return store.deleteChat(a.id); },
-    set_tabs: function (a) { store.setTabs(a.open, a.active); },
+    load_state: function () {
+      var state = store.loadState();
+      moved.clear();
+      seen = new Map(state.chats.map(function (c) { return [c.id, c.msgs.length]; }));
+      return state;
+    },
+    create_chat: function (a) { var id = store.createChat(a.title); seen.set(id, 0); return id; },
+    rename_chat: function (a) {
+      var from = real(a.id);
+      noteMove(a.id, from, store.renameChat(from, a.title, seen.get(from)));
+    },
+    add_message: function (a) {
+      var from = real(a.chatId), to = store.addMessage(from, a.msg, seen.get(from));
+      noteMove(a.chatId, from, to);
+      if (seen.has(to)) seen.set(to, seen.get(to) + 1);
+    },
+    delete_chat: function (a) {
+      var id = real(a.id), found = store.deleteChat(id, seen.get(id));
+      moved.delete(a.id);
+      return found;
+    },
+    set_tabs: function (a) { store.setTabs(Array.isArray(a.open) ? a.open.map(real) : a.open, real(a.active)); },
     get_call_master: function () { return store.getCallMaster(); },
     set_call_master: function (a) { store.setCallMaster(a.on); },
     list_providers: function () { return store.listProviders(); },
