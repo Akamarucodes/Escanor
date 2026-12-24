@@ -54,6 +54,13 @@ check('Gemini: a data line with no space after the colon is read', () => same(fe
 check('Gemini: line ends of CRLF are read like LF', () => same(feed('gemini', [G_STREAM.split('\n').join('\r\n')]).out, G_TEXTS));
 check('Gemini: cut short only when the provider says the answer hit its length limit', () =>
   feed('gemini', [gText('a') + gChunk({}, 'length') + G_DONE]).r.cutShort() === true && feed('gemini', [G_STREAM]).r.cutShort() === false);
+check('Gemini: blocked only when the answer was stopped by a content filter', () =>
+  feed('gemini', [gText('a') + gChunk({}, 'content_filter') + G_DONE]).r.blocked() === true && feed('gemini', [G_STREAM]).r.blocked() === false &&
+  feed('gemini', [gText('a') + gChunk({}, 'length') + G_DONE]).r.blocked() === false);
+check('Claude: blocked when the stop reason is a refusal, and not for a finished answer', () =>
+  feed('claude', [cText('a') + cEvent('message_delta', { delta: { stop_reason: 'refusal' } }) + cEvent('message_stop', {})]).r.blocked() === true && feed('claude', [C_STREAM]).r.blocked() === false);
+check('Claude: an answer that filled the context window is cut short', () =>
+  feed('claude', [cText('a') + cEvent('message_delta', { delta: { stop_reason: 'model_context_window_exceeded' } }) + cEvent('message_stop', {})]).r.cutShort() === true);
 check('Gemini: an error object in the stream is kept as the provider\'s own message, and a clean stream has none', () =>
   feed('gemini', [gText('a') + 'data: {"error":{"code":503,"message":"The model is overloaded."}}\n\n']).r.failure() === 'The model is overloaded.' && feed('gemini', [G_STREAM]).r.failure() === null);
 check('Gemini: a long error message is cut to 200 characters with three dots', () => feed('gemini', ['data: ' + JSON.stringify({ error: { message: 'e'.repeat(250) } }) + '\n\n']).r.failure() === 'e'.repeat(200) + '...');

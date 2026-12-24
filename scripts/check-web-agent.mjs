@@ -236,6 +236,27 @@ check('Stop during the wait after a 429 does not start the next model', async ()
   return r.result === true && r.calls.length === 1 && same(r.events, [{ type: 'stopped' }]);
 });
 
+// ---------- answers the provider ended early (p149a) ----------
+const gFinish = (reason) => 'data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: reason }] }) + '\n\ndata: [DONE]\n\n';
+const cFinish = (reason) => cEvent('message_delta', { delta: { stop_reason: reason } }) + cEvent('message_stop', {});
+const BLOCKED = ' stopped the answer for safety reasons, so it is not complete.';
+check('an answer the content filter stopped is a failure, not a finished answer (the text already shown stays)', async () => {
+  const r = await run([okResponse([gText('half'), gFinish('content_filter')])]);
+  return r.error === gemini.label + BLOCKED && same(r.events, [{ type: 'text', text: 'half' }]) && r.calls.length === 1;
+});
+check('a Claude refusal in the middle of an answer is a failure, not a finished answer', async () => {
+  const r = await run([okResponse([cText('half'), cFinish('refusal')])], { provider: claude });
+  return r.error === claude.label + BLOCKED && same(r.events, [{ type: 'text', text: 'half' }]);
+});
+check('a Claude refusal with no text says it was stopped, not that the answer was empty', async () => {
+  const r = await run([okResponse([cFinish('refusal')])], { provider: claude });
+  return r.error === claude.label + BLOCKED;
+});
+check('a Claude answer that filled the context window is reported as cut off', async () => {
+  const r = await run([okResponse([cText('half'), cFinish('model_context_window_exceeded')])], { provider: claude });
+  return r.error === claude.label + ' cut the answer off at its length limit.';
+});
+
 // ---------- hygiene ----------
 check('the key never appears in an event or an error', async () => {
   const runs = await Promise.all([

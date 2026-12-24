@@ -84,6 +84,7 @@ export function createStreamReader(providerId) {
     },
     done: function () { return finished; },
     cutShort: function () { return cutShort; },
+    blocked: function () { return false; }, /* stub for p149a */
     failure: function () { return failure; }
   };
 }
