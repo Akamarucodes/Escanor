@@ -4,7 +4,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Fixed
+
+- A reply that was cut off is no longer shown as a finished answer: if the connection closes early, the model hits its length limit, or the service sends an error inside the reply, the app keeps the text that arrived and says what happened. No tool asked for in such a reply is run.
 
 ## 0.4.0 - 2026-12-23
 

@@ -214,7 +214,18 @@ pub struct StreamDecoder {
     tool_calls: Vec<serde_json::Value>,
     /// The `index` each entry of `tool_calls` was streamed with, in the same order (None when it came without one).
     indexes: Vec<Option<i64>>,
+    /// The provider said the reply is complete: `[DONE]` or a finish_reason.
+    finished: bool,
+    /// The provider said the reply hit its length limit.
+    cut_short: bool,
+    /// The message of an error the provider put inside the stream ("" when it sent none).
+    error: Option<String>,
+    /// The API key, so that an error message never shows any of it.
+    secret: String,
 }
+
+/// How much of a provider's own error message is shown.
+const ERROR_CHARS: usize = 200;
 
 /// True for an entry of a streamed `tool_calls` array that only continues a call: it has neither an id nor a function name.
 /// OpenAI sends the id and the name in the first fragment of a call and only `arguments` pieces after that.
@@ -224,23 +235,60 @@ fn is_fragment(entry: &serde_json::Value) -> bool {
 }
 
 impl StreamDecoder {
+    #[cfg(test)] // the app builds it with hiding(); the tests use new()
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// A decoder whose error messages never contain `secret`.
+    pub fn hiding(secret: &str) -> Self {
+        Self { secret: secret.to_string(), ..Self::default() }
+    }
+
     /// Call when the connection has ended: reads a last line that came with no line end. Gives any text that was in it.
     pub fn finish(&mut self) -> Vec<String> {
-        Vec::new()
+        self.push(b"\n")
     }
 
     /// What was wrong with how the reply ended, or None when it ended properly.
     pub fn ending_problem(&self) -> Option<String> {
-        None
+        if let Some(message) = &self.error {
+            /* the key is taken out before the cut: a cut through the middle of it would leave a part that no longer matches */
+            let said = crate::live::redact(message, &self.secret);
+            let mut shown: String = said.chars().take(ERROR_CHARS).collect();
+            if said.chars().count() > ERROR_CHARS {
+                shown.push_str("...");
+            }
+            let colon = if shown.is_empty() { "" } else { ": " };
+            return Some(format!("the service reported an error{colon}{shown}"));
+        }
+        if self.cut_short {
+            return Some("the reply was cut off at its length limit".to_string());
+        }
+        (!self.finished).then(|| "the reply ended before it was complete".to_string())
+    }
+
+    /// Notes what one line says about how the reply ends.
+    fn note_ending(&mut self, line: &str) {
+        let Some(json) = line.strip_prefix("data:").map(str::trim) else { return };
+        if json == "[DONE]" {
+            self.finished = true;
+            return;
+        }
+        let Ok(chunk) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        if let Some(error) = chunk.get("error").filter(|e| !e.is_null()) {
+            self.error = Some(error.get("message").and_then(|m| m.as_str()).unwrap_or("").trim().to_string());
+        }
+        if let Some(reason) = chunk.pointer("/choices/0/finish_reason").and_then(|r| r.as_str()).filter(|r| !r.is_empty()) {
+            self.finished = true;
+            self.cut_short |= reason == "length";
+        }
     }
 
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
         let mut texts = Vec::new();
         for line in self.lines.push(chunk) {
+            self.note_ending(&line);
             for entry in openai_tool_calls(&line) {
                 self.add_tool_call(entry);
             }

@@ -555,7 +555,7 @@ async fn complete_with_waits(
             }
             return Err(last_error);
         }
-        let mut decoder = StreamDecoder::new();
+        let mut decoder = StreamDecoder::hiding(key);
         let mut stream = response.bytes_stream();
         while let Some(chunk) = stream.next().await {
             let bytes = chunk.map_err(|e| {
@@ -570,6 +570,15 @@ async fn complete_with_waits(
             for piece in decoder.push(&bytes) {
                 on_text(&piece);
             }
+        }
+        for piece in decoder.finish() {
+            on_text(&piece);
+        }
+        /* the connection ending is not the reply ending: a cut off reply is an error, and none of its tool calls runs */
+        if let Some(problem) = decoder.ending_problem() {
+            let message = format!("{model}: {problem}");
+            eprintln!("escanor: {message}");
+            return Err(message);
         }
         let calls = decoder.take_tool_calls();
         eprintln!("escanor: {model} answered ({} tool calls)", calls.len());
