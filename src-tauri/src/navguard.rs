@@ -5,7 +5,7 @@
 use tauri::Url;
 
 /// True for the app's own pages only: `tauri://localhost/...` (macOS and Linux), `tauri.localhost` over http or https (the form
-/// Tauri uses on Windows), and the blank page a web view starts from. The address must have no user name, password or port, and
+/// Tauri uses on Windows and Android, and refused elsewhere, where it would be an ordinary web address), and the blank page a web view starts from. The address must have no user name, password or port, and
 /// the host must be exactly that name, so `tauri://localhost.example/` and `http://tauri.localhost@example.com/` are refused.
 pub fn navigation_allowed(url: &Url) -> bool {
     if url.as_str() == "about:blank" {
@@ -16,7 +16,7 @@ pub fn navigation_allowed(url: &Url) -> bool {
     }
     match (url.scheme(), url.host_str()) {
         ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
+        ("http" | "https", Some("tauri.localhost")) => cfg!(any(windows, target_os = "android")),
         _ => false,
     }
 }

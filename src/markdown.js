@@ -158,15 +158,22 @@ function textWithBreaks(parent, s, d) {
   });
 }
 
+// The address a person reads must not be reordered by direction characters elsewhere in the reply. "unicode-bidi: isolate" is
+// not enough (the engine ignores it past 125 nested ones); a box of its own is ordered afresh.
+var OWN_BOX = "display: inline-block; max-width: 100%; overflow-wrap: anywhere";
+
 // Links never open inside Escanor, so the address is written out (unless the label is exactly that) with a button to copy it.
 // The click is handled once for the whole chat (link-ctl.js), because a streamed reply is redrawn on every chunk.
-function addressInto(parent, n, d) {
+function addressInto(parent, n, link, d) {
   var address = realAddress(n.href);
   if (n.v !== address && n.v + "/" !== address) {
     var shown = d.createElement("span");
     shown.className = "md-url";
     shown.textContent = address;
+    shown.setAttribute("style", OWN_BOX);
     parent.appendChild(shown);
+  } else {
+    link.setAttribute("style", OWN_BOX); // the label is the address
   }
   var copy = d.createElement("button");
   copy.className = "md-copy";
@@ -188,7 +195,7 @@ function inlineInto(parent, nodes, d) {
       a.setAttribute("rel", "noopener noreferrer");
       a.textContent = n.v;
       parent.appendChild(a);
-      addressInto(parent, n, d);
+      addressInto(parent, n, a, d);
     } else textWithBreaks(parent, n.v, d);
   });
 }
