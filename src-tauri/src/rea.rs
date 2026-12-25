@@ -343,23 +343,54 @@ pub fn parse_progress(line: &str) -> Option<Progress> {
     serde_json::from_value(v.get("rea_progress")?.clone()).ok()
 }
 
-/// Deletes the output files that earlier analyses left in `analyses_dir`: REA's stdout copy of each run, named
-/// `analysis-<digits>.stdout.json`. Only regular files with exactly that name are removed (never a link, a folder or
-/// an evidence file `analysis-<digits>.json`). Returns how many were removed; a missing folder is not an error.
+/// Deletes what earlier analyses left in `analyses_dir` that nothing will use:
+/// - REA's stdout copy of each run, `analysis-<digits>.stdout.json`;
+/// - the evidence of a run that never ended (the app quit or crashed while it ran, so it may be half written). Such a
+///   run is known by its marker `analysis-<digits>.json.running`; the marker is removed too.
+///
+/// Only regular files with exactly these names are removed (never a link or a folder), and evidence without a marker
+/// stays. Returns how many output and evidence files were removed; a missing folder is not an error.
 pub fn remove_leftover_stdout_files(analyses_dir: &std::path::Path) -> usize {
     let Ok(entries) = std::fs::read_dir(analyses_dir) else {
         return 0;
     };
+    // DirEntry::file_type does not follow links: a link is never a regular file here.
+    let names: Vec<String> = entries
+        .flatten()
+        .filter(|entry| entry.file_type().map(|t| t.is_file()).unwrap_or(false))
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .collect();
     let mut removed = 0;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        // DirEntry::file_type does not follow links: a link is never a regular file here.
-        let regular = entry.file_type().map(|t| t.is_file()).unwrap_or(false);
-        if regular && name.to_str().is_some_and(is_stdout_file_name) && std::fs::remove_file(entry.path()).is_ok() {
-            removed += 1;
+    for name in names {
+        let path = analyses_dir.join(&name);
+        if is_stdout_file_name(&name) {
+            removed += usize::from(std::fs::remove_file(&path).is_ok());
+        } else if let Some(evidence) = name.strip_suffix(".running").filter(|e| is_evidence_file_name(e)) {
+            let evidence = analyses_dir.join(evidence);
+            if std::fs::symlink_metadata(&evidence).map(|m| m.is_file()).unwrap_or(false) {
+                removed += usize::from(std::fs::remove_file(&evidence).is_ok());
+            }
+            // The marker goes only once the evidence is gone, so that a failed removal is tried again.
+            if !std::fs::symlink_metadata(&evidence).map(|m| m.is_file()).unwrap_or(false) {
+                let _ = std::fs::remove_file(&path);
+            }
         }
     }
     removed
+}
+
+/// `analysis-<digits>.json`, exactly.
+fn is_evidence_file_name(name: &str) -> bool {
+    name.strip_prefix("analysis-")
+        .and_then(|rest| rest.strip_suffix(".json"))
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The marker that says the run saving at `evidence_out` has not ended (`analysis-<n>.json.running`).
+fn running_marker_for(evidence_out: &std::path::Path) -> std::path::PathBuf {
+    let mut name = evidence_out.as_os_str().to_owned();
+    name.push(".running");
+    name.into()
 }
 
 /// `analysis-<digits>.stdout.json`, exactly.
@@ -526,6 +557,7 @@ pub fn condense_output_file(path: &std::path::Path) -> Result<Value, String> {
 /// Runs REA on `path` in summary mode and returns the condensed result.
 /// The complete Evidence is saved at `evidence_out`; REA's stdout goes to a sibling file (<name>.stdout.json) that is deleted when the run ends.
 /// A run that fails, is stopped or times out leaves no files: the evidence file is deleted too, unless it was already there before the run.
+/// A run cut off by the app quitting is cleared at the next start (`remove_leftover_stdout_files`).
 /// `on_progress` receives every `rea_progress` event as it arrives. After `timeout` (None: no limit), or when Stop is pressed, the whole process group is killed.
 pub fn run_analysis(
     path: &str,
@@ -548,11 +580,24 @@ pub(crate) fn run_analysis_with(
 ) -> Result<Value, String> {
     // A file that is already there is not this run's to delete.
     let evidence_existed = std::fs::symlink_metadata(evidence_out).is_ok();
+    // Quitting ends the app with no clean-up. The marker lets the next start know this run's evidence is unfinished.
+    // If it cannot be written the run still goes ahead: the run itself reports a folder that cannot be written.
+    let marker = running_marker_for(evidence_out);
+    if !evidence_existed {
+        if let Some(dir) = evidence_out.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::File::create(&marker);
+    }
     let result = analysis_run(path, evidence_out, timeout, stop, app_path, on_progress);
     // REA's stdout copy is only needed to build the result above; the card keeps what matters.
     let _ = std::fs::remove_file(stdout_path_for(evidence_out));
     if result.is_err() && !evidence_existed {
         let _ = std::fs::remove_file(evidence_out);
+    }
+    // Last, so that a quit during this clean-up is still seen by the next start.
+    if !evidence_existed {
+        let _ = std::fs::remove_file(marker);
     }
     result
 }
