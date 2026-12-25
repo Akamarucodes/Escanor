@@ -15,6 +15,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Live voice: Stop now takes effect even while Google keeps sending, and part of your key can no longer appear in a shortened error message.
 - An attached file that is not UTF-8 text (such as some CSV exports) now says that some characters could not be read.
 - Writing a file no longer replaces one that has a second name on disk (a hard link), which could change a file outside the chat's folder.
+- A reply that used tools but ended with no text is now saved, so its tool steps and evidence card are still there after a restart.
 - Allow cards now show invisible and direction-changing characters as `<U+XXXX>`, also in the comparison of a replaced file; the file is written unchanged.
 - Removing a key now deletes its file even when the file cannot be read, together with any leftover of a save that was stopped.
 - An API key pasted as a workspace ID is refused.
