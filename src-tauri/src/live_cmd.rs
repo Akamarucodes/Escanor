@@ -1311,38 +1311,61 @@ mod tests {
         });
     }
 
+    /// A service that never pauses: every read finds more to hand over, on every machine, until the stored bytes run out.
+    struct NeverPauses {
+        bytes: Vec<u8>,
+        at: usize,
+    }
+
+    impl tokio::io::AsyncRead for NeverPauses {
+        fn poll_read(mut self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, buf: &mut tokio::io::ReadBuf<'_>) -> std::task::Poll<std::io::Result<()>> {
+            let n = buf.remaining().min(self.bytes.len() - self.at);
+            let from = self.at;
+            buf.put_slice(&self.bytes[from..from + n]);
+            self.at += n;
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    impl tokio::io::AsyncWrite for NeverPauses {
+        fn poll_write(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>, buf: &[u8]) -> std::task::Poll<std::io::Result<usize>> {
+            std::task::Poll::Ready(Ok(buf.len()))
+        }
+        fn poll_flush(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+        fn poll_shutdown(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<std::io::Result<()>> {
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    // A real socket pauses now and then, and how often differs between machines, so it cannot show this for certain.
     #[test]
     fn stop_ends_a_conversation_whose_service_never_pauses() {
         run(async {
-            let url = serve(1, |_, mut ws| async move {
-                next_json(&mut ws).await;
-                say(&mut ws, ok_setup()).await;
-                // big pieces, so reading one takes longer than sending the next: there is always one waiting
-                let piece = json!({ "serverContent": { "modelTurn": { "parts": [
-                    { "inlineData": { "mimeType": "audio/pcm;rate=24000", "data": "A".repeat(200_000) } }
-                ] } } })
-                .to_string();
-                let until = std::time::Instant::now() + Duration::from_secs(8);
-                while std::time::Instant::now() < until && ws.send(Message::text(piece.clone())).await.is_ok() {}
+            const MESSAGES: usize = 10_000;
+            let text = json!({ "serverContent": { "turnComplete": true } }).to_string();
+            // one unmasked text frame per message (the text is shorter than 126 bytes), then a normal close
+            let mut frame = vec![0x81, text.len() as u8];
+            frame.extend_from_slice(text.as_bytes());
+            let mut bytes = frame.repeat(MESSAGES);
+            bytes.extend_from_slice(&[0x88, 0x02, 0x03, 0xE8]);
+            let role = tokio_tungstenite::tungstenite::protocol::Role::Client;
+            let ws = WebSocketStream::from_raw_socket(NeverPauses { bytes, at: 0 }, role, None).await;
+
+            let sessions = LiveSessions::new();
+            let (_id, rx) = sessions.begin();
+            let mut heard = 0;
+            pump(ws, rx, KEY, &mut |view| {
+                if view == LiveView::TurnComplete {
+                    heard += 1;
+                    if heard == 100 {
+                        assert!(sessions.stop());
+                    }
+                }
             })
             .await;
-            let (ws, _) = open(move |_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
-            let sessions = Arc::new(LiveSessions::new());
-            let (_id, rx) = sessions.begin();
-            let heard = Arc::new(AtomicUsize::new(0));
-            let counter = heard.clone();
-            let pumping = tauri::async_runtime::spawn(async move {
-                pump(ws, rx, KEY, &mut |_| {
-                    counter.fetch_add(1, Ordering::SeqCst);
-                })
-                .await;
-            });
-            while heard.load(Ordering::SeqCst) < 20 {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-            assert!(sessions.stop());
-            let ended = tokio::time::timeout(Duration::from_secs(3), pumping).await;
-            assert!(ended.is_ok(), "the conversation was still running 3 s after Stop");
+            assert!((100..=102).contains(&heard), "{heard} messages were handled although Stop was pressed after 100");
         });
     }
 }
