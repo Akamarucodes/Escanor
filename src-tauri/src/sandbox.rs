@@ -1,6 +1,7 @@
 //! The sandbox project folder: every file the agent writes must resolve to a path inside it.
 
 use crate::stop::{watch_child, Ended, StopFlag, STOPPED};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 /// Characters that are not control characters but are invisible or change how text is shown: the soft hyphen,
@@ -141,6 +142,10 @@ fn write_checked(root: &Path, relative: &str, content: &str, create_only: bool) 
             }
             if meta.is_dir() {
                 return Err(format!("{} is a folder, not a file", path.display()));
+            }
+            // Writing changes the file itself, so also under every other name it has, and such a name can be anywhere.
+            if meta.nlink() > 1 {
+                return Err(format!("{} has a second name on disk (a hard link), so it is not replaced", path.display()));
             }
             true
         }
