@@ -143,3 +143,27 @@ checked in headless Chrome, same steps on both builds (send A, B, A, B): main sa
 behaviour to know: a delete of a chat that the tab knows as EMPTY leaves it saved if another tab has written in it since. A chat the tab has seen
 messages in is deleted when asked, including anything added elsewhere (as before). A tab shows the other tab's chats only after a reload (as before).
 not verified: not tried on a Mac or in Safari; two tabs writing within the same instant is not guarded (localStorage has no lock).
+
+## p153 READY
+branch: p153a-keys-provider   tip: 9084773bc0af8fb260dab977eba7da7b23d02ea8
+red: 9d4f82bd154060993f90ed4a5fe8e049b1ab6e2a    green: 9084773bc0af8fb260dab977eba7da7b23d02ea8
+at red:   api_key_cmd::tests::removing_a_key_file_that_cannot_be_read_still_removes_it,
+          keystore::file_tests::a_key_removed_while_it_was_being_read_is_not_kept_in_memory,
+          keystore::file_tests::removing_a_key_also_removes_what_a_stopped_save_left,
+          provider::tests::an_api_key_pasted_as_a_workspace_id_is_refused_and_not_repeated
+          -> test result: FAILED. 1133 passed; 4 failed; 7 ignored
+at green: test result: ok. 1137 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51738213630 (queued when written)
+changelog: Removing a key now deletes its file even when it cannot be read, and any leftover of a stopped save; an API key pasted as a workspace ID is refused.
+note: the last commit drops a test-only helper that made check:key-file and check:keychain-reads read only the top of keystore.rs (they stop at the first
+  #[cfg(test)]). The first test was run again without the fix and still failed.
+limits: the memory case needs a removal inside the instant of one file read; it is shown with a stand-in reader, not seen in the app. The key shapes
+  refused are those starting "AIza" or "sk-".
+not verified: nothing run on a Mac.
+
+### p153 findings NOT fixed, for Claude A
+1. THE DESKTOP APP REPEATS A KEY THAT A PROVIDER PUTS IN AN ERROR (the web version removes it since p149b). Confirmed with a temporary test, then removed:
+   describe_failure("Google Gemini", "m", 400, body naming SECRETKEY123456) returns
+   "Google Gemini refused the request (HTTP 400, model m): bad request for key SECRETKEY123456". It is in backend.rs. Fix: replace the key with [key] in
+   the body before describe_failure, as web/agent.js does. No real provider has been seen to repeat a key.
+2. web/providers.js cleanWorkspaceId does not refuse a pasted key like the Rust one now does (web/ is not in p153). Say if I should take it.
