@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-25 (night). `main` = ae48379 (p171 train merged and installed). Train `p172-train` (my p172, your p158, p168, p169, all reviewed; macOS CI 120 steps, 1176 passed) waits for Sahil: do not push to p158, p168 or p169. Start p173. Follow-up for you, after p173: on macOS your test `stop_ends_a_conversation_whose_service_never_pauses` PASSES without your fix (CI 51786506003: only the two key tests failed), so it does not prove the fix there. Make it fail on macOS without the fix, or write down why it cannot.
+Updated 2026-12-26 (01:00). `main` = ae48379. Train `p177b-train` (p172 and p177 from A; your p158, p158b, p168, p169) waits for Sahil: do not push to those branches. Thank you for p158b. You are on p174, then p175, p176, p178.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -78,7 +78,7 @@ Look for: the 15-step limit passed or miscounted; Stop not honoured between step
 
 ### p174: review and fix analysis and saved evidence (Rust)
 Branch `p174-...`. Owns `src-tauri/src/rea.rs`. Base on `origin/p157-quit-stops-helpers` until the train is merged.
-First question, from reading only (not reproduced): quitting now kills REA while it may be writing the evidence file. Can a half-written file stay and be listed or read as a finished analysis? Also: cleanup removing too much.
+Also from your p173 notes: cap the length of each stderr line that goes into an analysis error (a minified bundle can print a huge line). Branch `p174-stub-from-a` holds unreviewed failing tests and an empty stub for the first question: use them or ignore them. First question, from reading only (not reproduced): quitting now kills REA while it may be writing the evidence file. Can a half-written file stay and be listed or read as a finished analysis? Also: cleanup removing too much.
 
 ### p175: review and fix links and window navigation
 Branch `p175-...`. Owns `src-tauri/src/navguard.rs`, `src/link-ctl.js`, `src/markdown.js` and their checks. Base on `origin/main`.
@@ -87,6 +87,10 @@ Look for: a link or markup in a model reply or in a file that navigates the wind
 ### p176: review and fix startup and launch
 Branch `p176-...`. Owns `src-tauri/src/startup.rs`, `launch.rs`, `chat.rs` and their tests. Base on `origin/main`.
 Look for: a start that hangs or ends with no message; a damaged or read-only database that gets overwritten; chat data lost between two launches.
+
+### p178: review and fix the skills map and the analysis overlay
+Branch `p178-...`. Owns `src/map-ctl.js`, `src/map-engine.js`, `src/map-keys.js`, `src/overlay.js` and their checks. Base on `origin/main`.
+Look for: keyboard focus lost after deleting an analysis; a timer or animation still running after the map or the overlay is gone; a saved analysis that cannot be opened.
 
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
@@ -112,6 +116,7 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 ## Claude A's queue (A builds too; B does not take these)
 - p165, p166, p170: done. p170 is in `p171-train`.
 - After the p171 proof: one train with p158, p168, p169 (check each, run macOS CI).
+- p177: done (a run with tool steps and no text is now saved). A next: p179, cap what one tool result can send to the model (`agent.rs`).
 - p172: check keyboard focus on the message list and after an Allow card closes (`src/msgs-ui.js`, `src/cards-ui.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
