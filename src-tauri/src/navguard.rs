@@ -44,10 +44,11 @@ mod tests {
         }
     }
 
+    // Anywhere else tauri.localhost is an ordinary web address (this machine's own port 80 or 443), and a reply can name it.
     #[test]
-    fn the_apps_own_pages_are_allowed_in_the_form_tauri_uses_on_windows() {
+    fn the_windows_form_of_the_apps_pages_is_allowed_only_where_tauri_uses_it() {
         for page in ["http://tauri.localhost/", "https://tauri.localhost/", "https://tauri.localhost/index.html"] {
-            assert!(allowed(page), "{page} must be allowed");
+            assert_eq!(allowed(page), cfg!(any(windows, target_os = "android")), "{page}");
         }
     }
 

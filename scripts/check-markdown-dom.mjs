@@ -60,6 +60,10 @@ const checks = [
   ['a look-alike address used as its own label still shows the punycode form', t(() => all(R('[https://аpple.com](https://аpple.com)')).some((x) => x.className === 'md-url' && x.textContent === 'https://xn--pple-43d.com/'))],
   ['direction-override characters in an address are shown encoded', t(() => { const u = all(R('[a](https://x.com/‮gpj.exe)')).find((x) => x.className === 'md-url'); return !!u && u.textContent === 'https://x.com/%E2%80%AEgpj.exe'; })],
   ['a label that is already the address is not repeated, and still has Copy', t(() => ['[https://x.com/a](https://x.com/a)', '[https://x.com](https://x.com)'].every((s) => { const n = all(R(s)); return !n.some((x) => x.className === 'md-url') && n.filter((x) => x.tag === 'button').length === 1; }))],
+  // unicode-bidi isolate is not enough: past 125 nested direction characters the engine ignores it. A box of its own is ordered afresh.
+  ['the shown address is drawn as a box of its own, so direction characters before it cannot reorder it', t(() => { const u = all(R('‮[docs](https://x.com/a)')).find((x) => x.className === 'md-url'); return !!u && /display:\s*inline-block/.test(u.attrs.style || '') && /max-width:\s*100%/.test(u.attrs.style || ''); })],
+  ['a label that is the address is drawn as a box of its own too', t(() => { const a = all(R('‮[https://x.com/a](https://x.com/a)')).find((x) => x.tag === 'a'); return !!a && /display:\s*inline-block/.test(a.attrs.style || '') && /overflow-wrap:\s*anywhere/.test(a.attrs.style || ''); })],
+  ['any other label stays in the flow of the text', t(() => all(R('[docs](https://x.com/a)')).find((x) => x.tag === 'a').attrs.style === undefined)],
   ['a javascript: link gets no Copy button', t(() => !all(R('[a](javascript:alert(1))')).some((n) => n.tag === 'button'))],
 ];
 
