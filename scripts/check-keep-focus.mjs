@@ -41,6 +41,8 @@ const checks = [
   ['main.js imports createFocusKeeper from ./keep-focus.js', /import \{ createFocusKeeper \} from "\.\/keep-focus\.js";/.test(main)],
   ['main.js: the API key panel is built through a focus keeper on #keyBox', /var keyFocus = createFocusKeeper\(\$\("keyBox"\), document\);/.test(main) && /keyFocus\(function \(\) \{ renderKeyPanel\(/.test(main)],
   ['main.js: the Permissions panel is built through a focus keeper on #permBox', /var permFocus = createFocusKeeper\(\$\("permBox"\), document\);/.test(main) && /permFocus\(function \(\) \{ renderPermissions\(/.test(main)],
+  ['main.js: the Voice panel is built through a focus keeper on #voiceBox (P165)', /var voiceFocus = createFocusKeeper\(\$\("voiceBox"\), document\);/.test(main) && /voiceFocus\(function \(\) \{ renderVoicePanel\(/.test(main)],
+  ['main.js: the Voice setup panel is built through a focus keeper on #setupBox (P165)', /var setupFocus = createFocusKeeper\(\$\("setupBox"\), document\);/.test(main) && /setupFocus\(function \(\) \{ renderSetupPanel\(/.test(main)],
 ];
 
 let failed = 0;
