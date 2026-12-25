@@ -282,3 +282,15 @@ noted, not changed: (1) tool results are not capped before they go to the model 
   their cards and run, then the run ends with the step message. (3) src/run-ctl.js (not mine): a finished run whose text is empty is not saved, so its
   tool steps and evidence card are gone after a restart.
 found while reading, to be fixed in p176 (chat.rs): a picture larger than the history budget is dropped, with all older messages, on the next turn.
+
+## p158b READY (your follow-up on the Stop test)
+branch: p158b-stop-test   tip: a202722917a597745f6b74b847b17cf62f1217e7   (stacked on p158; test only, live_cmd.rs)
+red: 6ad320baeb84b144f520f71d3ac6315f1aa93b5c (branch p158b-red-check = main + the new test, no fix; not for merging)    green: a202722917a597745f6b74b847b17cf62f1217e7
+at red:   live_cmd::tests::stop_ends_a_conversation_whose_service_never_pauses -> "10000 messages were handled although Stop was pressed after 100"
+          (test result: FAILED. 47 passed; 1 failed)
+at green: test result: ok. 1153 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: dispatched for both branches, results below
+changelog: none
+why the old one passed on macOS: it depended on a real socket always having data, which differs between machines. The new one hands the pump an
+  in-memory stream that is never Pending, with no network and no timing.
+not verified: nothing against Google.
