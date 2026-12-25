@@ -132,7 +132,7 @@ import { createLiveChat } from "./live-chat.js";
   function chipEl(label, done) { return chipCard(document, label, done); }
   function testResultEl(v) { return testResultCard(document, v); }
   function approvalEl(req) {
-    return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); } });
+    return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); }, focusInput: function () { $("input").focus(); } });
   }
   function evidenceEl(ev) { return evidenceCard(document, ev); }
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */

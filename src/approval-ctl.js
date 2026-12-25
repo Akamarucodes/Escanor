@@ -1,16 +1,19 @@
 /* Allow / Deny card (P71): the card that asks you before Escanor analyses a folder, writes a file, runs tests, remembers or forgets something.
-   It was inside main.js; it is here so it can be tested. createApprovalCard({ req, doc, invoke }) returns the card for one request:
+   It was inside main.js; it is here so it can be tested. createApprovalCard({ req, doc, invoke, focusInput }) returns the card for one request:
      req       the request the app sent ({ id, name, path, content, scopes, outside, replaces }); approvalView() in tools-ui.js decides what the card says.
                replaces (p108, write_file only) is what is at the path now: its text becomes a line diff (red removed, green added) in place of the full content,
                or the reason it is not shown becomes a line under the note
                outside: true (P99) adds a line under the note: the chat holds text you did not write
                scopes lists the extra decisions the app allows for this call: "chat" (P97) adds the button Allow for this chat, "always" (P100) adds Always allow this folder
-     doc       the page's createElement owner
+     doc       the page's createElement owner, also to see which element has the cursor
+     focusInput  puts the cursor in the message box
      invoke    talks to the app: invoke("approve_tool", { id, allow }) (with scope: "chat" for Allow for this chat, "always" for Always allow this folder) answers with true (the answer was delivered), false (nothing was waiting
                under that id, for example after a time-out) or fails (the app could not be reached)
    Pressing a button disables both and shows the choice at once. If the app could not be reached the buttons come back with the reason, so you can
    press Allow or Deny again (before P71 they stayed disabled and the tool call waited until it timed out). If nothing was waiting they stay
-   disabled: asking again would change nothing. Nothing is kept between cards and the text is always set with textContent. */
+   disabled: asking again would change nothing.
+   P172: a greyed-out button loses the keyboard cursor and the card is removed soon after, so a button pressed while it has the cursor hands the cursor
+   to the message box first. The card never puts the cursor on a button itself. Nothing is kept between cards and the text is always set with textContent. */
 
 import { approvalView } from "./tools-ui.js";
 
@@ -58,6 +61,8 @@ export function createApprovalCard(o) {
   function lock(on) { allow.disabled = on; deny.disabled = on; if (chat) chat.disabled = on; if (always) always.disabled = on; }
   function answer(ok, scope) {
     if (sending || finished) return;
+    var cursor = o.doc.activeElement;
+    if (cursor && [allow, chat, always, deny].indexOf(cursor) !== -1) o.focusInput();
     sending = true; lock(true);
     state.textContent = ok ? (scope === "chat" ? "Allowed for this chat." : scope === "always" ? "Always allowed for this folder." : "Allowed.") : "Denied.";
     var args = scope ? { id: req.id, allow: ok, scope: scope } : { id: req.id, allow: ok };
