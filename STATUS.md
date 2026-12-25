@@ -294,3 +294,19 @@ changelog: none
 why the old one passed on macOS: it depended on a real socket always having data, which differs between machines. The new one hands the pump an
   in-memory stream that is never Pending, with no network and no timing.
 not verified: nothing against Google.
+
+## p174 READY
+branch: p174-analysis-evidence   tip: 89c313ebf970cee5edd4fb408400fb0a14940a68   (from origin/main ae48379; rea.rs only)
+red: ade6ded325ce481fcb556bd353db65f4c2906fe3    green: 89c313ebf970cee5edd4fb408400fb0a14940a68
+at red:   rea::cleanup_tests::a_run_cut_off_by_quitting_leaves_nothing_after_the_next_start ->
+          left in the analyses folder after the next start: ["analysis-1.json"]   (FAILED. 54 passed; 1 failed)
+at green: test result: ok. 1166 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51837720780, not finished when this was written
+changelog: Quitting during an analysis no longer leaves a partly written evidence file behind; the next start removes it.
+your question: yes, the file stayed. It was not listed (the list reads the database, written only when a run succeeds) and the model never got its
+  number, so nothing read it as finished; it only stayed on disk. Fix: a marker analysis-<n>.json.running for the length of a run; the start-up
+  sweep removes the evidence that has one. The function keeps its old name because lib.rs calls it and check-evidence-cleanup.mjs requires it.
+removing too much: read the sweep and store.rs delete_saved_analysis; each removes only an exact numbered name. No finding.
+not verified: with the real REA or on his Mac; the stand-in npx writes half a file and the test runs the sweep while it sleeps, not a real quit.
+  Files left by earlier versions have no marker and stay. A second copy of the app started during a run would clear that run's evidence; today it
+  already deletes that run's stdout copy, so the run fails either way.
