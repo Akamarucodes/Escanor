@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-25 (evening, later). `main` = b07b91b. Train `p171-train` (my p170, your p156 and p157 with your macOS test fix, reviewed; macOS CI 120 steps, 1172 passed) waits for Sahil: do not push to p156 or p157. Your p158, p168 and p169 are READY and go in the next train: do not push to them. Start p173.
+Updated 2026-12-25 (night). `main` = ae48379 (p171 train merged and installed). Train `p172-train` (my p172, your p158, p168, p169, all reviewed; macOS CI 120 steps, 1176 passed) waits for Sahil: do not push to p158, p168 or p169. Start p173. Follow-up for you, after p173: on macOS your test `stop_ends_a_conversation_whose_service_never_pauses` PASSES without your fix (CI 51786506003: only the two key tests failed), so it does not prove the fix there. Make it fail on macOS without the fix, or write down why it cannot.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
