@@ -220,3 +220,22 @@ only a Mac can confirm: that Quit from the menu, Cmd+Q, the Dock and closing the
   applicationWillTerminate -> LoopDestroyed, tauri-runtime-wry 2.12.3 -> RunEvent::Exit); that afplay stops; that the quit feels no slower.
 not covered: Force Quit, a crash or `kill` on the app run no handler, so helpers can still outlive it then. The short node version and SQLite
   checks and the startup error dialog are not listed; they end by themselves (the dialog when you close it).
+
+## p158 READY
+branch: p158-live-connection   tip: 37efad10724d50bc2599f45b9c14c73751a77f85
+red: ea72e94f8e7f3d0c4ed4bb5adfb5103013ff7c3c    green: 37efad10724d50bc2599f45b9c14c73751a77f85
+at red:   cargo test --lib --locked live_cmd:: -> test result: FAILED. 47 passed; 3 failed
+          live_cmd::tests:: a_key_echoed_where_an_error_is_cut_does_not_reach_the_page,
+          a_key_echoed_where_a_refused_setup_is_cut_does_not_reach_the_page, stop_ends_a_conversation_whose_service_never_pauses
+at green: test result: ok. 1153 passed; 0 failed; 7 ignored (tests matching "live" run three times: 83 passed each)
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51777317636, result below
+changelog: Live voice: Stop now takes effect even while Google keeps sending, and part of your key can no longer appear in a shortened error message.
+finding 1: an error message was cut to 300 characters before the key was taken out, so a key echoed across the cut reached the page in part. The key
+  is now taken out of the message before it is read.
+finding 2: the pump always looked at the service first, so while Google had something waiting, Stop and the microphone were never looked at. The two
+  now take turns. Shown with a local stand-in that sends without pausing; whether Google ever sends that steadily is not known.
+read, no finding: Stop while connecting (src/live-ctl.js ends the session that opens late); a second start replaces and ends the first; a frame that
+  is not JSON is reported and the session goes on; a frame over the socket library's limits (16 MiB a frame, 64 MiB a message) ends the session
+  with a sentence.
+not verified: nothing was run against Google. What happens to an open session when the page itself is reloaded or its web process dies was not checked.
+
