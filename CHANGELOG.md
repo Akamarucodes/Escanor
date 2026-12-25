@@ -11,6 +11,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - The keyboard cursor is no longer lost after a chat is opened from the history or from a tab with the keyboard, or after Escape puts away "Delete this chat?".
 - The audio of spoken replies is now removed once it has played or was stopped, also when you quit; audio still being made at that moment, or left by a force quit, is removed the next time Escanor speaks, at least ten minutes later.
 - Quitting Escanor now stops the voice that is playing and ends the helper processes it had started (analysis, test run, voice tools).
+- The keyboard cursor is no longer lost when you press a button on an Allow card: it goes to the message box.
+- Live voice: Stop now takes effect even while Google keeps sending, and part of your key can no longer appear in a shortened error message.
+- An attached file that is not UTF-8 text (such as some CSV exports) now says that some characters could not be read.
+- Writing a file no longer replaces one that has a second name on disk (a hard link), which could change a file outside the chat's folder.
 - Allow cards now show invisible and direction-changing characters as `<U+XXXX>`, also in the comparison of a replaced file; the file is written unchanged.
 - Removing a key now deletes its file even when the file cannot be read, together with any leftover of a save that was stopped.
 - An API key pasted as a workspace ID is refused.
