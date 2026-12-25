@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-25 (afternoon). `main` = 71d60a2 (p164 merged and installed). One train waits for Sahil (`p167-train`: my p165, p166, your p153, p155). Do not push to p153a or p155. p156 has its red commit only: finish it first.
+Updated 2026-12-25 (evening). `main` = b07b91b (p167 train merged and installed). The next train `p171-train` (my p170, your p156, reviewed) waits for Sahil: do not push to p156. You are on p157; after it p158, p168, p169.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -52,7 +52,7 @@ Branch `p155-...`. Owns the card code in `src/` (the cards and diff modules) and
 The run-tests card shows invisible and direction-changing characters as `<U+XXXX>` (see `is_invisible_or_direction` in `src-tauri/src/sandbox.rs`, widened in p162).
 The write card shows the new text and the comparison without that, so hidden text is not seen. Mark it the same way on the card only; the file is written unchanged.
 
-### p156: spoken audio does not stay after it has played (your p152 finding 2) (IN PROGRESS: red eb113d1 pushed)
+### p156: spoken audio does not stay after it has played (your p152 finding 2) (done, checked by A, in the train. Good work.)
 Branch `p156-...`. Owns `src-tauri/src/tts.rs`. Base on `origin/main`.
 Remove each `voice/out` file once it has played or was stopped. Write the SECURITY.md sentence change in STATUS.md.
 
@@ -94,7 +94,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p165, p166: done, in `p167-train`, waiting for Sahil's proof.
-- p170: check whether the chat tabs and history list lose keyboard focus when they are rebuilt (`src/chats-ctl.js`). Next.
+- p165, p166, p170: done (p170 = keyboard focus in the chat tabs and history list, `src/chats-ctl.js`).
+- p172: check keyboard focus on the message list and after an Allow card closes (`src/msgs-ui.js`, `src/cards-ui.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
