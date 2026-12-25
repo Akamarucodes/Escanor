@@ -11,6 +11,7 @@ mod agent;
 mod approval;
 mod backend;
 mod chat;
+mod children;
 mod grants;
 mod provider;
 mod persona_cmd;

@@ -538,7 +538,7 @@ pub fn run_analysis(
 }
 
 /// `run_analysis` with the PATH to find `npx` in given by the caller (the tests use a stand-in npx).
-fn run_analysis_with(
+pub(crate) fn run_analysis_with(
     path: &str,
     evidence_out: &std::path::Path,
     timeout: Option<std::time::Duration>,
