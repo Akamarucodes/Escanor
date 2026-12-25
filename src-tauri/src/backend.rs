@@ -2649,3 +2649,65 @@ mod cut_off_reply_tests {
         assert_eq!(shown, "Hello, how are you");
     }
 }
+
+#[cfg(test)]
+mod echoed_key_tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::time::Duration;
+
+    const KEY: &str = "secret-key-123";
+
+    /// A server that refuses every request with HTTP 400 and `body`, after reading the whole request.
+    fn refusing_server(body: String) -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            for stream in listener.incoming() {
+                if let Ok(mut s) = stream {
+                    let mut data = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        let n = s.read(&mut buf).unwrap_or(0);
+                        data.extend_from_slice(&buf[..n]);
+                        let text = String::from_utf8_lossy(&data).to_lowercase();
+                        let whole = text.find("\r\n\r\n").is_some_and(|head| {
+                            let length: usize = text.split("content-length:").nth(1).and_then(|v| v.split("\r\n").next()).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                            data.len() >= head + 4 + length
+                        });
+                        if n == 0 || whole {
+                            break;
+                        }
+                    }
+                    let reply = format!("HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                    let _ = s.write_all(reply.as_bytes());
+                }
+            }
+        });
+        url
+    }
+
+    fn refused(body: String) -> String {
+        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: refusing_server(body), account: "test-account", models: &["model-a"], smart_model: None, image_model: None, key_hint: "" }));
+        let waits = Waits { connect: Duration::from_secs(2), read: Duration::from_secs(5) };
+        let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
+        let result = tauri::async_runtime::block_on(complete_with_waits(provider, KEY, &[], &messages, &[], &mut |_: &str| {}, waits));
+        result.expect_err("a refused request is an error")
+    }
+
+    #[test]
+    fn a_refusal_that_repeats_the_key_is_shown_without_it() {
+        let message = refused(format!("{{\"error\":{{\"message\":\"bad request for key {KEY}\"}}}}"));
+        assert!(message.contains("bad request for key [key]"), "{message}");
+        assert!(!message.contains("secret"), "{message}");
+    }
+
+    #[test]
+    fn no_part_of_the_key_shows_when_a_long_refusal_is_cut() {
+        for padding in 150..320 {
+            let message = refused(format!("{{\"error\":{{\"message\":\"{}{KEY} tail\"}}}}", "x".repeat(padding)));
+            assert!(!message.contains("secre"), "padding {padding}: {message}");
+        }
+    }
+}

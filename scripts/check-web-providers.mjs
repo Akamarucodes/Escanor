@@ -69,6 +69,12 @@ check('a workspace ID with other characters is refused and never echoed', () => 
   const m = msg(() => cleanWorkspaceId('secret value!'));
   return bad.every((b) => msg(() => cleanWorkspaceId(b)) !== null) && m !== null && !m.includes('secret');
 });
+check('an API key pasted as a workspace ID is refused, and the message does not repeat it (P166, as the desktop app does)', () => {
+  return ['AIzaSyA1234567890abcdefghijklmnopqrstu', 'sk-proj-abcdefghij1234567890', '  sk-ant-api03-abcdefghij  '].every((key) => {
+    const m = msg(() => cleanWorkspaceId(key));
+    return m !== null && m.includes('API key') && !m.includes(key.trim().slice(0, 8));
+  });
+});
 check('a workspace ID is at most 100 characters', () => cleanWorkspaceId('a'.repeat(100)) === 'a'.repeat(100) && msg(() => cleanWorkspaceId('a'.repeat(101))) !== null);
 check('workspaceView shows the saved value only for a provider that offers the field', () =>
   same(workspaceView(providerById('claude'), 'wrk_1'), { offered: true, value: 'wrk_1' }) && same(workspaceView(providerById('claude'), null), { offered: true, value: '' }) && same(workspaceView(providerById('gemini'), 'wrk_1'), { offered: false, value: '' }));
