@@ -184,6 +184,47 @@ const checks = [
     return v.path === 'analysis 5' && v.content === 'Analysed folder: /w' && /saved evidence/i.test(v.title) && /sent to the model/.test(v.note) && /until you allow/.test(v.note);
   })],
   ['read_evidence: done label says read, or not found', m.doneLabel('read_evidence', 'analysis 5', sum({ text: 'x' })) === 'read_evidence · analysis 5 · read' && m.doneLabel('read_evidence', 'analysis 5', sum({ found: false })) === 'read_evidence · analysis 5 · not found'],
+  // p155: hidden characters must be seen on the card (the run-tests card already shows them as <U+XXXX>); the file is written as it is
+  ['p155 approval: a write card shows invisible and direction-changing characters as <U+XXXX>, keeps tabs and line breaks, and says so', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'if (admin\u202e) {\n\tgo\u200b()\u{e0041}\u0007\n}' });
+    return v.content === 'if (admin<U+202E>) {\n\tgo<U+200B>()<U+E0041><U+0007>\n}' && /cannot be seen/.test(v.note) && /written as it is/.test(v.note);
+  })],
+  ['p155 approval: the comparison shows a line that differs only by a hidden character as different', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a.js', content: 'a\nsa\u200bfe\n', replaces: { text: 'a\nsafe\n' } });
+    const by = (k) => v.diff.rows.filter((r) => r.kind === k).map((r) => r.text).join('|');
+    return by('del') === 'safe' && by('add') === 'sa<U+200B>fe' && /cannot be seen/.test(v.note);
+  })],
+  ['p155 approval: Windows line endings are line breaks, a lone carriage return is shown', t(() => {
+    const whole = m.approvalView({ name: 'write_file', path: 'a', content: 'a\r\nb\rc\r\n' });
+    const kept = m.approvalView({ name: 'write_file', path: 'a', content: 'x\r\nB\r\n', replaces: { text: 'x\r\nb\r\n' } });
+    return whole.content === 'a\nb<U+000D>c\n' && kept.diff.rows.map((r) => r.text).join('|') === 'x|b|B' && !/cannot be seen/.test(kept.note);
+  })],
+  ['p155 approval: a change of line endings is visible in the comparison', t(() => {
+    const v = m.approvalView({ name: 'write_file', path: 'a', content: 'x\r\n', replaces: { text: 'x\n' } });
+    return v.diff.rows.map((r) => r.kind + ':' + r.text).join('|') === 'del:x|add:x<U+000D>';
+  })],
+  ['p155 approval: the text of a fact to remember or forget shows hidden characters too', t(() => {
+    return ['remember', 'forget'].every((name) => m.approvalView({ name, content: 'likes tea\u{e0041}' }).content === 'likes tea<U+E0041>');
+  })],
+  ['p155 approval: text with nothing hidden is shown exactly, with no extra note', t(() => {
+    const text = 'héllo नमस्ते 🙂\n\tconst a = "<U+200B>";\n';
+    const v = m.approvalView({ name: 'write_file', path: 'a', content: text });
+    return v.content === text && !/cannot be seen/.test(v.note);
+  })],
+  ['p155 approval: the card marks exactly the characters the app treats as hidden (sandbox.rs is_invisible_or_direction, plus control characters)', t(() => {
+    const rust = readFileSync('src-tauri/src/sandbox.rs', 'utf8');
+    const body = rust.slice(rust.indexOf('fn is_invisible_or_direction'), rust.indexOf('\n}\n', rust.indexOf('fn is_invisible_or_direction')));
+    const ranges = [...body.matchAll(/'\\u\{([0-9A-F]+)\}'(?:\.\.='\\u\{([0-9A-F]+)\}')?/g)].map((x) => [parseInt(x[1], 16), parseInt(x[2] || x[1], 16)]);
+    if (ranges.length < 15) return false;
+    let all = '', want = '';
+    for (let c = 0; c <= 0x10ffff; c++) {
+      if (c === 10 || (c >= 0xd800 && c <= 0xdfff)) continue;
+      const ch = String.fromCodePoint(c);
+      const hidden = (c !== 9 && (c <= 0x1f || (c >= 0x7f && c <= 0x9f))) || ranges.some(([a, b]) => c >= a && c <= b);
+      all += ch; want += hidden ? '<U+' + c.toString(16).toUpperCase().padStart(4, '0') + '>' : ch;
+    }
+    return m.approvalView({ name: 'write_file', path: 'a', content: all }).content === want;
+  })],
 ];
 
 let failed = 0;
