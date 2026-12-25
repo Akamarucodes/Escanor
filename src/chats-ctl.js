@@ -44,7 +44,9 @@ export function createChats(o) {
       }
       var b = o.doc.createElement("button");
       b.type = "button"; b.textContent = c.title; if (c.id === active && o.view() === "chat") b.setAttribute("aria-current", "true");
-      b.addEventListener("click", function () { openChat(c.id); o.closeRail(); });
+      /* P170: the row is redrawn when its chat opens, so after Enter or Space (a click with detail 0) the cursor would fall to the page. It goes to the
+         message box. A mouse click or a tap leaves it alone, so that no on-screen keyboard appears. */
+      b.addEventListener("click", function (ev) { openChat(c.id); o.closeRail(); if (ev.detail === 0 && !o.busy()) o.focusInput(); });
       var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
       d.setAttribute("aria-label", "Delete " + c.title);
       d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(chats.indexOf(c), "no"); });
@@ -89,7 +91,7 @@ export function createChats(o) {
       tab.appendChild(s); tab.appendChild(x);
       tab.addEventListener("click", function () { openChat(id); });
       /* only a key pressed on the tab itself opens it; a key pressed on the x inside it is left to the button, which closes the tab */
-      tab.addEventListener("keydown", function (ev) { if (ev.target !== tab) return; if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); } });
+      tab.addEventListener("keydown", function (ev) { if (ev.target !== tab) return; if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); focusTab(open.indexOf(id)); } });
       bar.appendChild(tab);
     });
     var p = o.doc.createElement("button"); p.className = "plus"; p.type = "button"; p.setAttribute("aria-label", "New tab"); p.textContent = "+";
@@ -107,12 +109,13 @@ export function createChats(o) {
     var activeClosed = active === id;
     if (activeClosed) active = open[Math.max(0, i - 1)];
     refresh(); persistTabs();
-    focusTabAfterClose(activeClosed ? open.indexOf(active) : Math.min(i, open.length - 1));
+    focusTab(activeClosed ? open.indexOf(active) : Math.min(i, open.length - 1));
   }
 
-  /* P65: the x that was used is removed together with its tab, so the keyboard cursor would fall to the page. It goes to the tab of the chat that
-     is now showing when the active tab was closed, otherwise to the tab that took the closed one's place (the new last tab if it was the last). */
-  function focusTabAfterClose(index) {
+  /* The tabs are drawn again after one is opened or closed, so the keyboard cursor would fall to the page.
+     P65: after closing, it goes to the tab of the chat that is now showing when the active tab was closed, otherwise to the tab that took the
+     closed one's place (the new last tab if it was the last). P170: after Enter or Space on a tab, it stays on that chat's tab. */
+  function focusTab(index) {
     var el = o.tabbar.querySelectorAll(".tab")[index];
     if (el) el.focus();
   }
@@ -167,7 +170,7 @@ export function createChats(o) {
     load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
     renderRail: renderRail, renderTabs: renderTabs,
     isConfirming: function () { return confirming !== null; },
-    cancelConfirm: function () { confirming = null; renderRail(); },
+    cancelConfirm: function () { var at = chats.indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },
     state: function () { return { chats: chats, open: open, active: active, confirming: confirming }; }
   };
 }
