@@ -44,10 +44,13 @@ const WRITE_REQ = { id: 'w1', name: 'write_file', path: 'notes/x.md', content: '
 function setup(req = ANALYZE_REQ, opts = {}) {
   const calls = [];
   const answers = opts.answers || [];
-  const doc = { createElement: (tag) => node(tag) };
+  const ui = { activeEl: null }, focused = [];
+  const doc = { createElement: (tag) => node(tag), get activeElement() { return ui.activeEl; } };
   const invoke = (cmd, args) => { calls.push([cmd, args]); if (!answers.length) return Promise.resolve(true); const a = answers.shift(); return typeof a === 'function' ? a() : a; };
-  const card = createApprovalCard({ req, doc, invoke });
-  return { card, calls, allow: find(card, 'approval-allow'), deny: find(card, 'approval-deny'), state: find(card, 'approval-state') };
+  let card = null;
+  // focusInput notes whether the buttons were already greyed out when the cursor was moved
+  card = createApprovalCard({ req, doc, invoke, focusInput: () => focused.push(find(card, 'approval-allow').disabled) });
+  return { card, ui, focused, calls, allow: find(card, 'approval-allow'), deny: find(card, 'approval-deny'), state: find(card, 'approval-state') };
 }
 
 // ---------- what the card shows ----------
@@ -316,6 +319,27 @@ await check('the buttons of a card with the warning work as before: Allow and De
 await check('an analyse card with the warning has no content box and the warning comes right after the note', async () => {
   const s = setup({ ...ANALYZE_REQ, outside: true });
   return same(classes(s.card), ['approval-title', 'approval-path', 'approval-note', 'approval-outside', 'approval-actions']);
+});
+
+// ---------- p172: the keyboard cursor when a button is pressed ----------
+// a greyed-out button loses the cursor and the card is removed soon after, so without this it falls to the page
+const SCOPED = { ...ANALYZE_REQ, scopes: ['chat', 'always'] };
+for (const cls of ['approval-allow', 'approval-allow-chat', 'approval-allow-always', 'approval-deny']) {
+  await check('p172: ' + cls + ' pressed with the cursor on it moves the cursor to the message box, before the buttons are greyed out', async () => {
+    const s = setup(SCOPED); const b = find(s.card, cls);
+    s.ui.activeEl = b; click(b); await settle();
+    return same(s.focused, [false]) && s.calls.length === 1;
+  });
+}
+await check('p172: with the cursor somewhere else a press leaves it there, also on a card with only Allow and Deny', async () => {
+  const s = setup(); s.ui.activeEl = null; click(s.allow);
+  const d = setup(); d.ui.activeEl = node('textarea'); click(d.deny); await settle();
+  return s.focused.length === 0 && d.focused.length === 0 && s.calls.length === 1 && d.calls.length === 1;
+});
+await check('p172: when the answer cannot be sent the card moves the cursor no further (it is never put on an Allow button)', async () => {
+  const s = setup(ANALYZE_REQ, { answers: [rej('app gone')] });
+  s.ui.activeEl = s.allow; click(s.allow); await settle();
+  return same(s.focused, [false]) && s.allow.disabled === false;
 });
 
 let failed = 0;
