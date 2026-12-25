@@ -639,6 +639,20 @@ mod write_tests {
         dir.canonicalize().unwrap()
     }
 
+    // p169: a file with a second name on disk is the same file under that other name, which can be anywhere
+    #[test]
+    fn a_write_over_a_hard_link_does_not_change_the_file_outside_the_folder() {
+        let dir = fresh_dir("hard-link");
+        let root = dir.join("chat-1");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(dir.join("outside.txt"), "keep me").unwrap();
+        std::fs::hard_link(dir.join("outside.txt"), root.join("inside.txt")).unwrap();
+        let result = write_file_in_sandbox(&root, "inside.txt", "changed");
+        assert_eq!(std::fs::read_to_string(dir.join("outside.txt")).unwrap(), "keep me", "the file outside was written: {result:?}");
+        assert!(result.unwrap_err().contains("second name"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_refused_hidden_path_writes_nothing() {
         let root = fresh_dir("hidden");
