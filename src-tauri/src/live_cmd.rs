@@ -181,7 +181,8 @@ where
                 Some(Ok(Message::Close(frame))) => return Err(close_text(frame, key)),
                 Some(Ok(message)) => {
                     let Some(text) = frame_text(&message) else { continue };
-                    for event in live::parse_server_message(&text) {
+                    // the key is taken out before the message is read, because reading cuts a long error short
+                    for event in live::parse_server_message(&live::redact(&text, key)) {
                         match event {
                             LiveEvent::SetupComplete => return Ok(()),
                             LiveEvent::Error(m) => return Err(live::redact(&m, key)),
@@ -282,6 +283,9 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let mut waiting: VecDeque<String> = VecDeque::new();
+    // `select` takes its first future whenever that one is ready, so the two take turns at being first: a service that
+    // never pauses must not keep Stop, or the microphone, waiting.
+    let mut page_first = false;
     let ending = loop {
         let step = {
             let from_service = ws.next();
@@ -294,18 +298,26 @@ where
             };
             let from_service = std::pin::pin!(from_service);
             let from_page = std::pin::pin!(from_page);
-            match select(from_service, from_page).await {
-                Either::Left((frame, _)) => Step::FromService(frame),
-                Either::Right((command, _)) => Step::FromPage(command),
+            if page_first {
+                match select(from_page, from_service).await {
+                    Either::Left((command, _)) => Step::FromPage(command),
+                    Either::Right((frame, _)) => Step::FromService(frame),
+                }
+            } else {
+                match select(from_service, from_page).await {
+                    Either::Left((frame, _)) => Step::FromService(frame),
+                    Either::Right((command, _)) => Step::FromPage(command),
+                }
             }
         };
+        page_first = !page_first;
         match step {
             Step::FromService(None) => break LOST.to_string(),
             Step::FromService(Some(Err(e))) => break format!("The live connection was lost ({}).", live::redact(&e.to_string(), key)),
             Step::FromService(Some(Ok(Message::Close(frame)))) => break close_text(frame, key),
             Step::FromService(Some(Ok(message))) => {
                 let Some(text) = frame_text(&message) else { continue };
-                for event in live::parse_server_message(&text) {
+                for event in live::parse_server_message(&live::redact(&text, key)) {
                     match LiveView::from_event(event) {
                         Some(LiveView::Error { message }) => emit(LiveView::Error { message: live::redact(&message, key) }),
                         Some(view) => emit(view),
