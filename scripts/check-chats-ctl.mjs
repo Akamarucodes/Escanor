@@ -598,6 +598,53 @@ await check('autoTitle(): a rename the app refuses is logged; the name still sho
   return t.logs.length === 1 && t.logs[0][0] === 'rename_chat failed' && same(t.titles(), ['hello']);
 });
 
+// ---------------------------------------------------------------- p170: the keyboard cursor after a chat is picked or the question is put away
+await check('p170: a chat picked from the history with the keyboard puts the cursor in the message box', async () => {
+  const t = setup(); await t.loaded();
+  fire(t.rowEl(0).children[0], 'click', { detail: 0 });
+  return t.ctl.current().id === 3 && t.effects.filter((e) => e === 'focusInput').length === 1 && t.effects.indexOf('renderMessages:3') < t.effects.indexOf('focusInput');
+});
+await check('p170: a chat picked with the mouse or a finger does not move the cursor (no on-screen keyboard appears)', async () => {
+  const t = setup(); await t.loaded();
+  fire(t.rowEl(0).children[0], 'click', { detail: 1 });
+  return t.ctl.current().id === 3 && !t.effects.includes('focusInput');
+});
+await check('p170: while an answer is being made a row picked with the keyboard changes nothing and the cursor stays', async () => {
+  const t = setup(); await t.loaded(); t.ui.busy = true;
+  fire(t.rowEl(0).children[0], 'click', { detail: 0 });
+  return t.ctl.current().id === 2 && !t.effects.includes('focusInput');
+});
+for (const key of ['Enter', ' ']) {
+  await check('p170: ' + (key === ' ' ? 'Space' : key) + ' on a tab opens that chat and the cursor stays on its tab', async () => {
+    const t = setup(); await t.loaded();
+    const old = t.tabEl(2);
+    t.keyOnTab(2, key);
+    return t.ctl.current().id === 3 && t.tabEl(2) !== old && t.focused() === t.tabEl(2);
+  });
+}
+await check('p170: a mouse click on a tab moves the cursor nowhere', async () => {
+  const t = setup(); await t.loaded();
+  const before = t.focusLog.length;
+  t.clickTab(2);
+  return t.ctl.current().id === 3 && t.focusLog.length === before;
+});
+await check('p170: Escape on "Delete this chat?" puts the cursor on that row\'s ×', async () => {
+  const t = setup(); await t.loaded();
+  t.clickDel(1);
+  t.ctl.cancelConfirm();
+  return t.focused() === t.rowEl(1).children[1];
+});
+await check('p170: Escape does not take the cursor from somewhere else, and with nothing asked it does nothing', async () => {
+  const t = setup(); await t.loaded();
+  const before = t.focusLog.length;
+  t.ctl.cancelConfirm();
+  const idle = t.focusLog.length === before;
+  t.ui.activeEl = node('textarea');
+  t.clickDel(1);
+  t.ctl.cancelConfirm();
+  return idle && t.focusLog.length === before && t.ctl.isConfirming() === false;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
