@@ -187,7 +187,7 @@ at red:   tts::speak_reply_tests:: a_chunk_is_removed_once_it_has_played, a_chun
           audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not, the_audio_of_a_whole_reply_is_removed_after_it_has_played
           -> test result: FAILED. 1144 passed; 6 failed; 7 ignored
 at green: test result: ok. 1150 passed; 0 failed; 7 ignored (tts tests run three more times: all passed)
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51739326679 did NOT run the Rust half ("job was not acquired by Runner", GitHub capacity; js passed); started again as run 51776793053, result below
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51739326679 did NOT run the Rust half ("job was not acquired by Runner", GitHub capacity; js passed); started again as run 51776793053: success
 changelog: The audio of spoken replies is now removed once it has played or was stopped; audio left by quitting is removed the next time Escanor speaks.
 SECURITY.md (yours): in "Some voice audio stays on your Mac", replace the second sentence with: "The audio of a spoken reply is removed once it has
   played or was stopped. If you quit while Escanor is speaking, the file stays in `voice/out/` until Escanor next speaks, at least ten minutes later."
@@ -196,21 +196,24 @@ two older expectations changed: keep_if_renames_in_the_same_turn_and_removes_aft
 not verified: not run with afplay on a Mac.
 
 ## p157 READY
-branch: p157-quit-stops-helpers   tip: 032aaac1f6830432f42d5d3a83f436ce50eda1d5
-red: e87017d88331862a8d76000c317f46418ca14951    green: 032aaac1f6830432f42d5d3a83f436ce50eda1d5
+NOTE FOR A (you have p157-red-check): the tip moved to 7e35dcf. 032aaac failed macOS CI (run 51776747077) in one TEST, quitting_ends_a_test_run: its
+  temp folder was reached through a link, which node's permission model refuses. 7e35dcf is a two-line change to the test; no app code changed.
+  So on macOS the red commit fails that one case for this reason, not because the helper survives.
+branch: p157-quit-stops-helpers   tip: 7e35dcfb34f8e00fc0b0909e39978099d5cb665b
+red: e87017d88331862a8d76000c317f46418ca14951    green: 7e35dcfb34f8e00fc0b0909e39978099d5cb665b
 at red:   cargo test --lib --locked children::tests -> test result: FAILED. 1 passed; 7 failed; 0 ignored; 0 measured; 1157 filtered out
           children::tests:: quitting_ends_a_python_pip_curl_or_whisper_step, quitting_ends_piper, quitting_ends_the_login_shell_probe,
           quitting_ends_an_analysis, quitting_ends_a_test_run, nothing_new_starts_once_the_app_is_quitting,
           lib_rs_ends_playback_and_helpers_when_the_app_quits (the one that passes is the stand-in app, idle in an ordinary run)
 at green: test result: ok. 1158 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51776747077, result below
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51777682138, result below (at 032aaac: 1165 passed, 1 failed, the test above; the other five quit cases passed on macOS)
 changelog: Quitting Escanor now stops the voice that is playing and ends the helper processes it had started (analysis, test run, voice tools).
 reproduced on Linux: each case runs the test binary again as a stand-in app that starts a helper, quits and exits; before the fix the helper and the
   process it had started were still running. Also tried once with the real app under a virtual display and a temporary, uncommitted probe (a stand-in
   helper, then the window closed): with the fix the helper was gone, with the quit call taken out it was still running.
 what: new src/children.rs starts every long helper (REA, test run, run_capture, Piper, shell probe); on RunEvent::Exit lib.rs kills their process
   groups, refuses new ones and calls Speaker::stop().
-with p156: merges without conflict, merged tree 1164 passed. With both, quit calls p156's Speaker::stop(), which removes the audio it holds, so my p156
+with p171-train (0daf85e, holds p156): merges without conflict, merged tree 1164 passed. After that train, use this sentence in SECURITY.md. With both, quit calls p156's Speaker::stop(), which removes the audio it holds, so my p156
   SECURITY.md sentence should instead read: "The audio of a spoken reply is removed once it has played or was stopped, also when you quit. Audio that was
   still being made when you quit can stay in `voice/out/` until Escanor next speaks, at least ten minutes later."
 only a Mac can confirm: that Quit from the menu, Cmd+Q, the Dock and closing the window reach RunEvent::Exit (read in the source only: tao 0.37.2
