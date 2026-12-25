@@ -19,6 +19,8 @@ import { ANALYZE, toolLabel, doneLabel, statusFor, testView, savedEvidence, mess
 import { overlayStart, overlayProgress, overlayDone, overlayFail } from "./overlay.js";
 import { showRunFailure } from "./failure.js";
 
+var NO_ANSWER = "(the model returned no answer)";
+
 export function createRun(o) {
   var el = o.el, p = o.body, ui = o.ui, world = o.world;
   var reply = "", steps = [], items = {}, afterTool = false, evidence = null, evEl = null, testViews = [], stopped = false, ended = false;
@@ -85,12 +87,14 @@ export function createRun(o) {
   }
 
   /* The end of every run: a still-running overlay is closed as failed, the answer is kept, and the orb, the status line and
-     the chat go back to rest. `cut` is "" for a finished run, which is kept when it has text; the rest of it is then spoken.
+     the chat go back to rest. `cut` is "" for a finished run, which is kept when it has text or finished tool steps (P177: with the
+     line the page shows in place of a missing text); the rest of the answer is then spoken.
      A run that was cut off is kept when it has text or finished tool steps, marked with `cut` (P92), and its speech stops. */
   function finish(cut) {
     stopTimer();
     if (ovState && ovState.status === "running") { ovState = overlayFail(ovState, "the run stopped before REA finished", o.now()); drawOverlay(); }
-    if (cut ? reply.trim() || steps.length : reply) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews, cut), t: reply });
+    var text = !cut && !reply && steps.length ? NO_ANSWER : reply;
+    if (cut ? text.trim() || steps.length : text) o.save({ r: "b", steps: steps, ev: savedEvidence(evidence, testViews, cut), t: text });
     if (cut) voice.cancel();
     o.orb.clearTool(o.now());
     world.mode = "idle"; o.setStatus("");
@@ -117,7 +121,7 @@ export function createRun(o) {
     onEvent: onEvent,
     complete: function (wasStopped) {
       if (stopped || wasStopped === true) return finishStopped();
-      if (!reply) p.textContent = "(the model returned no answer)";
+      if (!reply) p.textContent = NO_ANSWER;
       finish("");
     },
     fail: function (err) { showRunFailure(o.doc, el, p, reply, err); finish("failed"); },
