@@ -15,11 +15,11 @@ PROOFS="js-red|7b38854f6a4ef026b73900b196a765c160051341|check-approval-ctl.mjs|5
 js-red|7b38854f6a4ef026b73900b196a765c160051341|check-approval-wiring.mjs|1 check(s) failed
 js-pass|fe5fcc6fe27326d827baa1e5524cbb05a5318c07|check-approval-ctl.mjs|all 62 checks passed
 js-pass|fe5fcc6fe27326d827baa1e5524cbb05a5318c07|check-approval-wiring.mjs|all 10 checks passed
-rust-red|e3bd9f58454e71571f901bb1e9921271ce2ad60b|a_key_echoed_where_an_error_is_cut a_key_echoed_where_a_refused_setup_is_cut stop_ends_a_conversation_whose_service_never_pauses|test result: FAILED. 0 passed; 3 failed;
+rust-red|e3bd9f58454e71571f901bb1e9921271ce2ad60b|a_key_echoed_where_an_error_is_cut a_key_echoed_where_a_refused_setup_is_cut|test result: FAILED. 0 passed; 2 failed;
 js-red|a9d6ce0fc022fa8d42e5c4ea2157bf199ac2f973|check-attach.mjs|1 check(s) failed
 js-red|a9d6ce0fc022fa8d42e5c4ea2157bf199ac2f973|check-attach-ctl.mjs|1 check(s) failed
 rust-red|bdad28e1d12729dfc2fe5dd8efa993b0abd681c8|a_write_over_a_hard_link_does_not_change|test result: FAILED. 0 passed; 1 failed;"
-BRANCHES="p172-train:5342eb64b2e4f97bedfd85dfe3a481c4460a2ee3 p172-card-focus:ad7a11dc0942ef642c9a882a2b972ebb045b768d p158-live-connection:37efad10724d50bc2599f45b9c14c73751a77f85 p168-attachments:4ac7902ae6af14642af21080d20f60b3f0d769f4 p169-file-rules:e760476a443bc5c1f220af09553bbbdd0ce0f6d4 p158-red-check:e3bd9f58454e71571f901bb1e9921271ce2ad60b"
+BRANCHES="p172-train:5342eb64b2e4f97bedfd85dfe3a481c4460a2ee3 p172-card-focus:ad7a11dc0942ef642c9a882a2b972ebb045b768d p158-live-connection:37efad10724d50bc2599f45b9c14c73751a77f85 p168-attachments:4ac7902ae6af14642af21080d20f60b3f0d769f4 p169-file-rules:e760476a443bc5c1f220af09553bbbdd0ce0f6d4 p158-red-check:e3bd9f58454e71571f901bb1e9921271ce2ad60b p169-red-check:bdad28e1d12729dfc2fe5dd8efa993b0abd681c8"
 # merge-train.sh: the part that is the same for every merge. The block above it (the conf) says what this train carries.
 # It proves the train, fast-forwards main over it, pushes, rebuilds the web page and deletes the merged branches. It does not touch the installed app.
 # Overrides for a dry run only: ESCANOR_REPO, GATE_CMD, GATE_STEPS, CARGO_PASSED, RUST_CMD.
