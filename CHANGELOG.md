@@ -7,6 +7,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 ### Fixed
 
 - Settings no longer closes when a drag, such as selecting text in the key field, starts inside it and ends on the dark area around it, or the other way round. A pasted key was lost that way.
+- Quitting during an analysis no longer leaves a partly written evidence file behind; the next start removes it.
+- A reply can no longer make a link’s shown address read backwards with hidden direction characters, and the window refuses tauri.localhost addresses on macOS and Linux.
 - Keyboard focus stays on the same control after saving or removing a key, changing the provider, switching a tool to Blocked, changing the voice or Speak replies, or an install that fails, instead of falling back to the page.
 - The keyboard cursor is no longer lost after a chat is opened from the history or from a tab with the keyboard, or after Escape puts away "Delete this chat?".
 - The audio of spoken replies is now removed once it has played or was stopped, also when you quit; audio still being made at that moment, or left by a force quit, is removed the next time Escanor speaks, at least ten minutes later.
