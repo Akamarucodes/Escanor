@@ -30,8 +30,34 @@ export function statusFor(name) {
 /* The line an Allow card shows when its chat holds text the user did not write (the app marks the request with outside: true). */
 export const OUTSIDE_NOTE = "This chat contains text that you did not write: an attached file or image, an analysis, a test output or a file Escanor read. Look at what is asked here before you allow it, because that text can steer what Escanor asks for.";
 
+/* p155: what is on a card must be what is asked. A control character (other than a tab or a line break) and an invisible or direction-changing one is
+   shown as <U+XXXX>, as the run-tests card does; only the card changes. The list is sandbox.rs is_invisible_or_direction, and a check compares the two. */
+var HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
+function visible(s) {
+  return s.replace(HIDDEN, function (c) { return "<U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + ">"; });
+}
+/* true when every line break of the text is the two-character Windows one */
+function onlyCrlf(s) { return !/(^|[^\r])\n/.test(s); }
+
+/* Marks what is drawn: the path, and the comparison when there is one, otherwise the text. A line ending of two characters is one line break, except in a
+   comparison of texts that do not both use it, where the carriage return is part of what changes and is shown. */
+function markHidden(view, req) {
+  var found = false;
+  function mark(s) { var out = visible(s); if (out !== s) found = true; return out; }
+  view.path = mark(String(view.path));
+  if (view.diff) {
+    var crlf = onlyCrlf(req.replaces.text) && onlyCrlf(req.content || "");
+    view.diff = Object.assign({}, view.diff, { rows: view.diff.rows.map(function (r) {
+      if (r.kind === "gap") return r;
+      return Object.assign({}, r, { text: mark(crlf && !r.noEol ? r.text.replace(/\r$/, "") : r.text) });
+    }) });
+  } else if (view.content !== null) view.content = mark(view.content.replace(/\r\n/g, "\n"));
+  if (found) view.note += " Characters that cannot be seen are marked <U+XXXX> on this card; " + (req.name === WRITE_FILE ? "the file is written as it is." : "the text itself is not changed.");
+}
+
 export function approvalView(req) {
   var view = approvalBody(req);
+  markHidden(view, req || {});
   view.outside = req && req.outside === true ? OUTSIDE_NOTE : "";
   return view;
 }
