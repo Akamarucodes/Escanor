@@ -153,7 +153,7 @@ at red:   api_key_cmd::tests::removing_a_key_file_that_cannot_be_read_still_remo
           provider::tests::an_api_key_pasted_as_a_workspace_id_is_refused_and_not_repeated
           -> test result: FAILED. 1133 passed; 4 failed; 7 ignored
 at green: test result: ok. 1137 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51738213630 (queued when written)
+gate: GATE PASSED: 119 steps (full, Linux)   macOS CI: run 51738213630 success
 changelog: Removing a key now deletes its file even when it cannot be read, and any leftover of a stopped save; an API key pasted as a workspace ID is refused.
 note: the last commit drops a test-only helper that made check:key-file and check:keychain-reads read only the top of keystore.rs (they stop at the first
   #[cfg(test)]). The first test was run again without the fix and still failed.
@@ -187,10 +187,33 @@ at red:   tts::speak_reply_tests:: a_chunk_is_removed_once_it_has_played, a_chun
           audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not, the_audio_of_a_whole_reply_is_removed_after_it_has_played
           -> test result: FAILED. 1144 passed; 6 failed; 7 ignored
 at green: test result: ok. 1150 passed; 0 failed; 7 ignored (tts tests run three more times: all passed)
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: dispatched, run id below
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51739326679 did NOT run the Rust half ("job was not acquired by Runner", GitHub capacity; js passed); started again as run 51776793053, result below
 changelog: The audio of spoken replies is now removed once it has played or was stopped; audio left by quitting is removed the next time Escanor speaks.
 SECURITY.md (yours): in "Some voice audio stays on your Mac", replace the second sentence with: "The audio of a spoken reply is removed once it has
   played or was stopped. If you quit while Escanor is speaking, the file stays in `voice/out/` until Escanor next speaks, at least ten minutes later."
 two older expectations changed: keep_if_renames_in_the_same_turn_and_removes_after_a_stop (a stop now removes the kept file; the late-chunk check is
   still made, against a newer file), and my p152 test now expects old finished audio to be removed too.
 not verified: not run with afplay on a Mac.
+
+## p157 READY
+branch: p157-quit-stops-helpers   tip: 032aaac1f6830432f42d5d3a83f436ce50eda1d5
+red: e87017d88331862a8d76000c317f46418ca14951    green: 032aaac1f6830432f42d5d3a83f436ce50eda1d5
+at red:   cargo test --lib --locked children::tests -> test result: FAILED. 1 passed; 7 failed; 0 ignored; 0 measured; 1157 filtered out
+          children::tests:: quitting_ends_a_python_pip_curl_or_whisper_step, quitting_ends_piper, quitting_ends_the_login_shell_probe,
+          quitting_ends_an_analysis, quitting_ends_a_test_run, nothing_new_starts_once_the_app_is_quitting,
+          lib_rs_ends_playback_and_helpers_when_the_app_quits (the one that passes is the stand-in app, idle in an ordinary run)
+at green: test result: ok. 1158 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51776747077, result below
+changelog: Quitting Escanor now stops the voice that is playing and ends the helper processes it had started (analysis, test run, voice tools).
+reproduced on Linux: each case runs the test binary again as a stand-in app that starts a helper, quits and exits; before the fix the helper and the
+  process it had started were still running. Also tried once with the real app under a virtual display and a temporary, uncommitted probe (a stand-in
+  helper, then the window closed): with the fix the helper was gone, with the quit call taken out it was still running.
+what: new src/children.rs starts every long helper (REA, test run, run_capture, Piper, shell probe); on RunEvent::Exit lib.rs kills their process
+  groups, refuses new ones and calls Speaker::stop().
+with p156: merges without conflict, merged tree 1164 passed. With both, quit calls p156's Speaker::stop(), which removes the audio it holds, so my p156
+  SECURITY.md sentence should instead read: "The audio of a spoken reply is removed once it has played or was stopped, also when you quit. Audio that was
+  still being made when you quit can stay in `voice/out/` until Escanor next speaks, at least ten minutes later."
+only a Mac can confirm: that Quit from the menu, Cmd+Q, the Dock and closing the window reach RunEvent::Exit (read in the source only: tao 0.37.2
+  applicationWillTerminate -> LoopDestroyed, tauri-runtime-wry 2.12.3 -> RunEvent::Exit); that afplay stops; that the quit feels no slower.
+not covered: Force Quit, a crash or `kill` on the app run no handler, so helpers can still outlive it then. The short node version and SQLite
+  checks and the startup error dialog are not listed; they end by themselves (the dialog when you close it).
