@@ -8,6 +8,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 - Settings no longer closes when a drag, such as selecting text in the key field, starts inside it and ends on the dark area around it, or the other way round. A pasted key was lost that way.
 - Keyboard focus stays on the same control after saving or removing a key, changing the provider, switching a tool to Blocked, changing the voice or Speak replies, or an install that fails, instead of falling back to the page.
+- The keyboard cursor is no longer lost after a chat is opened from the history or from a tab with the keyboard, or after Escape puts away "Delete this chat?".
+- The audio of spoken replies is now removed once it has played or was stopped; audio left by quitting is removed the next time Escanor speaks.
 - Allow cards now show invisible and direction-changing characters as `<U+XXXX>`, also in the comparison of a replaced file; the file is written unchanged.
 - Removing a key now deletes its file even when the file cannot be read, together with any leftover of a save that was stopped.
 - An API key pasted as a workspace ID is refused.
