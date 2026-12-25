@@ -1003,6 +1003,47 @@ mod cleanup_tests {
         (result, analyses)
     }
 
+    // p174: quitting (or a crash) ends the app with no clean-up, while REA may have written only part of its evidence
+    #[test]
+    fn a_run_cut_off_by_quitting_leaves_nothing_after_the_next_start() {
+        let dir = fake_npx("cut-off", "printf '{\"half\":' > \"$out\"\ntouch \"$(dirname \"$0\")/half-written\"\nsleep 30");
+        let flag = StopFlag::new();
+        let (other_dir, other_flag) = (dir.clone(), flag.clone());
+        let running = std::thread::spawn(move || run(&other_dir, Some(Duration::from_secs(60)), &other_flag));
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        while !dir.join("half-written").exists() {
+            assert!(std::time::Instant::now() < until, "the stand-in npx never started");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // the files are now as a quit at this moment would leave them; this is what the next start does with them
+        let analyses = dir.join("analyses");
+        remove_leftover_stdout_files(&analyses);
+        let left = names(&analyses);
+        flag.stop();
+        let _ = running.join();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(left.is_empty(), "left in the analyses folder after the next start: {left:?}");
+    }
+
+    #[test]
+    fn the_start_up_sweep_keeps_finished_evidence_and_follows_no_link() {
+        let dir = std::env::temp_dir().join(format!("escanor-rea-clean-{}-sweep-keeps", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let analyses = dir.join("analyses");
+        std::fs::create_dir_all(&analyses).unwrap();
+        std::fs::write(analyses.join("analysis-5.json"), "finished").unwrap();
+        std::fs::write(dir.join("elsewhere.json"), "not the sweep's").unwrap();
+        std::os::unix::fs::symlink(dir.join("elsewhere.json"), analyses.join("analysis-6.json")).unwrap();
+        std::fs::write(analyses.join("analysis-6.json.running"), "").unwrap();
+        std::fs::write(analyses.join("notes.running"), "").unwrap();
+        remove_leftover_stdout_files(&analyses);
+        let finished = std::fs::read_to_string(analyses.join("analysis-5.json")).unwrap_or_default();
+        let linked = std::fs::read_to_string(dir.join("elsewhere.json")).unwrap_or_default();
+        let other = analyses.join("notes.running").exists();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((finished.as_str(), linked.as_str(), other), ("finished", "not the sweep's", true));
+    }
+
     #[test]
     fn a_finished_analysis_keeps_its_evidence_and_removes_rea_s_output_file() {
         let dir = fake_npx("ok", &format!("echo '{{\"bundle\":\"x\"}}' > \"$out\"\ncat '{FIXTURE}'"));
