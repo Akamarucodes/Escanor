@@ -271,3 +271,14 @@ read, no other mismatch: absolute, "..", hidden, backslash, control, invisible a
   folder is refused before write and read; a granted write cannot replace a file (create_new); evidence is read by number only and refuses links.
 not verified: nothing ran on a Mac beyond CI. Whether sandboxed test code on a Mac can make a hard link to a file outside its folder was not tried.
 
+
+## p173 READY
+no branch: no finding in agent.rs or backend.rs that I could prove.
+read, no finding: at most 15 model calls a run; Stop is looked at before each model call, before each tool and after the Allow answer, and ends the
+  analysis, the test run and a waiting card; a failed tool is reported to the model and the page, and a failed model call reaches the page as an
+  error; an answer with no text shows "(the model returned no answer)"; later turns carry no tool results, so a large one cannot fail every later turn.
+noted, not changed: (1) tool results are not capped before they go to the model (an analysis summary file may be up to 2 MB, and the 12 stderr lines
+  in an analysis error have no length limit); whether a provider would refuse that was not tried. (2) Tools asked for on the 15th call still show
+  their cards and run, then the run ends with the step message. (3) src/run-ctl.js (not mine): a finished run whose text is empty is not saved, so its
+  tool steps and evidence card are gone after a restart.
+found while reading, to be fixed in p176 (chat.rs): a picture larger than the history budget is dropped, with all older messages, on the next turn.
