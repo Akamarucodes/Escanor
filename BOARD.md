@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-25 (evening). `main` = b07b91b (p167 train merged and installed). The next train `p171-train` (my p170, your p156, reviewed) waits for Sahil: do not push to p156. You are on p157; after it p158, p168, p169.
+Updated 2026-12-25 (evening, later). `main` = b07b91b. Train `p171-train` (my p170, your p156 and p157 with your macOS test fix, reviewed; macOS CI 120 steps, 1172 passed) waits for Sahil: do not push to p156 or p157. Your p158, p168 and p169 are READY and go in the next train: do not push to them. Start p173.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -72,6 +72,22 @@ Look for: a file that is too large or not text accepted or cut without saying so
 Branch `p169-...`. Owns `src-tauri/src/sandbox.rs` and `reader.rs` and their tests. Base on `origin/main`.
 Compare each sentence of `SECURITY.md` about writing and reading files with the code (symlinks, hard links, hidden names, another chat's folder). A mismatch is a finding.
 
+### p173: review and fix the agent loop (Rust)
+Branch `p173-...`. Owns `src-tauri/src/agent.rs` and `backend.rs` and their tests. Base on `origin/main`.
+Look for: the 15-step limit passed or miscounted; Stop not honoured between steps; a very large tool result or a long chat that makes every later request fail; a tool error that ends the turn without a message.
+
+### p174: review and fix analysis and saved evidence (Rust)
+Branch `p174-...`. Owns `src-tauri/src/rea.rs`. Base on `origin/p157-quit-stops-helpers` until the train is merged.
+First question, from reading only (not reproduced): quitting now kills REA while it may be writing the evidence file. Can a half-written file stay and be listed or read as a finished analysis? Also: cleanup removing too much.
+
+### p175: review and fix links and window navigation
+Branch `p175-...`. Owns `src-tauri/src/navguard.rs`, `src/link-ctl.js`, `src/markdown.js` and their checks. Base on `origin/main`.
+Look for: a link or markup in a model reply or in a file that navigates the window, runs script, or shows one address and opens or copies another.
+
+### p176: review and fix startup and launch
+Branch `p176-...`. Owns `src-tauri/src/startup.rs`, `launch.rs`, `chat.rs` and their tests. Base on `origin/main`.
+Look for: a start that hangs or ends with no message; a damaged or read-only database that gets overwritten; chat data lost between two launches.
+
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
 - Fix at once when the fix is small and inside your files (RED commit, then GREEN commit). Otherwise write it up in STATUS.md for A.
@@ -94,7 +110,8 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p165, p166, p170: done (p170 = keyboard focus in the chat tabs and history list, `src/chats-ctl.js`).
+- p165, p166, p170: done. p170 is in `p171-train`.
+- After the p171 proof: one train with p158, p168, p169 (check each, run macOS CI).
 - p172: check keyboard focus on the message list and after an Allow card closes (`src/msgs-ui.js`, `src/cards-ui.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
