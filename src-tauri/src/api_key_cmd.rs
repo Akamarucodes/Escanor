@@ -109,7 +109,6 @@ mod tests {
         let file = crate::keystore::key_file(&std::env::temp_dir().join("escanor-key-tests"), SERVICE, &a).unwrap();
         // damaged on disk: part of a key is still in it, but it is not text any more
         std::fs::write(&file, b"AIzaSy-half-a-key\xff\xfe").unwrap();
-        crate::keystore::forget_cached(SERVICE, &a);
         assert_eq!(remove_key(SERVICE, &a), Ok(()));
         assert!(!file.exists(), "Remove said it worked and the file is still there");
     }

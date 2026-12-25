@@ -57,12 +57,6 @@ pub fn load_secret_cached(service: &str, account: &str) -> Result<String, String
     cache().get_or_load(service, account, &load_secret)
 }
 
-/// Drops the copy kept in memory (tests that change a key file behind the store's back).
-#[cfg(test)]
-pub fn forget_cached(service: &str, account: &str) {
-    cache().forget(service, account);
-}
-
 static KEY_FOLDER: OnceLock<PathBuf> = OnceLock::new();
 
 /// Tells the key store which folder holds the key files. Called once at start-up with a `keys` folder inside the app data folder.
