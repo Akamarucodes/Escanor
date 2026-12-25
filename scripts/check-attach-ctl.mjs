@@ -208,6 +208,12 @@ await check('the files already chosen survive an unexpected failure of a later f
   s.pick([A(), evil, B()]); await settle(); return s.names().includes('a.txt') && s.ctl.loading() === false;
 });
 
+await check('a file that is not UTF-8 is still attached, and the note and its chip say that characters could not be read', async () => {
+  const s = setup(); const latin1 = new Blob([new Uint8Array([0x63, 0x61, 0x66, 0xE9])]);
+  s.pick([{ name: 'a.csv', size: 4, type: 'text/csv', text: () => latin1.text() }]); await settle();
+  return same(s.names(), ['a.csv']) && same(s.chips(), ['a.csv · 4 chars · unreadable characters×']) && /a\.csv/.test(s.note() || '') && /UTF-8/.test(s.note() || '');
+});
+
 // ---- the page's own elements ----
 await check('the tray is drawn with createElement and textContent only (a file name with markup shows as plain text)', async () => {
   const s = setup(); s.pick([textFile('<b>x</b>.txt', 'hi')]); await settle();
