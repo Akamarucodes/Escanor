@@ -310,3 +310,22 @@ removing too much: read the sweep and store.rs delete_saved_analysis; each remov
 not verified: with the real REA or on his Mac; the stand-in npx writes half a file and the test runs the sweep while it sleeps, not a real quit.
   Files left by earlier versions have no marker and stay. A second copy of the app started during a run would clear that run's evidence; today it
   already deletes that run's stdout copy, so the run fails either way.
+
+## p175 READY
+branch: p175-links   tip: ba1015189f5817e570256e4d2fb340556047335d   (from origin/main ae48379; navguard.rs, markdown.js, check-markdown-dom.mjs)
+red: b8f141d492a5ef57114135e48db7f65871b7f9cc    green: ba1015189f5817e570256e4d2fb340556047335d
+finding 1: about 125 hidden direction characters in a reply, before a link, draw its shown address BACKWARDS (unicode-bidi: isolate is ignored
+  past that depth), so it can read as another address while Copy gives the real one. Measured in headless WebKitGTK 2.x and Chrome with
+  styles.css: REVERSED before, left-to-right with the address as display:inline-block. Fewer characters were already handled.
+finding 2: navguard allowed http(s)://tauri.localhost on macOS too, where the app is tauri://localhost. A reply link to it could leave the app's page
+  through the right-click "Open Link". Now allowed only on Windows and Android.
+at red:   check-markdown-dom: 2 check(s) failed (both "box of its own"); navguard::tests::the_windows_form_..._only_where_tauri_uses_it failed
+          ("http://tauri.localhost/ left: true"; 8 passed; 1 failed)
+at green: test result: ok. 1164 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51838149415, not finished when this was written
+changelog: A reply can no longer make a link's shown address read backwards with hidden direction characters, and the window refuses tauri.localhost
+  addresses on macOS and Linux.
+no other finding: markdown.js builds with textContent only, only http(s) links, the address is shown and copied as the browser reads it, main.js
+  stops link clicks.
+for you: the style is set from markdown.js because styles.css is not in this task; move it into .md .md-url if you prefer.
+not verified: in WKWebView on a Mac (the engine measurements are Linux); the right-click item itself was not clicked.
