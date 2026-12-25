@@ -1252,4 +1252,85 @@ mod tests {
         assert!(command.contains("live::DEFAULT_MODEL") && command.contains("live::FALLBACK_MODEL"), "{command}");
         assert!(command.contains("sessions.finish("), "a conversation that ends must free its slot: {command}");
     }
+
+    // ----- p158: the key in a cut message, and Stop while the service never pauses -----
+
+    /// An error message that puts the key across the 300 characters an error is cut to.
+    fn echo_at_the_cut() -> Value {
+        json!({ "error": { "message": format!("{}{KEY}", "x".repeat(280)) } })
+    }
+
+    #[test]
+    fn a_key_echoed_where_an_error_is_cut_does_not_reach_the_page() {
+        run(async {
+            let url = serve(1, |_, mut ws| async move {
+                next_json(&mut ws).await;
+                say(&mut ws, ok_setup()).await;
+                say(&mut ws, echo_at_the_cut()).await;
+                ws.send(close(1000, "")).await.unwrap();
+                while ws.next().await.is_some() {}
+            })
+            .await;
+            let (ws, _) = open(move |_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
+            let (_tx, rx) = mpsc::channel(4);
+            let mut seen = Vec::new();
+            pump(ws, rx, KEY, &mut |view| seen.push(view)).await;
+            let message = seen.iter().find_map(|v| match v {
+                LiveView::Error { message } => Some(message.clone()),
+                _ => None,
+            });
+            let message = message.expect("the page is told about the error");
+            assert!(!message.contains(&KEY[..10]), "part of the key reached the page: {message}");
+            assert!(message.contains("[key]"), "{message}");
+        });
+    }
+
+    #[test]
+    fn a_key_echoed_where_a_refused_setup_is_cut_does_not_reach_the_page() {
+        run(async {
+            let url = serve(1, |_, mut ws| async move {
+                next_json(&mut ws).await;
+                say(&mut ws, echo_at_the_cut()).await;
+                while ws.next().await.is_some() {}
+            })
+            .await;
+            let err = open(move |_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap_err();
+            assert!(!err.contains(&KEY[..10]), "part of the key reached the page: {err}");
+        });
+    }
+
+    #[test]
+    fn stop_ends_a_conversation_whose_service_never_pauses() {
+        run(async {
+            let url = serve(1, |_, mut ws| async move {
+                next_json(&mut ws).await;
+                say(&mut ws, ok_setup()).await;
+                // big pieces, so reading one takes longer than sending the next: there is always one waiting
+                let piece = json!({ "serverContent": { "modelTurn": { "parts": [
+                    { "inlineData": { "mimeType": "audio/pcm;rate=24000", "data": "A".repeat(200_000) } }
+                ] } } })
+                .to_string();
+                let until = std::time::Instant::now() + Duration::from_secs(8);
+                while std::time::Instant::now() < until && ws.send(Message::text(piece.clone())).await.is_ok() {}
+            })
+            .await;
+            let (ws, _) = open(move |_| local_connect(url.clone()), KEY, &[DEFAULT_MODEL], LIVE_PROMPT, Duration::from_secs(5)).await.unwrap();
+            let sessions = Arc::new(LiveSessions::new());
+            let (_id, rx) = sessions.begin();
+            let heard = Arc::new(AtomicUsize::new(0));
+            let counter = heard.clone();
+            let pumping = tauri::async_runtime::spawn(async move {
+                pump(ws, rx, KEY, &mut |_| {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                })
+                .await;
+            });
+            while heard.load(Ordering::SeqCst) < 20 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            assert!(sessions.stop());
+            let ended = tokio::time::timeout(Duration::from_secs(3), pumping).await;
+            assert!(ended.is_ok(), "the conversation was still running 3 s after Stop");
+        });
+    }
 }
