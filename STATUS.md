@@ -206,7 +206,7 @@ at red:   cargo test --lib --locked children::tests -> test result: FAILED. 1 pa
           quitting_ends_an_analysis, quitting_ends_a_test_run, nothing_new_starts_once_the_app_is_quitting,
           lib_rs_ends_playback_and_helpers_when_the_app_quits (the one that passes is the stand-in app, idle in an ordinary run)
 at green: test result: ok. 1158 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51777682138, result below (at 032aaac: 1165 passed, 1 failed, the test above; the other five quit cases passed on macOS)
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51777682138 success (at 032aaac: 1165 passed, 1 failed, the test above; the other five quit cases passed on macOS)
 changelog: Quitting Escanor now stops the voice that is playing and ends the helper processes it had started (analysis, test run, voice tools).
 reproduced on Linux: each case runs the test binary again as a stand-in app that starts a helper, quits and exits; before the fix the helper and the
   process it had started were still running. Also tried once with the real app under a virtual display and a temporary, uncommitted probe (a stand-in
@@ -252,3 +252,22 @@ read, no finding: files over the size limits are refused with a sentence; a cut 
   the files are taken keeps them on the message; a message is not sent while a file is still being read. The tray stays with the message box when
   you switch chats and the chips are visible there, so I did not count that as the wrong chat.
 not verified: not tried in the app on a Mac.
+
+## p169 READY
+branch: p169-file-rules   tip: e760476a443bc5c1f220af09553bbbdd0ce0f6d4
+red: 5ed9ff0ae4329a5e0b44b80ebde235d478b17e62    green: e760476a443bc5c1f220af09553bbbdd0ce0f6d4
+at red:   sandbox:: ...a_write_over_a_hard_link_does_not_change_the_file_outside_the_folder -> test result: FAILED. 0 passed; 1 failed
+at green: test result: ok. 1151 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51778437047, result below
+changelog: Writing a file no longer replaces one that has a second name on disk (a hard link), which could change a file outside the chat's folder.
+finding 1 (fixed): SECURITY.md says writes stay in the chat's folder, but a write over a hard link changed the file under its other name too.
+  Reading already refused such files. The Allow card said the file has a second name, but Allow still wrote through it.
+  SECURITY.md (yours): in "File writes stay in the folder of the chat", after "symlinks are refused" add: ", as is replacing a file that has a second
+  name on disk (a hard link)".
+finding 2 (for you, wording only): SECURITY.md says a file that is not UTF-8 text is refused. Only the page being read is checked. Repro: a file of
+  16,000 "a" bytes then FF FE 00; read_file at offset 0 hands over 16,000 bytes, offset 16000 is refused. Suggested: "a page that is not UTF-8 text
+  is refused".
+read, no other mismatch: absolute, "..", hidden, backslash, control, invisible and symlink paths are refused; the 200,000 byte limit; a linked chat
+  folder is refused before write and read; a granted write cannot replace a file (create_new); evidence is read by number only and refuses links.
+not verified: nothing ran on a Mac beyond CI. Whether sandboxed test code on a Mac can make a hard link to a file outside its folder was not tried.
+
