@@ -58,9 +58,10 @@ import { createLiveChat } from "./live-chat.js";
   /* ================= Voice (P9): Piper speaks replies; the panel in Settings picks the voice. The logic is in voice-ctl.js ================= */
   function readSpeakOn() { try { return localStorage.getItem("escanor.speakReplies") === "1"; } catch (e) { return false; } }
   function saveSpeakOn(on) { try { localStorage.setItem("escanor.speakReplies", on ? "1" : "0"); } catch (e) { /* the switch still works until the app restarts */ } }
+  var voiceFocus = createFocusKeeper($("voiceBox"), document);
   var voiceCtl = createVoiceController({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
-    render: function (state) { renderVoicePanel($("voiceBox"), state, document); },
+    render: function (state) { voiceFocus(function () { renderVoicePanel($("voiceBox"), state, document); }); },
     store: { read: readSpeakOn, write: saveSpeakOn },
     master: function () { return personaCtl.master(); },
     showCredit: function (host, text) { addReplyNote(document, $("scroll"), host, text); },
@@ -93,10 +94,11 @@ import { createLiveChat } from "./live-chat.js";
     else if (ev.key === "Enter" && ev.target.className === "kp-workspace") { ev.preventDefault(); keyCtl.saveWorkspace(); }
   });
   /* ================= Voice setup (P11): installs what the voice needs on a machine that does not have it yet. The logic is in setup-ctl.js ================= */
+  var setupFocus = createFocusKeeper($("setupBox"), document);
   var setupCtl = createSetupController({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     channel: function () { return new window.__TAURI__.core.Channel(); },
-    render: function (state) { renderSetupPanel($("setupBox"), state, document); },
+    render: function (state) { setupFocus(function () { renderSetupPanel($("setupBox"), state, document); }); },
     onInstalled: function () { return loadVoices(); },
     log: function (m, e) { console.error(m, e); }
   });
