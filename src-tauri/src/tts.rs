@@ -1665,12 +1665,12 @@ mod speak_reply_tests {
         std::fs::write(&old, b"RIFFold").unwrap();
         std::fs::File::options().write(true).open(&old).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
         std::fs::write(out.join("chunk-4.4-0.part.wav"), b"RIFFrunning").unwrap();
-        std::fs::write(out.join("chunk-5.wav"), b"RIFFkept").unwrap();
+        std::fs::write(out.join("chunk-5.wav"), b"RIFFold speech").unwrap();
         std::fs::File::options().write(true).open(out.join("chunk-5.wav")).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
         made(&Speaker::new(), &dir, 1, "Hello there.").unwrap();
         let mut files = out_files(&dir);
         files.sort();
-        assert_eq!(files, vec!["chunk-1.wav", "chunk-4.4-0.part.wav", "chunk-5.wav"]);
+        assert_eq!(files, vec!["chunk-1.wav", "chunk-4.4-0.part.wav"]);
     }
 
     #[test]
@@ -1734,6 +1734,96 @@ mod speak_reply_tests {
         let e = made(&Speaker::new(), &dir, 4, "please fail.").unwrap_err();
         assert!(e.contains("broken"), "{e}");
         assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    // ---- p156: spoken audio does not stay after it has played or was stopped
+
+    const LONG: std::time::Duration = std::time::Duration::from_secs(20);
+
+    fn wait_until(mut cond: impl FnMut() -> bool) -> bool {
+        for _ in 0..250 {
+            if cond() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        false
+    }
+
+    #[test]
+    fn a_chunk_is_removed_once_it_has_played() {
+        let dir = chunk_dir("gone-played");
+        let speaker = Speaker::new();
+        made(&speaker, &dir, 1, "Hello.").unwrap();
+        let player = dir.join("player.sh");
+        chunk_script(&player, "exit 0");
+        assert_eq!(play_chunk(&speaker, speaker.turn(), &dir, 1, &player, LONG), Ok(true));
+        assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    #[test]
+    fn a_stop_removes_the_chunk_that_was_playing_and_those_still_waiting() {
+        let dir = chunk_dir("gone-stopped");
+        let speaker = std::sync::Arc::new(Speaker::new());
+        for id in 0..3 {
+            made(&speaker, &dir, id, "Hello.").unwrap();
+        }
+        let player = dir.join("player.sh");
+        chunk_script(&player, ": > \"$1.started\"\nexec sleep 30");
+        let (other, d, turn, exe) = (speaker.clone(), dir.clone(), speaker.turn(), player.clone());
+        let playing = std::thread::spawn(move || play_chunk(&other, turn, &d, 0, &exe, LONG));
+        assert!(wait_until(|| dir.join("out").join("chunk-0.wav.started").exists()));
+        speaker.stop();
+        assert_eq!(playing.join().unwrap(), Ok(false));
+        assert_eq!(out_files(&dir), vec!["chunk-0.wav.started"]);
+    }
+
+    #[test]
+    fn a_chunk_that_cannot_be_played_is_removed_too() {
+        let dir = chunk_dir("gone-failed");
+        let speaker = Speaker::new();
+        made(&speaker, &dir, 1, "Hello.").unwrap();
+        assert!(play_chunk(&speaker, speaker.turn(), &dir, 1, Path::new("/nonexistent/player"), LONG).is_err());
+        assert!(out_files(&dir).is_empty(), "{:?}", out_files(&dir));
+    }
+
+    #[test]
+    fn a_newer_chunk_in_the_same_slot_is_not_removed_when_the_older_one_ends() {
+        let dir = chunk_dir("same-slot");
+        let speaker = std::sync::Arc::new(Speaker::new());
+        made(&speaker, &dir, 1, "Older.").unwrap();
+        let player = dir.join("player.sh");
+        chunk_script(&player, ": > \"$1.started\"\nwhile [ ! -f \"$1.go\" ]; do sleep 0.02; done");
+        let (other, d, turn, exe) = (speaker.clone(), dir.clone(), speaker.turn(), player.clone());
+        let playing = std::thread::spawn(move || play_chunk(&other, turn, &d, 1, &exe, LONG));
+        assert!(wait_until(|| dir.join("out").join("chunk-1.wav.started").exists()));
+        made(&speaker, &dir, 9, "Newer.").unwrap();
+        std::fs::write(dir.join("out").join("chunk-1.wav.go"), b"").unwrap();
+        assert_eq!(playing.join().unwrap(), Ok(true));
+        assert_eq!(std::fs::read_to_string(chunk_wav(&dir, 9)).unwrap(), "Newer.");
+    }
+
+    #[test]
+    fn the_audio_of_a_whole_reply_is_removed_after_it_has_played() {
+        let dir = chunk_dir("reply-played");
+        let speaker = Speaker::new();
+        let player = dir.join("player.sh");
+        chunk_script(&player, ": > \"$1.started\"\nsleep 0.3");
+        speak_reply(&speaker, &dir, None, "Hello there.", &player, LONG).unwrap();
+        let wav = dir.join("out").join("speech.wav");
+        assert!(wait_until(|| dir.join("out").join("speech.wav.started").exists()));
+        assert!(wait_until(|| !wav.exists()), "the spoken reply is still on disk");
+    }
+
+    #[test]
+    fn a_stop_removes_the_audio_of_a_whole_reply() {
+        let dir = chunk_dir("reply-stopped");
+        let speaker = Speaker::new();
+        let player = dir.join("player.sh");
+        chunk_script(&player, "exec sleep 30");
+        speak_reply(&speaker, &dir, None, "Hello there.", &player, LONG).unwrap();
+        speaker.stop();
+        assert!(!dir.join("out").join("speech.wav").exists(), "the spoken reply is still on disk");
     }
 
     #[test]
