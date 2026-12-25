@@ -239,3 +239,16 @@ read, no finding: Stop while connecting (src/live-ctl.js ends the session that o
   with a sentence.
 not verified: nothing was run against Google. What happens to an open session when the page itself is reloaded or its web process dies was not checked.
 
+
+## p168 READY
+branch: p168-attachments   tip: 4ac7902ae6af14642af21080d20f60b3f0d769f4
+red: b1d9da2b9fe8d9ac8fbae22dad7e077865420b9d    green: 4ac7902ae6af14642af21080d20f60b3f0d769f4
+at red:   node scripts/check-attach.mjs -> 1 check(s) failed; node scripts/check-attach-ctl.mjs -> 1 check(s) failed
+at green: node scripts/check-attach.mjs -> all 94 checks passed; node scripts/check-attach-ctl.mjs -> all 42 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: An attached file that is not UTF-8 text (such as some CSV exports) now says that some characters could not be read.
+finding: such a file was attached with those characters silently replaced. It is still attached; its chip and a note now say so.
+read, no finding: files over the size limits are refused with a sentence; a cut file says so on its chip and to the model; a send that fails after
+  the files are taken keeps them on the message; a message is not sent while a file is still being read. The tray stays with the message box when
+  you switch chats and the chips are visible there, so I did not count that as the wrong chat.
+not verified: not tried in the app on a Mac.
