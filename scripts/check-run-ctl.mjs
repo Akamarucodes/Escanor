@@ -333,6 +333,19 @@ check('fail after a tool finished but before any text saves what ran, with empty
   s.run.fail(STALL);
   return same(s.log.saved, [{ r: 'b', steps: ['write_file · n.txt · created'], ev: { cut: 'failed' }, t: '' }]);
 });
+check('p177: a finished run that used a tool but sent no closing text is saved, with the line the page shows, so its tool steps survive a restart', () => {
+  const s = setup();
+  s.ev(request('1', 'write_file', 'n.txt', { content: 'c' })); s.ev(start('1')); s.ev(done('1', 'write_file', { overwrote: false }));
+  s.run.complete(false);
+  return s.body.textContent === '(the model returned no answer)' && s.log.voices[0].pushed.length === 0
+    && same(s.log.saved, [{ r: 'b', steps: ['write_file · n.txt · created'], ev: null, t: '(the model returned no answer)' }]);
+});
+check('p177: a finished run with no text and only a denied tool still saves nothing', () => {
+  const s = setup();
+  s.ev(request('1', 'write_file', 'n.txt', { content: 'c' })); s.ev({ type: 'toolDenied', id: '1' });
+  s.run.complete(false);
+  return s.log.saved.length === 0 && s.log.released === 1;
+});
 check('a cut off reply keeps its test results and its evidence next to the mark', () => {
   const s = setup();
   s.ev(request('1', 'run_tests', '', { content: 'a.test.js' })); s.ev(start('1')); s.ev(done('1', 'run_tests', { passed: true, output: 'ok 1' }));
