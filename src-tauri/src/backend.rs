@@ -547,7 +547,8 @@ async fn complete_with_waits(
         };
         let status = response.status();
         if !status.is_success() {
-            let text = response.text().await.unwrap_or_default();
+            // a provider or gateway can repeat the key it was sent: it is taken out before the text is logged, cut or shown
+            let text = crate::live::redact(&response.text().await.unwrap_or_default(), key);
             eprintln!("escanor: {model}: HTTP {status}: {}", text.chars().take(300).collect::<String>());
             last_error = describe_failure(provider.label, model, status.as_u16(), &text);
             if should_try_next_model(status.as_u16()) {

@@ -61,6 +61,8 @@ export function workspaceIdOffered(provider) {
 export function cleanWorkspaceId(raw) {
   var id = String(raw === null || raw === undefined ? "" : raw).trim();
   if (id === "") return null;
+  /* a key pasted into this field would be kept in the browser and sent as a header, as in src-tauri/src/provider.rs */
+  if (/^(AIza|sk-)/.test(id)) throw new Error("That looks like an API key, not a workspace ID. Paste it under API key instead.");
   if (id.length > MAX_WORKSPACE_ID || !/^[A-Za-z0-9_-]+$/.test(id)) {
     throw new Error("A workspace ID has only letters, digits, dashes and underscores, and at most 100 characters.");
   }
