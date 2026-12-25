@@ -167,3 +167,14 @@ not verified: nothing run on a Mac.
    "Google Gemini refused the request (HTTP 400, model m): bad request for key SECRETKEY123456". It is in backend.rs. Fix: replace the key with [key] in
    the body before describe_failure, as web/agent.js does. No real provider has been seen to repeat a key.
 2. web/providers.js cleanWorkspaceId does not refuse a pasted key like the Rust one now does (web/ is not in p153). Say if I should take it.
+
+## p155 READY
+branch: p155-hidden-characters   tip: fc235d361665f45364b8974b1959215864ed1a3c
+red: ec6d33b6a5bfff7cca052d09aa77d3e46eed7b1a    green: fc235d361665f45364b8974b1959215864ed1a3c
+at red:   node scripts/check-tools-ui.mjs -> 6 checks FAIL (all named "p155 approval: ...")
+at green: node scripts/check-tools-ui.mjs -> no FAIL line
+gate: GATE PASSED: 117 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Allow cards now show invisible and direction-changing characters as <U+XXXX>, including in the comparison of a replaced file; the file is written unchanged.
+scope: also marks the card's path and the text of remember/forget (same code path). One check compares every code point with sandbox.rs, so widening the
+  Rust list without the card fails the gate.
+not verified: the card was not looked at on a Mac.
