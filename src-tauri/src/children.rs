@@ -1,8 +1,56 @@
 //! The helper processes the app starts (REA, the test run, Python, pip, curl, Piper, the login shell probe). Each leads
 //! its own process group, so it would go on running after the app has quit unless it is ended then.
 
-/// Ends every helper that is running. lib.rs calls this when the app quits.
-pub fn quit() {}
+use std::io;
+use std::os::unix::process::CommandExt;
+use std::process::{Child, Command};
+use std::sync::{Mutex, MutexGuard};
+
+struct Live {
+    quitting: bool,
+    groups: Vec<u32>,
+}
+
+static LIVE: Mutex<Live> = Mutex::new(Live { quitting: false, groups: Vec::new() });
+
+fn live() -> MutexGuard<'static, Live> {
+    LIVE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A helper's place in the list of running ones: it is there from `spawn` until this is dropped.
+pub struct Helper {
+    group: u32,
+}
+
+impl Drop for Helper {
+    fn drop(&mut self) {
+        live().groups.retain(|group| *group != self.group);
+    }
+}
+
+/// Starts `command` as the leader of its own process group and lists it until the returned `Helper` is dropped; hold
+/// that for as long as the helper is waited for. Nothing starts once the app is quitting.
+pub fn spawn(command: &mut Command) -> io::Result<(Child, Helper)> {
+    command.process_group(0);
+    // Held across the start, so `quit` either sees this helper or refuses it.
+    let mut live = live();
+    if live.quitting {
+        return Err(io::Error::other("Escanor is quitting"));
+    }
+    let child = command.spawn()?;
+    let group = child.id();
+    live.groups.push(group);
+    Ok((child, Helper { group }))
+}
+
+/// Kills the process group of every helper that is running and refuses new ones. lib.rs calls this when the app quits.
+pub fn quit() {
+    let mut live = live();
+    live.quitting = true;
+    for group in &live.groups {
+        let _ = Command::new("kill").args(["-KILL", "--", &format!("-{group}")]).status();
+    }
+}
 
 #[cfg(test)]
 mod tests {

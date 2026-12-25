@@ -156,16 +156,11 @@ fn collect_text(rx: Receiver<Vec<u8>>) -> String {
 /// A program that ran but failed is Ok (the caller reads `code`); Err is for a program that could not start or timed out,
 /// in which case the whole process group is killed.
 pub fn run_capture(program: &Path, args: &[String], timeout: Duration) -> Result<Captured, String> {
-    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(program)
-        .args(args)
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (mut child, _helper) = crate::children::spawn(&mut command)
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
     let stdout = child.stdout.take().ok_or_else(|| "no stdout pipe".to_string())?;
     let stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;

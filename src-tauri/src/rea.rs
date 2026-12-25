@@ -573,7 +573,6 @@ fn analysis_run(
 ) -> Result<Value, String> {
     use std::collections::VecDeque;
     use std::io::{BufRead, BufReader};
-    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     use std::sync::mpsc;
 
@@ -592,12 +591,8 @@ fn analysis_run(
 
     let parent_env: Vec<(String, String)> = std::env::vars().collect();
     let mut command = rea_command("npx", &rea_args(path, out_str), &parent_env, app_path);
-    let mut child = command
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::from(stdout_file))
-        .stderr(Stdio::piped())
-        .spawn()
+    command.stdin(Stdio::null()).stdout(Stdio::from(stdout_file)).stderr(Stdio::piped());
+    let (mut child, _helper) = crate::children::spawn(&mut command)
         .map_err(|e| crate::toolpath::start_error("npx", &e))?;
     let stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
 

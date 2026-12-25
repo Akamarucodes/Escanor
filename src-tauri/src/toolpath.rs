@@ -83,17 +83,11 @@ pub fn tools_found_in(path: &str) -> bool {
 /// not print the markers, or is still running after `timeout` (then its whole process group is killed).
 pub fn shell_path_with(shell: &Path, args: &[&str], timeout: Duration) -> Option<String> {
     use std::io::Read;
-    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
 
-    let mut child = Command::new(shell)
-        .args(args)
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut command = Command::new(shell);
+    command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let (mut child, _helper) = crate::children::spawn(&mut command).ok()?;
     let mut stdout = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();

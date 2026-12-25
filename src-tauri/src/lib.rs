@@ -95,9 +95,25 @@ pub fn run() {
             persona_cmd::get_call_master,
             persona_cmd::set_call_master
         ])
-        .run(tauri::generate_context!());
-    if let Err(e) = result {
-        startup::report(startup::TITLE, &e.to_string());
-        std::process::exit(1);
+        .build(tauri::generate_context!());
+    match result {
+        Ok(app) => app.run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                quit(app);
+            }
+        }),
+        Err(e) => {
+            startup::report(startup::TITLE, &e.to_string());
+            std::process::exit(1);
+        }
+    }
+}
+
+/// What must not outlive the app: the voice that is playing and the helper processes.
+fn quit(app: &tauri::AppHandle) {
+    use tauri::Manager;
+    children::quit();
+    if let Some(speaker) = app.try_state::<tts::Speaker>() {
+        speaker.stop();
     }
 }

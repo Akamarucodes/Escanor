@@ -415,7 +415,6 @@ fn run_node_tests_with(
     stop: &StopFlag,
     app_path: &str,
 ) -> Result<TestRun, String> {
-    use std::os::unix::process::CommandExt;
     use std::process::Stdio;
     use std::sync::{Arc, Mutex};
 
@@ -443,13 +442,8 @@ fn run_node_tests_with(
     if stop.is_stopped() {
         return Err(STOPPED.to_string());
     }
-    let mut child = command
-        .current_dir(root)
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    command.current_dir(root).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let (mut child, _helper) = crate::children::spawn(&mut command)
         .map_err(|e| format!("cannot start the sandboxed test run ({SANDBOX_EXEC}): {e}"))?;
 
     let shared = Arc::new(Mutex::new((Vec::<u8>::new(), false)));

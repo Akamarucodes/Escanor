@@ -222,17 +222,12 @@ pub fn run_with_stdin(
     timeout: std::time::Duration,
 ) -> Result<(), String> {
     use std::io::{Read, Write};
-    use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::time::Instant;
 
-    let mut child = Command::new(program)
-        .args(args)
-        .process_group(0)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
+    let mut command = Command::new(program);
+    command.args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let (mut child, _helper) = crate::children::spawn(&mut command)
         .map_err(|e| format!("cannot start {}: {e}", program.display()))?;
     let mut stdin = child.stdin.take().ok_or_else(|| "no stdin pipe".to_string())?;
     let mut stderr = child.stderr.take().ok_or_else(|| "no stderr pipe".to_string())?;
