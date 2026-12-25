@@ -98,7 +98,10 @@ export function readAttachment(file, readText, loadImage) {
       if (last >= 0xD800 && last <= 0xDBFF) cut -= 1; /* never end on half of a surrogate pair */
       text = text.slice(0, cut); truncated = true;
     }
-    return { ok: true, att: { kind: "text", name: file.name, text: text, chars: text.length, truncated: truncated, originalChars: original } };
+    var att = { kind: "text", name: file.name, text: text, chars: text.length, truncated: truncated, originalChars: original };
+    /* file.text() reads UTF-8 and puts U+FFFD where the bytes are something else (a CSV saved by Excel, say): the person is told */
+    if (text.indexOf("\uFFFD") >= 0) att.unreadable = true;
+    return { ok: true, att: att };
   }, function () { return { ok: false, error: "Could not read " + file.name + "." }; });
 }
 
@@ -251,6 +254,7 @@ export function chipText(f) {
   var s = f.name + " · " + shortK(f.chars) + " chars";
   var from = f.truncatedFrom || (f.truncated ? f.originalChars : null);
   if (from) s += " · cut from " + shortK(from);
+  if (f.unreadable) s += " · unreadable characters";
   return s;
 }
 

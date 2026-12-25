@@ -1,7 +1,7 @@
 /* Attach controller (P68): the Attach button, the file picker and the tray of chosen files, kept out of main.js so it can be tested.
    The Attach button opens the picker (not while an answer is being made). Each chosen file is read one after the other (text through
    readAttachment, a picture through loadImage), checked against the limits of attach.js and shown in the tray as a chip with a
-   remove button (and a thumbnail for a picture); a file that cannot be used gets a note under the chips. send() on the page asks
+   remove button (and a thumbnail for a picture); a file that cannot be used, or that is not UTF-8, gets a note under the chips. send() on the page asks
    ready(), takes the files with take() and the tray empties.
    A message is not sent while a chosen file is still being read: ready() says false and the tray says so (before, the file was left out of
    that message and then rode along with the NEXT one). The reading lock is always released, also when a file fails in an unexpected way.
@@ -41,7 +41,9 @@ export function createAttach(o) {
     return readAttachment(file, function (f) { return f.text(); }, o.loadImage).then(function (r) {
       if (!r.ok) { notes.push(r.error); return; }
       var added = addPending(pending, r.att);
-      if (added.error) notes.push(added.error); else pending = added.list;
+      if (added.error) { notes.push(added.error); return; }
+      pending = added.list;
+      if (r.att.unreadable) notes.push(r.att.name + " has characters that could not be read. If they matter, save it as UTF-8 and attach it again.");
     });
   }
 
