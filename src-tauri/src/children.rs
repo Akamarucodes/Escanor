@@ -113,6 +113,8 @@ mod tests {
             "tests" => {
                 let root = dir.join("project");
                 std::fs::create_dir_all(&root).unwrap();
+                // the real path: on macOS the temporary folder is reached through a link, which node's permission model refuses
+                let root = root.canonicalize().unwrap();
                 std::fs::write(
                     root.join("hang.test.js"),
                     "const test = require(\"node:test\"); const fs = require(\"fs\"); test(\"hang\", () => { fs.writeFileSync(\"pid.txt\", String(process.pid)); setInterval(() => {}, 1000); return new Promise(() => {}); });",
