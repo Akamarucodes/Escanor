@@ -228,7 +228,7 @@ at red:   cargo test --lib --locked live_cmd:: -> test result: FAILED. 47 passed
           live_cmd::tests:: a_key_echoed_where_an_error_is_cut_does_not_reach_the_page,
           a_key_echoed_where_a_refused_setup_is_cut_does_not_reach_the_page, stop_ends_a_conversation_whose_service_never_pauses
 at green: test result: ok. 1153 passed; 0 failed; 7 ignored (tests matching "live" run three times: 83 passed each)
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51777317636, result below
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: NOT RUN yet: runs 51777317636 and 51779189931 got no macOS runner ("capacity constraints"; js passed both times). Retry pending
 changelog: Live voice: Stop now takes effect even while Google keeps sending, and part of your key can no longer appear in a shortened error message.
 finding 1: an error message was cut to 300 characters before the key was taken out, so a key echoed across the cut reached the page in part. The key
   is now taken out of the message before it is read.
@@ -258,7 +258,7 @@ branch: p169-file-rules   tip: e760476a443bc5c1f220af09553bbbdd0ce0f6d4
 red: 5ed9ff0ae4329a5e0b44b80ebde235d478b17e62    green: e760476a443bc5c1f220af09553bbbdd0ce0f6d4
 at red:   sandbox:: ...a_write_over_a_hard_link_does_not_change_the_file_outside_the_folder -> test result: FAILED. 0 passed; 1 failed
 at green: test result: ok. 1151 passed; 0 failed; 7 ignored
-gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51778437047, result below
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51778437047 success
 changelog: Writing a file no longer replaces one that has a second name on disk (a hard link), which could change a file outside the chat's folder.
 finding 1 (fixed): SECURITY.md says writes stay in the chat's folder, but a write over a hard link changed the file under its other name too.
   Reading already refused such files. The Allow card said the file has a second name, but Allow still wrote through it.
