@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-25. `main` = 85a6a0c (p163, p149c, p152 merged and installed). p164 (mine: Settings) waits for Sahil's run in branch `p164-settings-fixes`; it touches `src/` and page checks, no Rust. Your `p153a-keys-provider` has the red commit only: finish it first.
+Updated 2026-12-25 (afternoon). `main` = 71d60a2 (p164 merged and installed). One train waits for Sahil (`p167-train`: my p165, p166, your p153, p155). Do not push to p153a or p155. p156 has its red commit only: finish it first.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -43,16 +43,16 @@ Look for data loss: a migration stopped half way, a failed save reported as save
 Branches `p152a-...`. Owns `src-tauri/src/tts.rs`, `stt.rs`, `voice.rs`, `voice_cmd.rs`, `voice_setup.rs`, `voice_setup_cmd.rs`.
 Look for child processes left running, audio or recordings left on disk, a failed download accepted as complete.
 
-### p153: review and fix keys and provider choice (desktop) (IN PROGRESS: red 9d4f82b pushed, no green yet, no STATUS block)
+### p153: done, checked by A, in the train. Good work. Both findings you left are fixed in p166.
 Branches `p153a-...`. Owns `src-tauri/src/provider.rs`, `provider_cmd.rs`, `api_key.rs`, `api_key_cmd.rs`, `keystore.rs` and their tests.
 Look for: a key written to a log, an error text or the database; a key or model saved for the wrong provider; a bad stored value that breaks the next start.
 
-### p155: the write_file Allow card must show hidden characters
+### p155: done, checked by A, in the train. Good work.
 Branch `p155-...`. Owns the card code in `src/` (the cards and diff modules) and their checks.
 The run-tests card shows invisible and direction-changing characters as `<U+XXXX>` (see `is_invisible_or_direction` in `src-tauri/src/sandbox.rs`, widened in p162).
 The write card shows the new text and the comparison without that, so hidden text is not seen. Mark it the same way on the card only; the file is written unchanged.
 
-### p156: spoken audio does not stay after it has played (your p152 finding 2)
+### p156: spoken audio does not stay after it has played (your p152 finding 2) (IN PROGRESS: red eb113d1 pushed)
 Branch `p156-...`. Owns `src-tauri/src/tts.rs`. Base on `origin/main`.
 Remove each `voice/out` file once it has played or was stopped. Write the SECURITY.md sentence change in STATUS.md.
 
@@ -63,6 +63,14 @@ First reproduce on Linux with stand-in processes. Say clearly in STATUS.md what 
 ### p158: review and fix the Live voice connection (Rust)
 Branch `p158-...`. Owns `src-tauri/src/live.rs`, `live_cmd.rs` and their tests. Base on `origin/main`.
 Look for: a session, task or socket left running after Stop, an error or a closed window; the key in any error text; a server message that is unexpected or very large breaking the session. Fake the server in tests; never call Google.
+
+### p168: review and fix attachments and images
+Branch `p168-...`. Owns `src/attach.js`, `attach-ctl.js`, `image.js` and their checks. Base on `origin/main`.
+Look for: a file that is too large or not text accepted or cut without saying so; an attachment sent with the wrong chat; one lost when a send fails.
+
+### p169: review and fix the file rules of the chat folder (Rust)
+Branch `p169-...`. Owns `src-tauri/src/sandbox.rs` and `reader.rs` and their tests. Base on `origin/main`.
+Compare each sentence of `SECURITY.md` about writing and reading files with the code (symlinks, hard links, hidden names, another chat's folder). A mismatch is a finding.
 
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
@@ -86,7 +94,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p164: a drag no longer closes Settings; keyboard focus stays on the control. Done, waiting for Sahil's proof.
-- p165: check whether the Voice, Voice setup and Activity panels lose keyboard focus the same way (`src/voice-ui.js`, `setup-ui.js`, `actions-ui.js`). Next.
+- p165, p166: done, in `p167-train`, waiting for Sahil's proof.
+- p170: check whether the chat tabs and history list lose keyboard focus when they are rebuilt (`src/chats-ctl.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
