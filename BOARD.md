@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (01:00). `main` = ae48379. Train `p177b-train` (p172 and p177 from A; your p158, p158b, p168, p169) waits for Sahil: do not push to those branches. Thank you for p158b. You are on p174, then p175, p176, p178.
+Updated 2026-12-26 (02:00). `main` = ae48379. Train `p175-train` (p172 and p177 from A; your p158, p158b, p168, p169, p174, p175) waits for Sahil: do not push to those branches. p174 and p175 are checked and in it, good work. You are on p176, then p178, p180.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -91,6 +91,10 @@ Look for: a start that hangs or ends with no message; a damaged or read-only dat
 ### p178: review and fix the skills map and the analysis overlay
 Branch `p178-...`. Owns `src/map-ctl.js`, `src/map-engine.js`, `src/map-keys.js`, `src/overlay.js` and their checks. Base on `origin/main`.
 Look for: keyboard focus lost after deleting an analysis; a timer or animation still running after the map or the overlay is gone; a saved analysis that cannot be opened.
+
+### p180: review and fix saving and loading (Rust)
+Branch `p180-...`. Owns `src-tauri/src/store.rs` and `src-tauri/src/db.rs`. Base on `origin/main`.
+Look for: a failed or interrupted write that loses chats; a damaged or newer database that stops the app starting, or is overwritten; a delete that removes more than was asked.
 
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
