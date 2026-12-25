@@ -62,11 +62,14 @@ else
     [ -n "$branch" ] || continue
     git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || stop "cannot fetch Claude B's branch $branch"
     [ "$(git rev-parse "origin/$branch")" = "$commit" ] || stop "Claude B's branch $branch is not at ${commit:0:7} (he pushed again; Claude must look first)"
+    # "-" as the path: the file this branch changes was also changed by another branch in the train, so only the branch tip is checked
+    # (TIP itself pins the merged content)
+    if [ "$paths" = "-" ]; then echo "ok   $branch still at ${commit:0:7} (its file also carries another branch's change)"; continue; fi
     # shellcheck disable=SC2086
     git diff --quiet "$commit" "$TIP" -- $paths || stop "the code of $branch in the train is not the one Claude B pushed"
     echo "ok   $branch identical in the train: $paths"
   done <<< "$B_CODE"
-  note "no attribution lines, author Sahil; Claude B's code identical to what he pushed"
+  note "no attribution lines, author Sahil; Claude B's branches unmoved, his unshared files identical to what he pushed"
 
   say "4. the red commits must FAIL, the green commits must pass"
   # kind commit script-or-filter expected : js lines compare the whole last line, rust lines compare the start of the result line

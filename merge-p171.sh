@@ -1,18 +1,20 @@
 #!/bin/bash
-# train-p171: p170 (keyboard focus in the chat tabs and history list), Claude A; p156 (played or stopped reply audio is removed), Claude B,
-# checked by Claude A.
+# train-p171: p170 (keyboard focus in the chat tabs and history list), Claude A; p156 (played or stopped reply audio is removed) and
+# p157 (quitting ends playback and helper processes), Claude B, checked by Claude A.
 TRAIN="p171-train"
 MAIN_OLD="b07b91b1126b9a3169d84cf81efe47d4144bbacf"
-TIP="0daf85e150eca19159341e5165707331f51087bf"
-COMMITS="5"
+TIP="63999d68160ca051058493e1fc3facb620ac974c"
+COMMITS="8"
 CONF_GATE_STEPS=120
-CONF_CARGO_PASSED=1164   # Mac total: 1158 before, plus 6 new tests from p156
+CONF_CARGO_PASSED=1172   # Mac total: 1158 before, plus 6 new tests from p156 and 8 from p157
 WEB_CHANGED=yes
-B_CODE="p156-spoken-audio 614d394e02967dfb8194c493b0b493317a7abafe src-tauri/src/tts.rs"
+B_CODE="p156-spoken-audio 614d394e02967dfb8194c493b0b493317a7abafe -
+p157-quit-stops-helpers 032aaac1f6830432f42d5d3a83f436ce50eda1d5 src-tauri/src/children.rs src-tauri/src/lib.rs src-tauri/src/rea.rs src-tauri/src/sandbox.rs src-tauri/src/stt.rs src-tauri/src/toolpath.rs"
 PROOFS="js-red|13ea5272e21bd76652f3e04d13891f52ff9ba51b|check-chats-ctl.mjs|4 check(s) failed
 js-pass|b3f764aced0ebf14564b8fd3d87281549a293b4c|check-chats-ctl.mjs|all 94 checks passed
-rust-red|acd4a0bbe000e9f1d1c9ac95e02a2080e3142f13|a_chunk_is_removed_once_it_has_played a_chunk_that_cannot_be_played_is_removed_too a_stop_removes_the_audio_of_a_whole_reply a_stop_removes_the_chunk_that_was_playing audio_half_made_by_an_earlier_run_is_removed the_audio_of_a_whole_reply_is_removed_after_it_has_played|test result: FAILED. 0 passed; 6 failed;"
-BRANCHES="p171-train:0daf85e150eca19159341e5165707331f51087bf p170-chat-focus:25275b4f1beb53f912ab0788334dfdd831f8ab04 p156-spoken-audio:614d394e02967dfb8194c493b0b493317a7abafe"
+rust-red|acd4a0bbe000e9f1d1c9ac95e02a2080e3142f13|a_chunk_is_removed_once_it_has_played a_chunk_that_cannot_be_played_is_removed_too a_stop_removes_the_audio_of_a_whole_reply a_stop_removes_the_chunk_that_was_playing audio_half_made_by_an_earlier_run_is_removed the_audio_of_a_whole_reply_is_removed_after_it_has_played|test result: FAILED. 0 passed; 6 failed;
+rust-red|4e63ceca86d42d8744e084b10dc9aa481a1dee68|children::tests|test result: FAILED. 1 passed; 7 failed;"
+BRANCHES="p171-train:63999d68160ca051058493e1fc3facb620ac974c p170-chat-focus:25275b4f1beb53f912ab0788334dfdd831f8ab04 p156-spoken-audio:614d394e02967dfb8194c493b0b493317a7abafe p157-quit-stops-helpers:032aaac1f6830432f42d5d3a83f436ce50eda1d5 p156-red-check:acd4a0bbe000e9f1d1c9ac95e02a2080e3142f13 p157-red-check:4e63ceca86d42d8744e084b10dc9aa481a1dee68"
 # merge-train.sh: the part that is the same for every merge. The block above it (the conf) says what this train carries.
 # It proves the train, fast-forwards main over it, pushes, rebuilds the web page and deletes the merged branches. It does not touch the installed app.
 # Overrides for a dry run only: ESCANOR_REPO, GATE_CMD, GATE_STEPS, CARGO_PASSED, RUST_CMD.
@@ -77,11 +79,14 @@ else
     [ -n "$branch" ] || continue
     git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" || stop "cannot fetch Claude B's branch $branch"
     [ "$(git rev-parse "origin/$branch")" = "$commit" ] || stop "Claude B's branch $branch is not at ${commit:0:7} (he pushed again; Claude must look first)"
+    # "-" as the path: the file this branch changes was also changed by another branch in the train, so only the branch tip is checked
+    # (TIP itself pins the merged content)
+    if [ "$paths" = "-" ]; then echo "ok   $branch still at ${commit:0:7} (its file also carries another branch's change)"; continue; fi
     # shellcheck disable=SC2086
     git diff --quiet "$commit" "$TIP" -- $paths || stop "the code of $branch in the train is not the one Claude B pushed"
     echo "ok   $branch identical in the train: $paths"
   done <<< "$B_CODE"
-  note "no attribution lines, author Sahil; Claude B's code identical to what he pushed"
+  note "no attribution lines, author Sahil; Claude B's branches unmoved, his unshared files identical to what he pushed"
 
   say "4. the red commits must FAIL, the green commits must pass"
   # kind commit script-or-filter expected : js lines compare the whole last line, rust lines compare the start of the result line
