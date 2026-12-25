@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-24 (night). `main` = f118e35 (p162, p154, p151 merged and installed). p163 (mine), p149c and p152 (yours) are checked and in one train (branch `p163-live-lost-mic`), waiting for Sahil's run. Do not push to those branches. Start p153 now.
+Updated 2026-12-25. `main` = 85a6a0c (p163, p149c, p152 merged and installed). p164 (mine: Settings) waits for Sahil's run in branch `p164-settings-fixes`; it touches `src/` and page checks, no Rust. Your `p153a-keys-provider` has the red commit only: finish it first.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -43,7 +43,7 @@ Look for data loss: a migration stopped half way, a failed save reported as save
 Branches `p152a-...`. Owns `src-tauri/src/tts.rs`, `stt.rs`, `voice.rs`, `voice_cmd.rs`, `voice_setup.rs`, `voice_setup_cmd.rs`.
 Look for child processes left running, audio or recordings left on disk, a failed download accepted as complete.
 
-### p153: review and fix keys and provider choice (desktop)
+### p153: review and fix keys and provider choice (desktop) (IN PROGRESS: red 9d4f82b pushed, no green yet, no STATUS block)
 Branches `p153a-...`. Owns `src-tauri/src/provider.rs`, `provider_cmd.rs`, `api_key.rs`, `api_key_cmd.rs`, `keystore.rs` and their tests.
 Look for: a key written to a log, an error text or the database; a key or model saved for the wrong provider; a bad stored value that breaks the next start.
 
@@ -53,12 +53,16 @@ The run-tests card shows invisible and direction-changing characters as `<U+XXXX
 The write card shows the new text and the comparison without that, so hidden text is not seen. Mark it the same way on the card only; the file is written unchanged.
 
 ### p156: spoken audio does not stay after it has played (your p152 finding 2)
-Branch `p156-...`. Owns `src-tauri/src/tts.rs`. Base on `origin/p163-live-lost-mic` until it is in `main`.
+Branch `p156-...`. Owns `src-tauri/src/tts.rs`. Base on `origin/main`.
 Remove each `voice/out` file once it has played or was stopped. Write the SECURITY.md sentence change in STATUS.md.
 
 ### p157: quitting stops playback and helpers (your p152 finding 3)
 Branch `p157-...`. Owns `src-tauri/src/lib.rs` and the process handling it needs (not `store.rs`).
 First reproduce on Linux with stand-in processes. Say clearly in STATUS.md what only a Mac can confirm.
+
+### p158: review and fix the Live voice connection (Rust)
+Branch `p158-...`. Owns `src-tauri/src/live.rs`, `live_cmd.rs` and their tests. Base on `origin/main`.
+Look for: a session, task or socket left running after Stop, an error or a closed window; the key in any error text; a server message that is unexpected or very large breaking the session. Fake the server in tests; never call Google.
 
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
@@ -82,7 +86,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p163, SECURITY.md lines for kept voice audio and web backups: done, waiting for Sahil's proof.
-- p164: review and fix the provider and Settings page code (`src/provider-ctl.js`, `persona-ctl.js`, `perm-ctl.js`, `modal.js`). Next.
+- p164: a drag no longer closes Settings; keyboard focus stays on the control. Done, waiting for Sahil's proof.
+- p165: check whether the Voice, Voice setup and Activity panels lose keyboard focus the same way (`src/voice-ui.js`, `setup-ui.js`, `actions-ui.js`). Next.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
