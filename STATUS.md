@@ -178,3 +178,19 @@ changelog: Allow cards now show invisible and direction-changing characters as <
 scope: also marks the card's path and the text of remember/forget (same code path). One check compares every code point with sandbox.rs, so widening the
   Rust list without the card fails the gate.
 not verified: the card was not looked at on a Mac.
+
+## p156 READY
+branch: p156-spoken-audio   tip: 614d394e02967dfb8194c493b0b493317a7abafe
+red: eb113d1e706e162d1ffac8b5899e6eb3bb594d1e    green: 614d394e02967dfb8194c493b0b493317a7abafe
+at red:   tts::speak_reply_tests:: a_chunk_is_removed_once_it_has_played, a_chunk_that_cannot_be_played_is_removed_too,
+          a_stop_removes_the_audio_of_a_whole_reply, a_stop_removes_the_chunk_that_was_playing_and_those_still_waiting,
+          audio_half_made_by_an_earlier_run_is_removed_and_newer_work_is_not, the_audio_of_a_whole_reply_is_removed_after_it_has_played
+          -> test result: FAILED. 1144 passed; 6 failed; 7 ignored
+at green: test result: ok. 1150 passed; 0 failed; 7 ignored (tts tests run three more times: all passed)
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: dispatched, run id below
+changelog: The audio of spoken replies is now removed once it has played or was stopped; audio left by quitting is removed the next time Escanor speaks.
+SECURITY.md (yours): in "Some voice audio stays on your Mac", replace the second sentence with: "The audio of a spoken reply is removed once it has
+  played or was stopped. If you quit while Escanor is speaking, the file stays in `voice/out/` until Escanor next speaks, at least ten minutes later."
+two older expectations changed: keep_if_renames_in_the_same_turn_and_removes_after_a_stop (a stop now removes the kept file; the late-chunk check is
+  still made, against a newer file), and my p152 test now expects old finished audio to be removed too.
+not verified: not run with afplay on a Mac.
