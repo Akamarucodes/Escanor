@@ -70,7 +70,8 @@ export function openEditor(o) {
   var input = doc.createElement("textarea"); input.className = "edit-box"; input.value = attached ? parts.text : question.t;
   input.rows = Math.min(8, input.value.split("\n").length + 1);
   input.addEventListener("keydown", function (ev) {
-    if (ev.key === "Escape") o.cancel();
+    /* an Escape that only drops a half typed word of an input method (Hindi, Japanese, Chinese) keeps the editor and its text */
+    if (ev.key === "Escape") { if (!ev.isComposing && ev.keyCode !== 229) o.cancel(); }
     else if (o.isSendKey(ev)) { ev.preventDefault(); o.send(input.value); }
   });
   var row = doc.createElement("div"); row.className = "edit-row";

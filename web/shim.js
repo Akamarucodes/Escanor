@@ -23,15 +23,16 @@ function Channel() { this.onmessage = function () {}; }
 
 export function createShim(o) {
   var store = o.store, running = null;
-  /* For two tabs of the page (p149c): how many messages this tab has seen in each chat, and the chat its writes moved to when the store had to keep them
-     apart (the window code goes on using the old number). Both start again at load_state. */
+  /* For two tabs of the page (p149c): the messages this tab has seen in each chat (a list of its own, P191), and the chat its writes moved to when the
+     store had to keep them apart (the window code goes on using the old number). Both start again at load_state. */
   var seen = new Map(), moved = new Map();
   function real(id) { return moved.has(id) ? moved.get(id) : id; }
   function noteMove(asked, from, to) {
     if (to === from) return;
     moved.set(asked, to);
-    seen.set(to, seen.get(from));
+    if (seen.has(from)) seen.set(to, seen.get(from).slice());
   }
+  function asSaved(m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }
 
   function refused(name) { return function () { throw unavailable(name); }; }
 
@@ -55,10 +56,10 @@ export function createShim(o) {
     load_state: function () {
       var state = store.loadState();
       moved.clear();
-      seen = new Map(state.chats.map(function (c) { return [c.id, c.msgs.length]; }));
+      seen = new Map(state.chats.map(function (c) { return [c.id, c.msgs.slice()]; }));
       return state;
     },
-    create_chat: function (a) { var id = store.createChat(a.title); seen.set(id, 0); return id; },
+    create_chat: function (a) { var id = store.createChat(a.title); seen.set(id, []); return id; },
     rename_chat: function (a) {
       var from = real(a.id);
       noteMove(a.id, from, store.renameChat(from, a.title, seen.get(from)));
@@ -66,12 +67,15 @@ export function createShim(o) {
     add_message: function (a) {
       var from = real(a.chatId), to = store.addMessage(from, a.msg, seen.get(from));
       noteMove(a.chatId, from, to);
-      if (seen.has(to)) seen.set(to, seen.get(to) + 1);
+      if (seen.has(to)) seen.get(to).push(asSaved(a.msg));
     },
     replace_last: function (a) {
       var from = real(a.chatId), done = store.replaceLast(from, a.question, a.msg, seen.get(from));
       noteMove(a.chatId, from, done.id);
-      seen.set(done.id, done.count);
+      var list = seen.get(done.id);
+      if (!list) return;
+      list.length = done.count - 1;
+      list.push(asSaved(a.msg));
     },
     delete_chat: function (a) {
       var id = real(a.id), found = store.deleteChat(id, seen.get(id));
