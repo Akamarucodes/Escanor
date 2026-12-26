@@ -12,7 +12,10 @@
    returns the promise) and showDetail(index). Opening the map twice quickly can make two requests; only the newest one's answer is used.
    The detail panel of a saved analysis ends with a Delete this analysis button (an "actions" area). It asks first (Delete or Keep it), then calls
    invoke("delete_analysis", { id }) with the row number of the analysis shown and nothing else, loads the map again and says what happened to the
-   evidence file. When the delete fails the map stays as it was and the panel says why. Only one delete runs at a time. */
+   evidence file. When the delete fails the map stays as it was and the panel says why. Only one delete runs at a time.
+   The keyboard focus follows the delete question (P178): to Keep it when it asks, back to the button after Keep it or a failure, to the map after a
+   delete; it is not taken from somewhere else the user has put it (doc.activeElement, doc.body). A load that fails is said in the panel, and the core
+   panel says when there are more analyses than the map holds. */
 
 import { mapTree, analysisDetail } from "./tools-ui.js";
 import { nextNode } from "./map-keys.js";
@@ -31,7 +34,7 @@ function deleteNote(r) {
 }
 
 export function createMap(o) {
-  var G, selected = 0, grabbed = -1, reveal = 0, ticket = 0, deleting = false;
+  var G, selected = 0, grabbed = -1, reveal = 0, ticket = 0, deleting = false, loadError = "", saved = 0;
 
   function buildMap(analyses) {
     var nodes = [{ id: "core", label: "Escanor", k: "core", x: 0, y: 0, hx: 0, hy: 0, vx: 0, vy: 0, r: 22 }], links = [];
@@ -46,19 +49,34 @@ export function createMap(o) {
   }
   G = buildMap([]);
 
+  /* Moves the keyboard focus to el unless the user has put it somewhere else. The body is where a removed or disabled button leaves it. */
+  function focusIfFree(el) {
+    var at = o.doc.activeElement;
+    if (!at || at === o.doc.body || at === o.canvas || o.detail.contains(at)) el.focus();
+  }
+  function addText(tag, cls, text) {
+    var el = o.doc.createElement(tag);
+    if (cls) el.className = cls;
+    el.textContent = text;
+    o.detail.appendChild(el);
+  }
+  function addLoadError() { if (loadError) addText("p", "error", "Could not load the saved analyses: " + loadError); }
+
   function showDetail(i) {
     var nd = G.nodes[i], d = o.detail; d.textContent = "";
     var k = o.doc.createElement("div"); k.className = "kind";
     var h = o.doc.createElement("h3"); d.appendChild(k); d.appendChild(h);
     if (i === 0 || !nd.a) {
       k.textContent = "Core"; h.textContent = nd.label;
-      var core = o.doc.createElement("p");
-      core.textContent = "The orb. It speeds up while Escanor works and shows which tool is running." + (G.nodes.length === 1 ? " No analyses are saved yet. Finish one in a chat and it appears here." : "");
-      d.appendChild(core); return;
+      addText("p", "", "The orb. It speeds up while Escanor works and shows which tool is running." + (G.nodes.length === 1 && !loadError ? " No analyses are saved yet. Finish one in a chat and it appears here." : ""));
+      var shown = G.nodes.length - 1;
+      if (saved > shown) addText("p", "", "The map shows the " + shown + " newest of " + saved + " saved analyses. Delete one of them to see an older one.");
+      addLoadError(); return;
     }
     var v = analysisDetail(nd.a, nd.label);
     k.textContent = v.kind; h.textContent = v.title;
     v.lines.forEach(function (t) { var p = o.doc.createElement("p"); p.textContent = t; d.appendChild(p); });
+    addLoadError();
     d.appendChild(deleteArea(nd.a));
   }
 
@@ -77,13 +95,14 @@ export function createMap(o) {
     function first(error) {
       box.textContent = "";
       if (error) add("p", "error", error);
-      add("button", "", "Delete this analysis", ask);
+      return add("button", "", "Delete this analysis", ask);
     }
     function ask() {
       box.textContent = "";
       add("p", "ask", ASK);
       var yes = add("button", "", "Delete", function () { go(yes, no); });
-      var no = add("button", "", "Keep it", function () { if (!deleting) first(); });
+      var no = add("button", "", "Keep it", function () { if (!deleting) focusIfFree(first()); });
+      focusIfFree(no);
     }
     function go(yes, no) {
       if (deleting) return;
@@ -91,12 +110,15 @@ export function createMap(o) {
       o.invoke("delete_analysis", { id: a.id }).then(function (result) {
         deleting = false;
         return open().then(function () {
-          var p = o.doc.createElement("p"); p.className = "note"; p.textContent = deleteNote(result); o.detail.appendChild(p);
+          if (loadError) { selected = 0; showDetail(0); } /* the deleted one is still in the old graph: take its panel away */
+          addText("p", "note", deleteNote(result));
+          focusIfFree(o.canvas);
         });
       }, function (e) {
         deleting = false;
         o.log("delete_analysis failed", e);
-        first("Could not delete: " + String((e && e.message) || e)); /* box is no longer on the page when another analysis was chosen meanwhile: nothing shows */
+        var again = first("Could not delete: " + String((e && e.message) || e)); /* box is no longer on the page when another analysis was chosen meanwhile: nothing shows */
+        if (o.detail.contains(box)) focusIfFree(again);
       });
     }
     first();
@@ -108,11 +130,13 @@ export function createMap(o) {
     reveal = o.now();
     return o.invoke("load_analyses").then(function (list) {
       if (mine !== ticket) return;
-      G = buildMap(list); grabbed = -1; o.canvas.classList.remove("dragging");
+      G = buildMap(list); saved = Array.isArray(list) ? list.length : 0; loadError = ""; grabbed = -1; o.canvas.classList.remove("dragging");
       selected = 0; reveal = o.now(); showDetail(0); o.onGraph();
     }).catch(function (e) {
       if (mine !== ticket) return;
       o.log("load_analyses failed", e);
+      loadError = String((e && e.message) || e);
+      if (selected === 0) showDetail(0); /* the panel of a chosen analysis stays as it is */
     });
   }
 
