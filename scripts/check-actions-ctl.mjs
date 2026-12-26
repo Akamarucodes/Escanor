@@ -36,9 +36,20 @@ await check('load gives back a promise that is done once the list is drawn', asy
   const t = setup([ONE]); const p = t.ctl.load(); const isPromise = typeof p.then === 'function'; await p;
   return isPromise && t.drawn.length === 1;
 });
-await check('a failed load is logged as "load_actions failed" with the reason, nothing is drawn and nothing throws', async () => {
+await check('a failed load is logged as "load_actions failed" with the reason, the panel is told why and nothing throws', async () => {
   const t = setup([new Error('db busy')]); await t.ctl.load();
-  return t.drawn.length === 0 && t.logs.length === 1 && t.logs[0][0] === 'load_actions failed' && t.logs[0][1] === 'db busy';
+  return t.drawn.length === 1 && t.last().failed === 'Could not load the activity log: db busy' && t.logs.length === 1 && t.logs[0][0] === 'load_actions failed' && t.logs[0][1] === 'db busy';
+});
+await check('a load that fails after a good one keeps the list and says why', async () => {
+  const t = setup([ONE, new Error('locked')]); await t.ctl.load(); await t.ctl.load();
+  return t.drawn.length === 2 && t.last().list === ONE && t.last().failed === 'Could not load the activity log: locked';
+});
+await check('the log shows why it could not be loaded, keeps the old rows and does not claim that nothing has run', async () => {
+  const { actionRows, renderActions } = await import('../src/actions-ui.js');
+  const el = () => ({ children: [], className: '', attrs: {}, _t: '', set textContent(v) { this._t = String(v); this.children = []; }, get textContent() { return this._t + this.children.map((c) => c.textContent).join('|'); }, appendChild(c) { this.children.push(c); return c; }, setAttribute(k, v) { this.attrs[k] = v; } });
+  const draw = (x) => renderActions(el(), actionRows(x), { createElement: el });
+  const none = draw({ failed: 'Could not load the activity log: x', list: null }), old = draw({ failed: 'Could not load the activity log: x', list: ONE });
+  return none.textContent.includes('activity log: x') && !none.textContent.includes('Nothing has run yet') && none.children[0].attrs.role === 'alert' && old.textContent.includes('activity log: x') && old.textContent.includes('Remember');
 });
 await check('an error while drawing is logged the same way and does not throw', async () => {
   const t = setup([ONE], true); await t.ctl.load();

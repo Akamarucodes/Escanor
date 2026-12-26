@@ -41,9 +41,9 @@ await check('load asks load_permissions with no arguments and draws what it got'
   const t = setup({ load_permissions: [A] }); await t.ctl.load();
   return t.calls.length === 1 && same(t.calls[0], ['load_permissions']) && t.drawn.length === 1 && t.last() === A;
 });
-await check('a failed load is logged as "load_permissions failed" with the reason, nothing is drawn, nothing throws', async () => {
+await check('a failed load is logged as "load_permissions failed" with the reason, the panel is told why, nothing throws', async () => {
   const t = setup({ load_permissions: [new Error('db busy')] }); await t.ctl.load();
-  return t.drawn.length === 0 && t.logs.length === 1 && t.logs[0][0] === 'load_permissions failed' && t.logs[0][1] === 'db busy';
+  return t.drawn.length === 1 && t.last().error === 'Could not load the permissions: db busy' && t.logs.length === 1 && t.logs[0][0] === 'load_permissions failed' && t.logs[0][1] === 'db busy';
 });
 await check('an error while drawing is logged the same way', async () => {
   const t = setup({ load_permissions: [A] }, true); await t.ctl.load();
@@ -70,11 +70,11 @@ await check('setBlocked sends a real boolean even if given a truthy or falsy val
 });
 await check('a failed revoke is logged as "revoke_always_grant failed" and the list is still reloaded so the screen shows the truth', async () => {
   const t = setup({ revoke_always_grant: [new Error('no such folder')], load_permissions: [A] }); await t.ctl.revoke(7);
-  return t.logs.length === 1 && t.logs[0][0] === 'revoke_always_grant failed' && t.logs[0][1] === 'no such folder' && t.calls[t.calls.length - 1][0] === 'load_permissions' && t.last() === A;
+  return t.logs.length === 1 && t.logs[0][0] === 'revoke_always_grant failed' && t.logs[0][1] === 'no such folder' && t.calls[t.calls.length - 1][0] === 'load_permissions' && same(t.last().grants, A.grants) && t.last().error === 'Could not save that change: no such folder';
 });
 await check('a failed setBlocked is logged as "set_tool_blocked failed" and the list is still reloaded', async () => {
   const t = setup({ set_tool_blocked: [new Error('unknown tool')], load_permissions: [A] }); await t.ctl.setBlocked('nope', true);
-  return t.logs.length === 1 && t.logs[0][0] === 'set_tool_blocked failed' && t.logs[0][1] === 'unknown tool' && t.calls[t.calls.length - 1][0] === 'load_permissions' && t.last() === A;
+  return t.logs.length === 1 && t.logs[0][0] === 'set_tool_blocked failed' && t.logs[0][1] === 'unknown tool' && t.calls[t.calls.length - 1][0] === 'load_permissions' && same(t.last().grants, A.grants) && t.last().error === 'Could not save that change: unknown tool';
 });
 await check('revoke and setBlocked give back promises that are done once the list is drawn', async () => {
   const t = setup({ load_permissions: [A] }); const p = t.ctl.revoke(1); const q = t.ctl.setBlocked('remember', false);
@@ -85,6 +85,15 @@ await check('a click made while an older load is still in flight wins: the older
   const slow = gate(); const t = setup({ load_permissions: [slow.p, B], set_tool_blocked: [null] });
   t.ctl.load(); await t.ctl.setBlocked('forget', true); slow.open(A); await settle();
   return t.drawn.length === 1 && t.last() === B;
+});
+
+await check('a load that fails after a good one keeps what was on screen and says why', async () => {
+  const t = setup({ load_permissions: [B, new Error('locked')] }); await t.ctl.load(); await t.ctl.load();
+  return t.drawn.length === 2 && same(t.last().tools, B.tools) && t.last().error === 'Could not load the permissions: locked';
+});
+await check('the reason a change failed is gone the next time the panel is loaded', async () => {
+  const t = setup({ set_tool_blocked: [new Error('busy')], load_permissions: [A] }); await t.ctl.setBlocked('forget', true); await t.ctl.load();
+  return t.last() === A;
 });
 
 function same(a, b) { return JSON.stringify(a) === JSON.stringify(b); }
