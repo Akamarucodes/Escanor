@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- A very large tool result (such as a huge analysis summary or error) is now shortened before it is sent to the model, and says what was left out; the evidence card and the saved log are unchanged.
 - Settings no longer closes when a drag, such as selecting text in the key field, starts inside it and ends on the dark area around it, or the other way round. A pasted key was lost that way.
 - Quitting during an analysis no longer leaves a partly written evidence file behind; the next start removes it.
 - A reply can no longer make a link’s shown address read backwards with hidden direction characters, and the window refuses tauri.localhost addresses on macOS and Linux.
