@@ -28,6 +28,7 @@ const near = (a, b) => Math.abs(a - b) < 1e-9;
 const TAU = Math.PI * 2;
 
 // A stand-in for page elements. textContent reads like the real one (own text plus the children's); writing replaces the children.
+let focused = null; // the element that last took the keyboard focus
 function node(tag) {
   const n = {
     tag, className: '', parent: null, children: [], listeners: {}, _text: '',
@@ -35,6 +36,8 @@ function node(tag) {
     set textContent(v) { n.children.forEach((c) => { c.parent = null; }); n.children = []; n._text = String(v); },
     appendChild(c) { if (c.parent) c.remove(); c.parent = n; n.children.push(c); return c; },
     remove() { if (n.parent) { n.parent.children.splice(n.parent.children.indexOf(n), 1); n.parent = null; } },
+    focus() { if (!n.disabled) focused = n; },
+    contains(x) { for (; x; x = x.parent) if (x === n) return true; return false; },
     addEventListener(type, fn) { (n.listeners[type] = n.listeners[type] || []).push(fn); },
   };
   return n;
@@ -63,7 +66,11 @@ function setup(opts = {}) {
   canvas.setPointerCapture = (id) => { ui.captured.push(id); };
   canvas.classList = { add: (c) => ui.classes.add(c), remove: (c) => ui.classes.delete(c), contains: (c) => ui.classes.has(c) };
   const detail = node('div');
-  const doc = { createElement: (tag) => node(tag) };
+  focused = null;
+  const body = node('body');
+  // like a browser: a focused element that was taken off the page leaves the focus on the body
+  const doc = { createElement: (tag) => node(tag), body, get activeElement() { return focused && (focused === canvas || focused === ui.other || detail.contains(focused)) ? focused : body; } };
+  ui.doc = doc;
   const answers = opts.answers || [];
   const invoke = (cmd, args) => { ui.calls.push([cmd, args]); if (!answers.length) return Promise.resolve(opts.list === undefined ? A : opts.list); const a = answers.shift(); return typeof a === 'function' ? a() : a; };
   let r = 0; const seq = opts.random;
@@ -427,6 +434,50 @@ await check('after a successful delete another analysis can be deleted (the one-
   click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
   s.key('ArrowRight'); click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
   return same(DELETE_CALLS(s), [['delete_analysis', { id: 3 }], ['delete_analysis', { id: 2 }]]) && s.ctl.graph().nodes.length === 2 && s.shown()[3] === 'note:Deleted. Its evidence file was already gone.';
+});
+
+// ---------- P178: the focus, a load that fails, and more analyses than the map holds ----------
+const button = (s, label) => buttonsOf(s).find((b) => b.textContent === label);
+const tabTo = (s, label) => { const b = button(s, label); b.focus(); click(b); };
+await check('asking about a delete puts the keyboard focus on Keep it, and Keep it puts it back on Delete this analysis', async () => {
+  const s = await withDelete([]); tabTo(s, 'Delete this analysis');
+  const asked = s.ui.doc.activeElement === button(s, 'Keep it');
+  click(button(s, 'Keep it'));
+  return asked && s.ui.doc.activeElement === button(s, 'Delete this analysis');
+});
+await check('after a delete the keyboard focus is on the map', async () => {
+  const s = await withDelete([Promise.resolve({ removed: true, evidence: 'removed' }), Promise.resolve(A.slice(1))]);
+  tabTo(s, 'Delete this analysis'); tabTo(s, 'Delete'); await settle();
+  return s.ui.doc.activeElement === s.canvas;
+});
+await check('after a delete that failed the keyboard focus is on Delete this analysis again', async () => {
+  const s = await withDelete([Promise.reject(new Error('disk full'))]);
+  tabTo(s, 'Delete this analysis'); tabTo(s, 'Delete'); await settle();
+  return s.ui.doc.activeElement === button(s, 'Delete this analysis');
+});
+await check('a delete that ends while the user is somewhere else leaves the focus there', async () => {
+  const d = deferred(); const s = await withDelete([d.promise, Promise.resolve(A.slice(1))]);
+  tabTo(s, 'Delete this analysis'); tabTo(s, 'Delete');
+  s.ui.other = node('textarea'); s.ui.other.focus();
+  d.resolve({ removed: true, evidence: 'removed' }); await settle();
+  return s.ui.doc.activeElement === s.ui.other;
+});
+await check('when the analyses cannot be loaded the panel says so and why, not that none are saved', async () => {
+  const s = setup({ answers: [() => Promise.reject(new Error('file is damaged'))] }); await s.ctl.open();
+  const text = s.detail.textContent;
+  s.ctl.showDetail(0);
+  return text.includes('Could not load the saved analyses: file is damaged') && !text.includes('No analyses are saved yet') && s.detail.textContent === text;
+});
+await check('a load that works after one that failed takes the reason away', async () => {
+  const s = setup({ answers: [() => Promise.reject(new Error('busy')), () => Promise.resolve(A)] }); await s.ctl.open(); await s.ctl.open();
+  return !s.detail.textContent.includes('Could not load') && s.ctl.graph().nodes.length === 4;
+});
+await check('with more analyses than the map holds, the core panel says how many are not shown', async () => {
+  const s = await loaded({ list: many(15) });
+  return s.ctl.graph().nodes.length === 13 && s.detail.textContent.includes('The map shows the 12 newest of 15 saved analyses. Delete one of them to see an older one.');
+});
+await check('with 12 analyses the core panel says nothing about older ones', async () => {
+  const s = await loaded({ list: many(12) }); return !s.detail.textContent.includes('newest');
 });
 
 const failed = checks.filter(([, ok]) => !ok).length;
