@@ -392,3 +392,16 @@ send(chipText) and send() always calls composer.clear(), so the draft is erased.
 
 ## macOS CI results
 p176 run 51909098896: success. p180 run 51910358451: success.
+
+## p182 READY
+branch: p182-web-page   tip: b2c01203969368fcd8059cbe118f9d30223f49f5   (from origin/main 6137aa1; web/agent.js, check-web-agent.mjs)
+red: ff046b34559749b5c601cf6b49aecee4834e8b9d    green: b2c01203969368fcd8059cbe118f9d30223f49f5
+at red:   node scripts/check-web-agent.mjs -> 4 of 41 checks FAILED
+at green: node scripts/check-web-agent.mjs -> all 41 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: The browser version no longer waits for ever on a silent network: after 60 seconds with nothing it tries the next model or says so.
+finding (fixed): web/agent.js had no time limit, so a stalled call waited until Stop was pressed. The desktop app gives up after 60 s (MODEL_WAITS).
+changed an existing check: "the signal is passed to fetch" asked for the very same signal object; each call now has its own, so it asks that Stop aborts it.
+read, no other finding: a refused write (full or blocked storage) throws and nothing changes; damaged or newer data is refused, not overwritten;
+  replies, titles and backup files are only ever shown as text, and restore accepts known fields only.
+not verified: no real provider and no real browser; the checks use a pretend fetch and a 40 ms limit.
