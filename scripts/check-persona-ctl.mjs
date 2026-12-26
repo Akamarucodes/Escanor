@@ -22,13 +22,15 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 // The app: every call is recorded; each answer is scripted (a function that returns a promise, so nothing is rejected before anyone listens).
 function setup(opts = {}) {
-  const calls = [], logs = [], answers = opts.answers || [];
+  const calls = [], logs = [], tells = [], answers = opts.answers || [];
   const ui = { checked: opts.checked === undefined ? false : opts.checked, sets: [] };
   const invoke = (cmd, args) => { calls.push([cmd, args]); const a = answers.shift(); if (a === undefined) return Promise.resolve(cmd === 'get_call_master' ? false : null); return typeof a === 'function' ? a() : a; };
-  const ctl = createPersona({ invoke, box: { get: () => ui.checked, set: (on) => { ui.checked = on; ui.sets.push(on); } }, log: (m, e) => logs.push([m, String(e && e.message || e)]) });
+  const ctl = createPersona({ invoke, box: { get: () => ui.checked, set: (on) => { ui.checked = on; ui.sets.push(on); } }, log: (m, e) => logs.push([m, String(e && e.message || e)]), tell: (text) => tells.push(text) });
   // the user clicks the box: it flips, then the page tells the controller
   const click = () => { ui.checked = !ui.checked; ctl.change(ui.checked); };
-  return { ctl, calls, logs, ui, click };
+  // what is on screen under the box: the last thing told (nothing told yet: nothing)
+  const said = () => (tells.length ? tells[tells.length - 1] : '');
+  return { ctl, calls, logs, tells, said, ui, click };
 }
 const rej = (r) => () => Promise.reject(r);
 const ok = () => Promise.resolve(null);
@@ -123,6 +125,42 @@ await check('after everything has settled a new click starts a fresh save', asyn
 await check('a failed save does not stop later saves: after a failure a new click is sent', async () => {
   const s = setup({ answers: [rej('x'), ok] }); s.click(); await settle(); s.click(); await settle();
   return s.calls.length === 2 && s.calls[1][1].on === true && s.ctl.master() === true;
+});
+
+// ---------- P188: a failed save is shown, not only logged ----------
+const WHY = 'Could not save that change: ';
+await check('a failed save that puts the box back says why', async () => {
+  const s = setup({ answers: [rej('disk full')] }); s.click(); await settle();
+  return s.said() === WHY + 'disk full' && s.ui.checked === false;
+});
+await check('an Error is shown by its message', async () => {
+  const s = setup({ answers: [rej(new Error('database is locked'))] }); s.click(); await settle();
+  return s.said() === WHY + 'database is locked';
+});
+await check('a save that works says nothing', async () => {
+  const s = setup(); s.click(); await settle();
+  return s.said() === '';
+});
+await check('the next click takes the sentence away at once', async () => {
+  const d = deferred(); const s = setup({ answers: [rej('x'), () => d.promise] }); s.click(); await settle();
+  const before = s.said(); s.click(); const after = s.said(); d.resolve(null); await settle();
+  return before === WHY + 'x' && after === '' && s.said() === '';
+});
+await check('opening Settings again (load) takes the sentence away', async () => {
+  const s = setup({ answers: [rej('x')] }); s.click(); await settle(); const before = s.said(); await s.ctl.load();
+  return before === WHY + 'x' && s.said() === '';
+});
+await check('a failure followed by a newer wish that is saved says nothing', async () => {
+  const d = deferred(); const s = setup({ answers: [() => d.promise, ok] }); s.click(); s.click(); s.click(); d.reject('disk full'); await settle();
+  return s.tells.every((t) => t === '') && s.ctl.master() === true;
+});
+await check('a failure when the box already shows what is stored says nothing', async () => {
+  const d = deferred(); const s = setup({ answers: [() => d.promise] }); s.click(); s.click(); d.reject('x'); await settle();
+  return s.tells.every((t) => t === '') && s.ui.checked === false;
+});
+await check('when the retry fails too, its reason is the one shown', async () => {
+  const d = deferred(); const s = setup({ answers: [() => d.promise, rej('still bad')] }); s.click(); s.click(); s.click(); d.reject('first'); await settle();
+  return s.said() === WHY + 'still bad' && s.tells.filter((t) => t !== '').length === 1;
 });
 
 let failed = 0;
