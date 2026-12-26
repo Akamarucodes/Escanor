@@ -562,7 +562,7 @@ async fn complete_with_waits(
         /* once any text is on screen, another model must not start: its answer would be glued to this half */
         let mut shown = false;
         let mut show = |piece: &str| {
-            shown |= !piece.is_empty();
+            shown = true;
             on_text(piece);
         };
         while let Some(chunk) = stream.next().await {
