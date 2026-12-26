@@ -508,3 +508,19 @@ for you (3), from reading: a line saved by Live redraws the list, which closes a
 read, no other finding: Stop and a failed Retry put the earlier answer back; chats cannot be switched while an edit is being saved (the busy lock);
   an edit keeps the markers of pictures after a restart; a failed edit leaves the box and its text.
 not verified: no real browser with two tabs, no real input method, nothing on a Mac.
+
+## p193 READY
+branch: p193-web-next-model   tip: c2eb6ca12d4836796baea088e890acc8c1001705   (stacked on origin/p192-train 3824524; web/agent.js, check-web-agent.mjs)
+red: 267db844f71ebda76fd79c1b756ec3ee4e05e352    green: c2eb6ca12d4836796baea088e890acc8c1001705
+at red:   node scripts/check-web-agent.mjs -> 4 of 50 checks FAILED
+at green: node scripts/check-web-agent.mjs -> all 50 checks passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: The browser version also tries the next model when a reply is lost before any text appears.
+changed an existing check (in the GREEN commit): "an error inside the stream that repeats the key ..." handed the same used-up response to the second
+  model; it now gives a fresh one per call. Its assertions are unchanged.
+same as the desktop, on purpose: a connection that breaks or goes silent while the reply is read does not try the next model, and neither does a
+  finished reply with no text.
+not verified: no real provider and no real browser.
+
+## test merge
+On origin/p192-train, p193, p188, p189, p190 and p191 merged in that order with no conflict (local, not pushed); check-all --js-only passed.
