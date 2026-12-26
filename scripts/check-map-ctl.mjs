@@ -480,6 +480,12 @@ await check('with 12 analyses the core panel says nothing about older ones', asy
   const s = await loaded({ list: many(12) }); return !s.detail.textContent.includes('newest');
 });
 
+await check('a delete that worked but whose reload failed leaves no dead buttons: the core panel says both', async () => {
+  const s = await withDelete([Promise.resolve({ removed: true, evidence: 'removed' }), () => Promise.reject(new Error('busy'))]);
+  click(buttonsOf(s)[0]); press(s, 'Delete'); await settle();
+  return actionsOf(s) === undefined && s.ctl.selected() === 0 && s.detail.textContent.includes('Could not load the saved analyses: busy') && s.detail.textContent.includes('Deleted. Its evidence file is deleted too.');
+});
+
 const failed = checks.filter(([, ok]) => !ok).length;
 for (const [name, ok] of checks) console.log((ok ? 'ok   ' : 'FAIL ') + name);
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
