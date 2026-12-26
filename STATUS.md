@@ -449,3 +449,14 @@ for you, from reading, not changed (both differ from sse.rs): (1) a data line wi
   reported an error", the browser says only the plain sentence. (2) a Gemini reply with finish_reason "stop" and no [DONE] is complete on the
   desktop and incomplete in the browser (an existing check asks for that).
 not verified: no real provider and no real browser; the checks use a pretend stream.
+
+## p188 READY
+branch: p188-persona-save-shown   tip: a842cab3bb26bedcc71c4bac5b5afd102d0d082a   (from origin/main a0b7923; persona-ctl.js, its two checks, one port line in main.js)
+red: 58bba4a300ef6b9d37fd13af8a113e99b1030603    green: a842cab3bb26bedcc71c4bac5b5afd102d0d082a
+at red:   node scripts/check-persona-ctl.mjs -> 5 check(s) failed; node scripts/check-persona-wiring.mjs -> 2 check(s) failed
+at green: node scripts/check-persona-ctl.mjs -> all 29 checks passed; node scripts/check-persona-wiring.mjs -> all 18 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Settings now says when the "Address me as master" choice could not be saved.
+changed an existing check: the wiring check asked for the controller with exactly three ports; it now expects the tell port too.
+for you: a failed get_call_master (loading) is still only logged; not part of this task.
+not verified: the line under the box was not seen in the app or a browser.
