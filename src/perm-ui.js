@@ -45,6 +45,7 @@ export function permissionView(data) {
       view.tools.push({ tool: x.tool, label: labelOf(x.tool), blocked: x.blocked === true });
     });
   }
+  if (typeof data.error === "string" && data.error !== "") view.error = data.error;
   return view;
 }
 
@@ -59,7 +60,12 @@ export function renderPermissions(box, view, on, doc) {
   }
   box.textContent = "";
   box.className = "permbox";
-  if (!view.grants.length) {
+  if (view.error) {
+    var why = node("div", "kp-error", view.error);
+    why.setAttribute("role", "alert");
+    box.appendChild(why);
+  }
+  if (!view.grants.length && (!view.error || view.tools.length)) {
     box.appendChild(node("div", "perm-empty", "No folders are saved for Always allow."));
   }
   view.grants.forEach(function (g) {

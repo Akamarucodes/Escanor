@@ -23,7 +23,13 @@ function stamp(ms) {
   return d.getFullYear() + "-" + p2(d.getMonth() + 1) + "-" + p2(d.getDate()) + " " + p2(d.getHours()) + ":" + p2(d.getMinutes());
 }
 
+/* `list` is what load_actions answered, or actions-ctl.js's { failed, list } when it could not be loaded: the rows then carry `failed`. */
 export function actionRows(list) {
+  if (list && typeof list.failed === "string") {
+    var kept = actionRows(list.list);
+    kept.failed = list.failed;
+    return kept;
+  }
   var rows = [];
   if (!Array.isArray(list)) return rows;
   list.forEach(function (a) {
@@ -53,8 +59,13 @@ export function renderActions(box, rows, doc) {
   }
   box.textContent = "";
   box.className = "actionlog";
+  if (rows.failed) {
+    var why = node("div", "al-error", rows.failed);
+    why.setAttribute("role", "alert");
+    box.appendChild(why);
+  }
   if (!rows.length) {
-    box.appendChild(node("div", "al-empty", "Nothing has run yet."));
+    if (!rows.failed) box.appendChild(node("div", "al-empty", "Nothing has run yet."));
     return box;
   }
   rows.forEach(function (r) {
