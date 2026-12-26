@@ -435,3 +435,17 @@ NOT established: that this is what Sahil saw on 2026-12-26. A stream the service
 split characters and lines: read, no loss (LineBuffer joins bytes before decoding; a last line without a line end is read).
 for you: (1) such a failure with no text shown does not try the next model; that would be a behaviour change in backend.rs, not made. (2) the browser
   version (web/stream.js) also skips lines without data: and was not changed.
+
+## p187 READY
+branch: p187-web-reply-ending   tip: dd52b3dc53fe88cfdba1501e6b0ce350f1ccffbe   (from origin/main a0b7923; web/stream.js, web/agent.js and their checks)
+red: cbc7f165cc0a245e7ec72e73484e7015ab0574a2    green: dd52b3dc53fe88cfdba1501e6b0ce350f1ccffbe
+at red:   node scripts/check-web-stream.mjs -> 8 of 40 checks FAILED; node scripts/check-web-agent.mjs -> 2 of 43 checks FAILED
+at green: node scripts/check-web-stream.mjs -> all 40 checks passed; node scripts/check-web-agent.mjs -> all 43 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: In the browser version too, a reply that ends before it is complete now says what the service sent about it.
+mutants: 8 tried on web/stream.js (cut before the key is removed, no removal, each of the finished/cut/blocked guards, no bookkeeping skip, no
+  4096 limit), all killed.
+for you, from reading, not changed (both differ from sse.rs): (1) a data line with an error that has no message: the desktop says "the service
+  reported an error", the browser says only the plain sentence. (2) a Gemini reply with finish_reason "stop" and no [DONE] is complete on the
+  desktop and incomplete in the browser (an existing check asks for that).
+not verified: no real provider and no real browser; the checks use a pretend stream.
