@@ -295,6 +295,51 @@ check('an error body where a stream was expected is shown in the provider\'s own
   return r.error === claude.label + ' stopped the answer part way: Quota exceeded for [key]' && r.events.length === 0;
 });
 
+// ---------- P193: a reply that is lost before any text is shown is asked of the next model (the desktop app's rule, P192) ----------
+const gError = 'data: {"error":{"code":503,"message":"overloaded"}}\n\n';
+const good = () => okResponse([gText('fine'), gEnd]);
+const two = ['gemini-flash-lite-latest', 'gemma-4-26b-a4b-it'];
+check('a reply that ends early with no text goes to the next model, and the lost connection is let go', async () => {
+  const r = await run([(url, init, log) => okResponse([], init.signal, log), good()]);
+  return r.error === null && r.result === false && same(sentModels(r.calls), two) && same(texts(r.events), ['fine']) && r.log.cancelled === true;
+});
+check('an error inside the stream or a plain error body, with no text, goes to the next model', async () => {
+  for (const lost of [gError, '{"error":{"message":"quota"}}', gError + 'data: [DONE]\n\n']) {
+    const r = await run([okResponse([lost]), good()]);
+    if (r.error !== null || !same(sentModels(r.calls), two) || !same(texts(r.events), ['fine'])) return false;
+  }
+  return true;
+});
+check('when the last model loses its reply too, its sentence is the answer', async () => {
+  const r = await run([okResponse([gError]), okResponse(['data: {"error":{"message":"still"}}\n\n'])]);
+  return r.calls.length === 2 && r.error === gemini.label + ' stopped the answer part way: still';
+});
+check('once any text is shown, no other model is asked', async () => {
+  for (const after of [[gError], []]) {
+    const r = await run([okResponse([gText('part'), ...after]), good()]);
+    if (r.calls.length !== 1 || r.error === null || !same(texts(r.events), ['part'])) return false;
+  }
+  return true;
+});
+check('a length limit or a safety stop with no text is not asked again, with or without an error beside it', async () => {
+  for (const chunks of [[gFinish('length')], [gFinish('content_filter')], [gError, gFinish('length')], [gError, gFinish('content_filter')]]) {
+    const r = await run([okResponse(chunks), good()]);
+    if (r.calls.length !== 1 || r.error === null) return false;
+  }
+  return true;
+});
+check('a finished reply with no text, and a connection that breaks while reading, end the run as on the desktop', async () => {
+  const empty = await run([okResponse([gEnd]), good()]);
+  const broken = await run([okResponse([() => Promise.reject(new TypeError('network error'))]), good()]);
+  return empty.calls.length === 1 && /no text/.test(empty.error) && broken.calls.length === 1 && /before it was complete/.test(broken.error);
+});
+check('Stop pressed as a lost reply ends does not start the next model', async () => {
+  const ctl = new AbortController();
+  const lost = { ok: true, status: 200, body: { getReader: () => ({ read: async () => { ctl.abort(); return { done: true }; }, cancel: async () => {} }) } };
+  const r = await run([lost, good()], { signal: ctl.signal });
+  return r.calls.length === 1 && r.result === true && r.error === null && same(r.events, [{ type: 'stopped' }]);
+});
+
 // ---------- hygiene ----------
 check('the key never appears in an event or an error', async () => {
   const runs = await Promise.all([
