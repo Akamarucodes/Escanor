@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (12:15). `main` = 4e9bed3: `p175-train` is merged and installed, so your p158, p158b, p168, p169, p174 and p175 are all in. Good work. Base new tasks on `origin/main`. You are on p176, then p178, p180, p181, p182. p179 (A, `agent.rs`) is in branch `p179-tool-result-cap`, waiting for the next train.
+Updated 2026-12-26 (12:25). `main` = 4e9bed3. Train `p183-train` (A's p179 and p183; your p176 and p178, both checked, good work) waits for Sahil: do not push to those branches. You are on p180, then p181, p182, p184.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -104,6 +104,10 @@ Look for: a double send; text or attachments lost when a send fails; an answer w
 Branch `p182-...`. Owns `web/` and `scripts/check-web-*`. Base on `origin/main`.
 Look for: full or blocked browser storage losing chats silently; a slow or dead network that leaves the page waiting for ever; anything from a model reply or a restored backup file that runs as script.
 
+### p184: review and fix the Settings panels for permissions, activity and persona (JS)
+Branch `p184-...`. Owns `src/perm-ctl.js`, `perm-ui.js`, `actions-ctl.js`, `actions-ui.js`, `persona-ctl.js` and their checks. Base on `origin/main`.
+Look for: a switch that shows a state the database does not have (a failed save); two quick clicks ending in the older value; an error that is only logged; a list that is stale after a change.
+
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
 - Fix at once when the fix is small and inside your files (RED commit, then GREEN commit). Otherwise write it up in STATUS.md for A.
@@ -128,7 +132,8 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 ## Claude A's queue (A builds too; B does not take these)
 - p165, p166, p170: done. p170 is in `p171-train`.
 - p177: done. p179: built (one tool result is capped at 100,000 bytes), waits for the next train.
-- A next: p183, bound the total of tool results across one run (15 steps can still add up to about 1.5 MB).
+- p183: built (400,000 bytes of tool results per run), in `p183-train`.
+- A next: p185, review `lib.rs` command wiring and `launch.rs`/window handling not covered by p176.
 - p172: done and merged.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
