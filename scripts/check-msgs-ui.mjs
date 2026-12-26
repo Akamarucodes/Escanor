@@ -199,6 +199,13 @@ check('Enter sends and Escape cancels; Shift+Enter is left to the box', () => {
   return g.sent.join() === 'q2' && g.cancelled === 1 && stopped === 1;
 });
 
+check('Escape that only drops a half typed word of an input method keeps the editor open (P191)', () => {
+  const g = opened(); const press = (ev) => g.input.listeners.keydown({ key: 'Escape', shiftKey: false, preventDefault() {}, ...ev });
+  press({ isComposing: true }); press({ keyCode: 229 });
+  const kept = g.cancelled; press({});
+  return kept === 0 && g.cancelled === 1;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

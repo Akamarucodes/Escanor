@@ -347,6 +347,39 @@ await checkTabs('one tab alone never gets a second chat: its own messages are co
   return same(saved(t.store), ['first: first / answer / second / answer 2 / third']);
 });
 
+// ---- P191: Retry and Edit change a chat without changing how many messages it has, so a count does not show that another tab changed it
+async function bothOpen({ store, tab }) {
+  const id = store.createChat('Notes'); store.addMessage(id, user('q')); store.addMessage(id, bot('a'));
+  const a = tab(), b = tab(); await a('load_state'); await b('load_state');
+  return { id, a, b };
+}
+await checkTabs('after one tab edits the question, the other tab\'s next message does not join that conversation', async (t) => {
+  const { id, a, b } = await bothOpen(t);
+  await b('replace_last', { chatId: id, question: 'q', msg: user('q edited') }); await reply(b, id, 'new a');
+  await send(a, id, 'more A'); await reply(a, id, 'answer A');
+  return same(saved(t.store), ['Notes: q / a / more A / answer A', 'Notes: q edited / new a']);
+});
+await checkTabs('a Retry in one tab does not overwrite the answer another tab got by its own Retry', async (t) => {
+  const { id, a, b } = await bothOpen(t);
+  await b('replace_last', { chatId: id, question: 'q', msg: bot('answer B') });
+  await a('replace_last', { chatId: id, question: 'q', msg: bot('answer A') });
+  return same(saved(t.store), ['Notes: q / answer A', 'Notes: q / answer B']);
+});
+await checkTabs('the copy a tab gets keeps the steps and the evidence of its messages', async (t) => {
+  const { id, a, b } = await bothOpen(t);
+  await b('replace_last', { chatId: id, question: 'q', msg: bot('answer B') });
+  await send(a, id, 'more A');
+  const copy = t.store.loadState().chats.find((c) => c.msgs.length === 3);
+  return !!copy && same(copy.msgs[1], bot('a'));
+});
+await checkTabs('one tab that retries and edits never gets a second chat', async (t) => {
+  const { id, a } = await bothOpen(t);
+  await a('replace_last', { chatId: id, question: 'q', msg: bot('again') });
+  await a('replace_last', { chatId: id, question: 'q', msg: user('q2') }); await reply(a, id, 'a2');
+  await a('replace_last', { chatId: id, question: 'q2', msg: bot('a3') }); await send(a, id, 'next');
+  return same(saved(t.store), ['Notes: q2 / a3 / next']);
+});
+
 // ---- P181: Retry and Edit
 check('replaceLast puts a new answer, or a new question, in the place of the end of a chat and nothing else', () => {
   const { store } = fresh(); const id = store.createChat('c');
