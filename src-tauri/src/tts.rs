@@ -493,6 +493,7 @@ impl Speaker {
         was_playing
     }
 
+    #[cfg(test)]
     pub fn is_playing(&self) -> bool {
         let mut slot = self.slot();
         let running = match slot.as_mut() {

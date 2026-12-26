@@ -24,7 +24,6 @@ mod toolpath;
 mod sandbox;
 mod sandbox_profile;
 mod stt;
-#[allow(dead_code)] // wired into the app in the next step
 mod tts;
 mod voice;
 mod voice_cmd;
