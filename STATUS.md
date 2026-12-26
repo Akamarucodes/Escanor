@@ -351,3 +351,18 @@ touched lib.rs (shared): the setup closure only. Also one new line in scripts/ch
 read, no other finding: launch.rs, chat.rs, the database open path in store.rs (a damaged or newer file is refused, not overwritten).
 not verified: on a Mac: that the dialog appears and is not covered by the splash (the windows are hidden first); a release build. A read-only
   database was not tried.
+
+## p178 READY
+branch: p178-map-overlay   tip: f524ba4679175d1c79f15f9883da25136658fce6   (from origin/main 4e9bed3; map-ctl.js, check-map-ctl.mjs)
+red: d14d3d701ba51cbb0b95279922dd9bf0375a1864 and d10927e32389cd95cb14e95d5d8020fab5d35bc4    green: f524ba4679175d1c79f15f9883da25136658fce6
+at red:   node scripts/check-map-ctl.mjs -> 5 check(s) failed (at d14d3d7), 6 check(s) failed (at d10927e)
+at green: node scripts/check-map-ctl.mjs -> all 79 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: The Skills map now says when saved analyses could not be loaded (it said none were saved) and when older ones are not shown, and keeps the
+  keyboard focus while deleting one.
+finding 1 (fixed): a failed load_analyses was only logged; the core panel said "No analyses are saved yet".
+finding 2 (fixed): every step of the delete question removed or disabled the focused button, so the keyboard focus fell to the body.
+finding 3 (fixed): the map shows 12 analyses; older ones could not be seen or deleted there and nothing said they existed.
+read, no other finding: overlay.js, map-engine.js, map-keys.js; the overlay's 1 s timer is cleared on done, failure and run end (run-ctl.js, p181).
+for p180 (from reading store.rs list_analyses, not yet reproduced): one unreadable card fails the whole list.
+checked: focus order with real key presses in headless Chrome (Linux). not verified: WKWebView on a Mac, VoiceOver.
