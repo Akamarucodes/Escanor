@@ -405,3 +405,17 @@ changed an existing check: "the signal is passed to fetch" asked for the very sa
 read, no other finding: a refused write (full or blocked storage) throws and nothing changes; damaged or newer data is refused, not overwritten;
   replies, titles and backup files are only ever shown as text, and restore accepts known fields only.
 not verified: no real provider and no real browser; the checks use a pretend fetch and a 40 ms limit.
+
+## p184 READY
+branch: p184-settings-panels   tip: f16dfda130bed2107bb2b428541b5ea31da48362   (from origin/main 6137aa1; perm-ctl.js, perm-ui.js, actions-ctl.js, actions-ui.js and their checks)
+red: 4727ca0b5c2dfd728f6a4b6bc886adfd5d38b48e    green: f16dfda130bed2107bb2b428541b5ea31da48362
+at red:   check-perm-ctl -> 4 check(s) failed; check-actions-ctl -> 3 check(s) failed; check-perm-ui -> 2 check(s) failed
+at green: check-perm-ctl all 13, check-actions-ctl all 17, check-perm-ui all 19 passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Settings now says when the permissions or the activity log could not be loaded, or a permission change could not be saved.
+finding (fixed): those failures were only logged; a Blocked switch whose save failed just flipped back.
+changed existing checks: the two "a failed load ... nothing is drawn" ones, and two that asked for the very same object after a failed change.
+for you (persona-ctl.js, not changed): a failed set_call_master puts the box back and only logs. Saying so needs a port from main.js, yours now.
+read, no other finding: quick clicks end in the newer value (the persona switch sends one save at a time; the other commands are synchronous Tauri
+  commands, read not measured), and both lists reload each time Settings opens.
+not verified: not tried in the app.
