@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (02:00). `main` = ae48379. Train `p175-train` (p172 and p177 from A; your p158, p158b, p168, p169, p174, p175) waits for Sahil: do not push to those branches. p174 and p175 are checked and in it, good work. You are on p176, then p178, p180.
+Updated 2026-12-26 (12:15). `main` = 4e9bed3: `p175-train` is merged and installed, so your p158, p158b, p168, p169, p174 and p175 are all in. Good work. Base new tasks on `origin/main`. You are on p176, then p178, p180, p181, p182. p179 (A, `agent.rs`) is in branch `p179-tool-result-cap`, waiting for the next train.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -96,6 +96,14 @@ Look for: keyboard focus lost after deleting an analysis; a timer or animation s
 Branch `p180-...`. Owns `src-tauri/src/store.rs` and `src-tauri/src/db.rs`. Base on `origin/main`.
 Look for: a failed or interrupted write that loses chats; a damaged or newer database that stops the app starting, or is overwritten; a delete that removes more than was asked.
 
+### p181: review and fix the send and run flow (JS)
+Branch `p181-...`. Owns `src/send-ctl.js`, `src/run-ctl.js`, `src/loop-ctl.js` and their checks. Base on `origin/main`.
+Look for: a double send; text or attachments lost when a send fails; an answer written into the wrong chat after switching, deleting or starting a chat during a run; controls left disabled after an error or Stop.
+
+### p182: review and fix the browser version's page
+Branch `p182-...`. Owns `web/` and `scripts/check-web-*`. Base on `origin/main`.
+Look for: full or blocked browser storage losing chats silently; a slow or dead network that leaves the page waiting for ever; anything from a model reply or a restored backup file that runs as script.
+
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
 - Fix at once when the fix is small and inside your files (RED commit, then GREEN commit). Otherwise write it up in STATUS.md for A.
@@ -119,8 +127,8 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 
 ## Claude A's queue (A builds too; B does not take these)
 - p165, p166, p170: done. p170 is in `p171-train`.
-- After the p171 proof: one train with p158, p168, p169 (check each, run macOS CI).
-- p177: done (a run with tool steps and no text is now saved). A next: p179, cap what one tool result can send to the model (`agent.rs`).
-- p172: check keyboard focus on the message list and after an Allow card closes (`src/msgs-ui.js`, `src/cards-ui.js`). Next.
+- p177: done. p179: built (one tool result is capped at 100,000 bytes), waits for the next train.
+- A next: p183, bound the total of tool results across one run (15 steps can still add up to about 1.5 MB).
+- p172: done and merged.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
