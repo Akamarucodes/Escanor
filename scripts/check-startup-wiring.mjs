@@ -13,6 +13,7 @@ const code = startup.split('#[cfg(test)]')[0]; // the part that ships, without t
 const checks = [
   ['lib.rs declares mod startup', /^mod startup;/m.test(lib)],
   ['lib.rs: a failure to open the database becomes startup::database_failure_message(&e, &db_path) (error, then file path and advice)', /Store::open_file\(&db_path\)\.map_err\(\|e\| startup::database_failure_message\(&e, &db_path\)\)\?/.test(lib)],
+  ['lib.rs: setup never hands its error to Tauri (Tauri panics on it): it goes through startup::setup_or_quit to startup::quit_with', /startup::setup_or_quit\(\w+, \|message\| startup::quit_with\(app\.handle\(\), message\)\)\s*\}\)\s*\.invoke_handler/.test(lib)],
   ['lib.rs: a failure of the app run is shown with startup::report(startup::TITLE, ...) and the process exits with code 1', /startup::report\(startup::TITLE, &e\.to_string\(\)\)/.test(lib) && /std::process::exit\(1\)/.test(lib)],
   ['lib.rs: the panicking .expect("error while running tauri application") is gone (release builds abort on panic, which gives a crash report and no message)', !/expect\("error while running tauri application"\)/.test(lib)],
   ['startup.rs: report prints to stderr and shows the dialog through osascript, ignoring a failure to start it', /eprintln!/.test(code) && /Command::new\("osascript"\)/.test(code) && /let _ = Command::new\("osascript"\)/.test(code)],
