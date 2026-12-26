@@ -5,6 +5,7 @@
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
+use tauri::{AppHandle, Manager};
 
 pub const TITLE: &str = "Escanor could not start";
 
@@ -38,9 +39,28 @@ pub fn report(title: &str, message: &str) {
     let _ = Command::new("osascript").arg("-e").arg(dialog_script(title, message)).status();
 }
 
-/// What the setup step of the app hands back to Tauri.
-pub fn setup_or_quit(result: Result<(), Box<dyn Error>>, _quit: impl FnOnce(String)) -> Result<(), Box<dyn Error>> {
-    result
+/// What the setup step of the app hands back to Tauri: never an error. Tauri 2 runs `setup` inside its event loop and
+/// panics on an error, and a release build aborts on a panic, so the failure goes to `quit` and the loop goes on.
+pub fn setup_or_quit(result: Result<(), Box<dyn Error>>, quit: impl FnOnce(String)) -> Result<(), Box<dyn Error>> {
+    if let Err(e) = result {
+        quit(e.to_string());
+    }
+    Ok(())
+}
+
+/// Shows why Escanor could not start, then ends the process with code 1. The windows are hidden first (the splash is
+/// always on top and could cover the dialog), and the dialog waits on its own thread so that the event loop keeps
+/// running and the hidden windows leave the screen.
+pub fn quit_with(app: &AppHandle, message: String) {
+    for window in app.webview_windows().values() {
+        if let Err(e) = window.hide() {
+            eprintln!("escanor: could not hide a window: {e}");
+        }
+    }
+    std::thread::spawn(move || {
+        report(TITLE, &message);
+        std::process::exit(1);
+    });
 }
 
 #[cfg(test)]

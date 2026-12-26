@@ -37,24 +37,28 @@ pub fn run() {
         .plugin(navguard::plugin())
         .setup(|app| {
             use tauri::Manager;
-            let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            keystore::use_key_folder(dir.join("keys"));
-            let leftovers = rea::remove_leftover_stdout_files(&dir.join("analyses"));
-            if leftovers > 0 {
-                eprintln!("escanor: removed {leftovers} leftover REA output file(s) from the analyses folder");
-            }
-            let db_path = dir.join("escanor.db");
-            let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
-            app.manage(std::sync::Mutex::new(store));
-            app.manage(std::sync::Arc::new(approval::Approvals::new()));
-            app.manage(std::sync::Arc::new(grants::ChatGrants::new()));
-            app.manage(std::sync::Arc::new(stop::Runs::new()));
-            app.manage(tts::Speaker::new());
-            app.manage(std::sync::Arc::new(live_cmd::LiveSessions::new()));
-            app.manage(voice_setup::SetupLock::new());
-            launch::start(app.handle());
-            Ok(())
+            // An error returned to Tauri from here is a panic inside its event loop, so it is handled here (see startup.rs).
+            let opened = (|| -> Result<(), Box<dyn std::error::Error>> {
+                let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+                keystore::use_key_folder(dir.join("keys"));
+                let leftovers = rea::remove_leftover_stdout_files(&dir.join("analyses"));
+                if leftovers > 0 {
+                    eprintln!("escanor: removed {leftovers} leftover REA output file(s) from the analyses folder");
+                }
+                let db_path = dir.join("escanor.db");
+                let store = store::Store::open_file(&db_path).map_err(|e| startup::database_failure_message(&e, &db_path))?;
+                app.manage(std::sync::Mutex::new(store));
+                app.manage(std::sync::Arc::new(approval::Approvals::new()));
+                app.manage(std::sync::Arc::new(grants::ChatGrants::new()));
+                app.manage(std::sync::Arc::new(stop::Runs::new()));
+                app.manage(tts::Speaker::new());
+                app.manage(std::sync::Arc::new(live_cmd::LiveSessions::new()));
+                app.manage(voice_setup::SetupLock::new());
+                launch::start(app.handle());
+                Ok(())
+            })();
+            startup::setup_or_quit(opened, |message| startup::quit_with(app.handle(), message))
         })
         .invoke_handler(tauri::generate_handler![
             store::load_state,
