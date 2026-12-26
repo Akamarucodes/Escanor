@@ -2555,13 +2555,14 @@ mod cut_off_reply_tests {
     const TEXT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello, how\"},\"index\":0}]}\n\n";
     const STOP: &str = "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}]}\n\ndata: [DONE]\n\n";
 
-    /// A server that answers 200 with `body` and then closes the connection cleanly, as a finished response.
-    fn closing_server(body: String) -> &'static str {
+    /// A server that answers 200 with the next of `bodies` (the last one repeats) and then closes the connection cleanly, as a finished response.
+    fn closing_server(bodies: Vec<String>) -> &'static str {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
         std::thread::spawn(move || {
             use std::io::{Read, Write};
-            for stream in listener.incoming() {
+            for (nth, stream) in listener.incoming().enumerate() {
+                let body = &bodies[nth.min(bodies.len() - 1)];
                 if let Ok(mut s) = stream {
                     let mut data = Vec::new();
                     let mut buf = [0u8; 4096];
@@ -2587,7 +2588,12 @@ mod cut_off_reply_tests {
     }
 
     fn ask(body: String) -> (Result<Vec<Value>, String>, String) {
-        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: closing_server(body), account: "test-account", models: &["model-a", "model-b"], smart_model: None, image_model: None, key_hint: "" }));
+        ask_each(vec![body])
+    }
+
+    /// Like `ask`, with a different answer for each request: the first goes to model-a, the second to model-b.
+    fn ask_each(bodies: Vec<String>) -> (Result<Vec<Value>, String>, String) {
+        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: closing_server(bodies), account: "test-account", models: &["model-a", "model-b"], smart_model: None, image_model: None, key_hint: "" }));
         let waits = Waits { connect: Duration::from_secs(2), read: Duration::from_secs(5) };
         let messages = vec![serde_json::json!({"role": "user", "content": "hi"})];
         let mut shown = String::new();
@@ -2648,6 +2654,51 @@ mod cut_off_reply_tests {
         let (result, shown) = ask(format!("{TEXT}data: {{\"choices\":[{{\"delta\":{{\"content\":\" are you\"}},\"finish_reason\":\"stop\"}}]}}"));
         assert_eq!(result, Ok(Vec::new()));
         assert_eq!(shown, "Hello, how are you");
+    }
+
+    // P192: a reply that dies before anything is shown is asked of the next model, as a refused request already is.
+    const CALL: &str = "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"id\":\"c1\",\"type\":\"function\",\"function\":{\"name\":\"get_time\",\"arguments\":\"{}\"}}]},\"index\":0}]}\n\n";
+
+    fn second_model_answers(first: &str) {
+        let (result, shown) = ask_each(vec![first.to_string(), format!("{TEXT}{STOP}")]);
+        assert_eq!(result, Ok(Vec::new()));
+        assert_eq!(shown, "Hello, how");
+    }
+
+    #[test]
+    fn a_reply_that_ends_before_anything_is_shown_is_asked_of_the_next_model() {
+        second_model_answers("");
+    }
+
+    #[test]
+    fn an_error_inside_the_reply_before_any_text_is_asked_of_the_next_model() {
+        second_model_answers("data: {\"error\":{\"message\":\"overloaded\"}}\n\n");
+    }
+
+    #[test]
+    fn an_empty_piece_of_text_does_not_count_as_shown() {
+        second_model_answers("data: {\"choices\":[{\"delta\":{\"content\":\"\"},\"index\":0}]}\n\n");
+    }
+
+    #[test]
+    fn a_tool_call_from_the_abandoned_reply_is_dropped() {
+        second_model_answers(CALL);
+    }
+
+    #[test]
+    fn when_every_model_ends_early_the_last_one_is_named() {
+        let (result, shown) = ask_each(vec![String::new()]);
+        assert_eq!(result, Err("model-b: the reply ended before it was complete".to_string()));
+        assert_eq!(shown, "");
+    }
+
+    #[test]
+    fn a_reply_stopped_by_the_length_limit_or_the_filter_is_not_asked_again() {
+        for (reason, problem) in [("length", "the reply was cut off at its length limit"), ("content_filter", "the reply was stopped by the service's safety filter")] {
+            let end = format!("data: {{\"choices\":[{{\"delta\":{{}},\"finish_reason\":\"{reason}\",\"index\":0}}]}}\n\ndata: [DONE]\n\n");
+            let (result, _) = ask_each(vec![end, format!("{TEXT}{STOP}")]);
+            assert_eq!(result, Err(format!("model-a: {problem}")));
+        }
     }
 }
 
