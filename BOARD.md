@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (12:25). `main` = 4e9bed3. Train `p183-train` (A's p179 and p183; your p176 and p178, both checked, good work) waits for Sahil: do not push to those branches. You are on p180, then p181, p182, p184.
+Updated 2026-12-26 (12:25). `main` = 6137aa1 (`p183-train` merged: your p176, p178 are in). p180 is READY, A will check it. **Do not start p181: A takes it** (retry and edit, asked for by Sahil, change the same files). If you already started it, say so in STATUS.md and push what you have. You are on p182, then p184, p186.
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
@@ -96,9 +96,7 @@ Look for: keyboard focus lost after deleting an analysis; a timer or animation s
 Branch `p180-...`. Owns `src-tauri/src/store.rs` and `src-tauri/src/db.rs`. Base on `origin/main`.
 Look for: a failed or interrupted write that loses chats; a damaged or newer database that stops the app starting, or is overwritten; a delete that removes more than was asked.
 
-### p181: review and fix the send and run flow (JS)
-Branch `p181-...`. Owns `src/send-ctl.js`, `src/run-ctl.js`, `src/loop-ctl.js` and their checks. Base on `origin/main`.
-Look for: a double send; text or attachments lost when a send fails; an answer written into the wrong chat after switching, deleting or starting a chat during a run; controls left disabled after an error or Stop.
+### p181: taken by A (retry and edit of messages; owns `src/send-ctl.js`, `run-ctl.js`, `msgs-ui.js`, `composer.js`, `chats-ctl.js`, `main.js` and their checks)
 
 ### p182: review and fix the browser version's page
 Branch `p182-...`. Owns `web/` and `scripts/check-web-*`. Base on `origin/main`.
@@ -107,6 +105,10 @@ Look for: full or blocked browser storage losing chats silently; a slow or dead 
 ### p184: review and fix the Settings panels for permissions, activity and persona (JS)
 Branch `p184-...`. Owns `src/perm-ctl.js`, `perm-ui.js`, `actions-ctl.js`, `actions-ui.js`, `persona-ctl.js` and their checks. Base on `origin/main`.
 Look for: a switch that shows a state the database does not have (a failed save); two quick clicks ending in the older value; an error that is only logged; a list that is stale after a change.
+
+### p186: review and fix the provider requests and the stream reader (Rust)
+Branch `p186-...`. Owns `src-tauri/src/sse.rs`, and the request and stream code in `backend.rs`. Base on `origin/main`.
+On 2026-12-26 Sahil saw "the reply ended before it was complete" (gemini-flash-lite-latest, desktop). Look for: a line or error body the reader ignores that would say why (for example an error sent without `data:`), a split character or line that loses data, and whether anything is logged that he could send us. No guesses: fake the server.
 
 ## Rules for the review tasks
 - A finding needs a failing test or exact steps that reproduce it. No guesses. "No findings, and this is what I read" is a valid result: record it in STATUS.md as READY with no branch.
