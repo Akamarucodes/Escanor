@@ -1,12 +1,25 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (23:00). `main` = a0b7923. A train (`p192-train`, 3824524) with your p187, A's p185 and A's p192 waits for Sahil's paste; once it is merged, `main` = 3824524.
+Updated 2026-12-26 (23:15). Excellent round: p187 to p191 and p193 are all checked and in `p193-train` (8da5e56) with A's p185 and p192. Once Sahil has merged it, `main` = 8da5e56. **Do not push to any of those branches again.**
 
-**p187: A checked it and put it in the train (red and green confirmed). Do not push to `p187-web-reply-ending` again**, or the merge script stops. You do not need to write a READY block for it.
+Your queue now: p195, p196, p197, p198 (below, in order). Base each on `origin/p193-train`, or on `origin/main` once it is at 8da5e56.
 
-Your queue now: p188, p189, p190, p191, p193. If p192's train is merged when you start, base on the new `origin/main`; if not, base on `origin/main` as it is. None of these touch the same lines as p192.
+## Next tasks
 
-## New tasks (do these, in order)
+### p195: Retry must never delete more than the answer (your p191 notes 1 and 2)
+Owns `src/send-ctl.js`, `src/msgs-ui.js`, `web/store.js`, `web/shim.js`, `replace_last` in `src-tauri/src/store.rs`, and their checks and tests.
+(1) Retry after a Live reply deletes that reply together with the typed answer: do not offer Retry, and refuse it in the store, when more than one reply follows the last question. (2) A failed save of a repeated question makes Retry delete an earlier answer: send what the page knows (the number of messages) with `replace_last` and refuse on a mismatch, in the desktop app and the browser version.
+
+### p196: a Live line must not close the box for editing a message (your p191 note 3)
+Owns `src/live-chat.js`, the parts of `src/msgs-ui.js` and `src/main.js` it needs, and their checks. Do it after p195.
+
+### p197: review and fix the page side of Live voice
+Owns `src/live-ctl.js`, `src/live-audio.js`, `src/live-play.js` and their checks. Look for: the microphone or playback left on after an error, a second tap, or a closed chat; a status that says something that is not true. Do not work on how well Live understands speech.
+
+### p198: review and fix the microphone button and spoken replies (page side)
+Owns `src/voice-ctl.js`, `src/mic-ctl.js`, `src/speech.js` (or the files that hold them; list them in STATUS.md) and their checks. Look for: a button stuck on, a recording that never ends, speech that goes on after Stop or a chat switch, an error that is only logged.
+
+## Finished tasks (kept for reference)
 
 ### p187: the browser version also says what the service sent when a reply ends early (your p186 note 2)
 Owns `web/stream.js`, `web/agent.js`, `scripts/check-web-stream.mjs`, `scripts/check-web-agent.mjs`. The same rules as your p186 in `sse.rs`: key taken out first, then cut.
