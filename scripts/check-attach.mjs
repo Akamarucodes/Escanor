@@ -123,7 +123,7 @@ const checks = [
   ['styles.css: chips inside a sent message are styled', /\.msg\.user \.att-chip/.test(css) || /\.msg \.att-chip/.test(css)],
   // main.js
   ['msgs-ui.js and send-ctl.js: import the helpers they use from attach.js (reading and adding files moved to attach-ctl.js in P68, sending to send-ctl.js in P115, drawing messages to msgs-ui.js in P116); main.js imports nothing from it', ['splitMessage', 'chipText'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(msgsUi)) && ['formatMessage', 'buildHistory', 'titleSource'].every((n) => new RegExp('import\\s*\\{[^}]*\\b' + n + '\\b[^}]*\\}\\s*from\\s*"\\./attach\\.js"').test(sendCtl)) && !/from\s*"\.\/attach\.js"/.test(main)],
-  ['send-ctl.js: send builds the message with formatMessage and can send files with no typed text', /function send\(text\) \{[\s\S]{0,300}!text && !atts\.length/.test(sendCtl) && /formatMessage\(text, atts\)/.test(sendCtl)],
+  ['send-ctl.js: send builds the message with formatMessage and can send files with no typed text', /function send\(text, opts\) \{[\s\S]{0,300}!text && !atts\.length/.test(sendCtl) && /formatMessage\(text, atts\)/.test(sendCtl)],
   ['send-ctl.js: send uses titleSource for a new chat title', /titleSource\(text, atts\)/.test(sendCtl)],
   ['send-ctl.js: the model history comes from buildHistory so old files collapse', /var history = buildHistory\(c\.msgs\)/.test(sendCtl) && !/var history = c\.msgs\.map/.test(sendCtl)],
   ['msgs-ui.js: a sent user message shows the typed text and a chip per file, not the file body', /splitMessage\(m\.t\)/.test(msgsUi) && /att-chip/.test(msgsUi)],

@@ -1,5 +1,5 @@
 /* Sending a message (P115): everything between pressing Send and the start of the run, kept out of main.js so it can be tested.
-   createSender(o) returns { send(text), retry(), edit(text) }. send ignores a call while an answer is being made or a chosen file is still being read,
+   createSender(o) returns { send(text, opts), retry(), edit(text) }. send ignores a call while an answer is being made or a chosen file is still being read,
    and one with nothing to send; it switches to the chat view, finds the open chat (the status line says so when there is none),
    locks the chat, clears the orb and cuts off speech and a mic take, puts the message (typed text and files) in the chat and asks
    the app to keep it, adds the reply box, builds the run and starts chat_agent. Everything it needs comes in as an argument:
@@ -27,6 +27,8 @@
    A retry takes the earlier answer off the page, but the saved one is replaced only when a new answer arrives; when none does,
    or only half of one in the place of a whole one, the earlier answer is put back.
      addActions(el)            puts Retry and Edit message under a finished reply
+   send empties the message box; send(text, { keepDraft: true }) leaves it as it is, for text that did not come from the box
+   (a suggestion chip, P189).
    If something inside a send throws, the chat is given back and the status line says COULD NOT SEND with the reason (before, the
    lock stayed on and every later Send did nothing). */
 
@@ -112,7 +114,7 @@ export function createSender(o) {
       .catch(function (err) { job.reason = failureReason(err); run.fail(err); });
   }
 
-  function send(text) {
+  function send(text, opts) {
     text = (text || "").trim();
     if (o.busy() || !o.attach.ready()) return;
     var atts = o.attach.list();
@@ -128,7 +130,7 @@ export function createSender(o) {
       c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) });
       o.renderMessages();
       keep("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }, function () { return job.el; }, "your message");
-      o.composer.clear();
+      if (!opts || opts.keepDraft !== true) o.composer.clear();
       answer(job, text);
     });
   }

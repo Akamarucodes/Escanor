@@ -353,7 +353,7 @@ import { createLiveChat } from "./live-chat.js";
   applyRail($("app"), $("brandToggle"), readCollapsed(railStorage()));
   $("brandToggle").addEventListener("click", function () { toggleRail($("app"), $("brandToggle"), railStorage(), railIsNarrow()); });
   $("railToggle").addEventListener("click", function () { toggleRail($("app"), $("brandToggle"), railStorage(), true); });
-  Array.prototype.forEach.call(document.querySelectorAll("#chips .chip"), function (b) { b.addEventListener("click", function () { send(b.textContent); }); });
+  Array.prototype.forEach.call(document.querySelectorAll("#chips .chip"), function (b) { b.addEventListener("click", function () { sender.send(b.textContent, { keepDraft: true }); }); });
 
   /* The animation loop: a frame for the orb (or the map), the typed status line and the brand orb. The logic is in loop-ctl.js. */
   var loopCtl = createLoop({
