@@ -263,6 +263,12 @@ impl StreamDecoder {
         self.push(b"\n")
     }
 
+    /// False when the reply was ended on purpose (its length limit, the safety filter): asking another model is for
+    /// a reply that was lost, not for one that was refused or too long.
+    pub fn may_ask_again(&self) -> bool {
+        !self.cut_short && !self.filtered
+    }
+
     /// What was wrong with how the reply ended, or None when it ended properly.
     pub fn ending_problem(&self) -> Option<String> {
         if let Some(message) = &self.error {

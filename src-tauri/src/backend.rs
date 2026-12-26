@@ -483,8 +483,9 @@ fn headers_for(provider: &Provider, store: Option<&Mutex<Store>>) -> Vec<(&'stat
 
 /// One streamed model call to `provider`. The models come from `models_for` (a hard task starts with the smart model)
 /// and the next one is tried when a request fails with a status `should_try_next_model` accepts, before any answer
-/// arrives. Each failure and the model that answered are logged to stderr. Stop ends the call at once, also while an
-/// answer is arriving.
+/// arrives. The next one is also tried when a reply ends early or carries an error before any text was shown; none of
+/// its tool calls has run. Each failure and the model that answered are logged to stderr. Stop ends the call at once,
+/// also while an answer is arriving.
 async fn complete_async(
     stop: &StopFlag,
     provider: &Provider,
@@ -558,6 +559,12 @@ async fn complete_with_waits(
         }
         let mut decoder = StreamDecoder::hiding(key);
         let mut stream = response.bytes_stream();
+        /* once any text is on screen, another model must not start: its answer would be glued to this half */
+        let mut shown = false;
+        let mut show = |piece: &str| {
+            shown |= !piece.is_empty();
+            on_text(piece);
+        };
         while let Some(chunk) = stream.next().await {
             let bytes = chunk.map_err(|e| {
                 let message = if e.is_timeout() {
@@ -569,16 +576,20 @@ async fn complete_with_waits(
                 message
             })?;
             for piece in decoder.push(&bytes) {
-                on_text(&piece);
+                show(&piece);
             }
         }
         for piece in decoder.finish() {
-            on_text(&piece);
+            show(&piece);
         }
         /* the connection ending is not the reply ending: a cut off reply is an error, and none of its tool calls runs */
         if let Some(problem) = decoder.ending_problem() {
             let message = format!("{model}: {problem}");
             eprintln!("escanor: {message}");
+            if !shown && decoder.may_ask_again() {
+                last_error = message;
+                continue;
+            }
             return Err(message);
         }
         let calls = decoder.take_tool_calls();
