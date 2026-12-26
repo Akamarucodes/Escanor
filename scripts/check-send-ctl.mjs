@@ -305,6 +305,19 @@ await check('when a sent message has its answer, Retry and Edit are offered unde
   return s.log.includes('addActions') && s.seen.actionsOn === s.msgs.children[0];
 });
 
+// ---- P189: a suggestion chip sends its own text, not the message box, so a draft in the box stays
+await check('send(text, { keepDraft: true }) does not empty the message box, and does everything else as a normal send', () => {
+  const s = setup(); s.send('chip words', { keepDraft: true });
+  return same(s.log.map((x) => x.split(':')[0]), NORMAL_ORDER.filter((x) => x !== 'composer.clear').map((x) => x.split(':')[0])) && s.chat.msgs[0].t === 'chip words';
+});
+await check('only keepDraft: true keeps the box: an empty options object or another value empties it as before', () => {
+  return [{}, { keepDraft: false }, { keepDraft: 'yes' }, null].every((opts) => { const s = setup(); s.send('x', opts); return s.log.includes('composer.clear'); });
+});
+await check('Retry and Edit still leave the message box alone', async () => {
+  const a = setup({ msgs: asked() }), b = setup({ msgs: asked() }); a.ctl.retry(); b.ctl.edit('q2'); await settle();
+  return !a.log.includes('composer.clear') && !b.log.includes('composer.clear') && a.log.includes('chat_agent') && b.log.includes('chat_agent');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

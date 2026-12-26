@@ -20,6 +20,7 @@ const code = stripComments(ctl);
 const checks = [
   ['main.js imports createSender from ./send-ctl.js', /import\s*\{\s*createSender\s*\}\s*from\s*"\.\/send-ctl\.js";/.test(main)],
   ['main.js: send is one line that hands the text to the sender', /function send\(text\) \{ return sender\.send\(text\); \}/.test(main)],
+  ['main.js: a suggestion chip sends its text and keeps what is typed in the message box (P189)', /querySelectorAll\("#chips \.chip"\), function \(b\) \{ b\.addEventListener\("click", function \(\) \{ sender\.send\(b\.textContent, \{ keepDraft: true \}\); \}\); \}\);/.test(main)],
   ['main.js builds the sender after the files tray and before the form and the message box can call send', open > at('var attachCtl = createAttach({') && open < at('$("form").addEventListener("submit"')],
   ['main.js gives the sender the busy flag, the files tray, the chats, the view and the Stop button', /busy: function \(\) \{ return busy; \},\s*setBusy: function \(on\) \{ busy = on; \},/.test(block) && /attach: attachCtl,/.test(block) && /chats: chatsCtl,/.test(block) && /view: function \(\) \{ return view; \},\s*setView: function \(v\) \{ setView\(v\); \},/.test(block) && /stop: stopCtl,/.test(block)],
   ['main.js gives the sender the status line, the orb clear, the speech stop and the mic cancel', /\n    setStatus: setStatus,\s*clearActivity: clearOrbActivity,\s*stopSpeech: stopSpeech,\s*cancelMic: function \(\) \{ micCtl\.cancel\(\); \},/.test(block)],
