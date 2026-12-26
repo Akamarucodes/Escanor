@@ -273,8 +273,8 @@ check('no piece of the key is left when the 200 character cut would fall inside 
 });
 check('an error inside the stream that repeats the key is shown without it, also at the 200 character cut', async () => {
   const bad = (text) => 'data: ' + JSON.stringify({ error: { message: text } }) + '\n\n';
-  const near = await run([okResponse([bad('key ' + KEY + ' refused')])]);
-  const far = await run([okResponse([bad('x'.repeat(193) + KEY + ' tail')])]);
+  const near = await run([() => okResponse([bad('key ' + KEY + ' refused')])]);
+  const far = await run([() => okResponse([bad('x'.repeat(193) + KEY + ' tail')])]);
   return near.error === gemini.label + ' stopped the answer part way: key [key] refused' && far.error !== null && !far.error.includes(KEY.slice(0, 6));
 });
 check('Stop while the text of a refusal is still arriving ends the run as stopped, not with that error', async () => {

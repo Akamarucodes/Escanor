@@ -6,7 +6,9 @@
      callMaster                   the Settings switch (false drops the form of address "master")
      onEvent(event)               receives the events
      fetch, signal                the network and the Stop switch (an AbortSignal); fetch defaults to the page's own
-   The models of the provider are tried in order: the next one for 429, 5xx, 400 and 404, never for a rejected key (web/chat.js). A reply that fails part
+   The models of the provider are tried in order: the next one for 429, 5xx, 400 and 404, never for a rejected key (web/chat.js). The next model is also
+   asked when a reply ends early or carries an error before any text was given, as in the desktop app; not after a length limit or a safety stop, and not
+   when the connection breaks while it is read. A reply that fails part
    way keeps the pieces already given as events; the window saves them marked incomplete. As in the desktop app, nothing is waited for longer than
    SILENCE_MS: the answer's start (then the next model is tried) and each piece of it (waitMs changes the limit). Nothing here has been run against a real provider from a
    browser: scripts/check-web-agent.mjs uses a pretend fetch. */
@@ -21,6 +23,8 @@ function isAbort(e) { return !!e && e.name === "AbortError"; }
    src-tauri/src/backend.rs). It is not a limit on the whole answer. */
 export const SILENCE_MS = 60000;
 var SILENT = {};
+/* readAnswer's answer when the reply was lost before any text and another model is left */
+var AGAIN = {};
 function within(promise, ms) {
   var timer;
   var late = new Promise(function (_, reject) { timer = setTimeout(function () { reject(SILENT); }, ms); });
@@ -80,13 +84,16 @@ export async function chatAgent(o) {
       if (shouldTryNextModel(response.status) && i < models.length - 1) continue;
       throw new Error(failure);
     }
-    return readAnswer(o, response, label, key, call, waitMs);
+    var outcome = await readAnswer(o, response, label, key, call, waitMs, i < models.length - 1);
+    if (outcome !== AGAIN) return outcome;
+    if (wasStopped()) return stopped();
   }
   throw new Error(label + " has no model to try.");
 }
 
-/* Reads one streamed answer to its end. Returns true when it was stopped, false when it finished; throws a sentence when it did not finish well. */
-async function readAnswer(o, response, label, key, call, waitMs) {
+/* Reads one streamed answer to its end. Returns true when it was stopped, false when it finished, AGAIN when `more` models are left and this reply was lost
+   before any text; otherwise throws a sentence when it did not finish well. */
+async function readAnswer(o, response, label, key, call, waitMs, more) {
   var signal = o.signal, reader = createStreamReader(o.provider.id, key), body = response.body.getReader(), any = false;
   function give(pieces) { pieces.forEach(function (t) { any = true; o.onEvent({ type: "text", text: t }); }); }
   try {
@@ -112,6 +119,11 @@ async function readAnswer(o, response, label, key, call, waitMs) {
     problem = label + " stopped sending the answer before it was complete. Try again." + (also === null ? "" : " The service also sent: " + also);
   }
   else if (!any) problem = label + " sent an answer with no text in it. Try again.";
-  if (problem !== null) { release(body); throw new Error(problem); }
+  if (problem !== null) {
+    release(body);
+    var lost = !reader.cutShort() && !reader.blocked() && (failure !== null || !reader.done());
+    if (more && !any && lost) return AGAIN;
+    throw new Error(problem);
+  }
   return false;
 }
