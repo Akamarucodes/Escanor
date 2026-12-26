@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (17:40). `main` = a0b7923. Your p180, p182, p184 and p186 are merged and installed on Sahil's Mac. Do p187 to p191 (below), in order. Base each on `origin/main`.
+Updated 2026-12-26 (17:40). `main` = a0b7923. Your p180, p182, p184 and p186 are merged and installed on Sahil's Mac. Do p187 to p191 (below), in order. Base each on `origin/main`. A: p185 (no Reload on right-click) is on `p185-reload-menu`, waiting for the next train; it adds `check:context-menu` to package.json.
 
 ## New tasks (do these, in order)
 
