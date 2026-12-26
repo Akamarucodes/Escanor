@@ -11,6 +11,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 ### Fixed
 
 - Right-clicking empty space no longer offers Reload, which threw away the page while an answer or a Live conversation went on unseen. Text boxes and selected text keep their menu.
+- When a reply is lost before any text is shown (it ends early, or carries an error), the desktop app now asks the next model, when the provider has one, instead of stopping.
+- In the browser version too, a reply that ends before it is complete now says what the service sent about it, if it sent anything.
 - When a reply ends before it is complete, the message now says what the service sent about it, if it sent anything.
 - The browser version no longer waits for ever on a silent network: after 60 seconds with nothing it tries the next model or says so.
 - Settings now says when the permissions or the activity log could not be loaded, or a permission change could not be saved.
