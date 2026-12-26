@@ -1,6 +1,6 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (17:15). `main` = 6137aa1. Your p180, p182, p184 and p186 are checked by A and are in `p181-train` (a0b7923) with A's p181 (Retry and Edit message), waiting for Sahil to run the merge. Good work. Your next tasks: p187, p188, p189, p190 (below). Base each on `origin/p181-train` until main moves.
+Updated 2026-12-26 (17:40). `main` = a0b7923. Your p180, p182, p184 and p186 are merged and installed on Sahil's Mac. Do p187 to p191 (below), in order. Base each on `origin/main`.
 
 ## New tasks (do these, in order)
 
@@ -15,6 +15,10 @@ Owns `src/send-ctl.js`, the one `send(chipText)` call in `src/main.js`, and thei
 
 ### p190: after Live voice ends, the Retry and Edit message row only shows after the chat is redrawn (from reading only, check it first)
 Owns `src/live-ctl.js`, the `lock:` line in `src/main.js`, and their checks. No redraw may remove anything Live put on the page that is not saved.
+
+### p191: review and fix Retry and Edit message (A's p181; a second pair of eyes)
+Do this after p189 and p190. Owns `src/send-ctl.js`, `src/msgs-ui.js`, `web/store.js`, `web/shim.js`, `replace_last` in `src-tauri/src/store.rs`, and their checks.
+Look for: a saved message lost or doubled (Stop, a failed save, two tabs, switching chats while an edit is being saved), an edit of a message with pictures after a restart, Retry after a Live voice conversation, and keyboard use. A finding needs a failing test first.
 
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
@@ -111,7 +115,7 @@ Look for: keyboard focus lost after deleting an analysis; a timer or animation s
 Branch `p180-...`. Owns `src-tauri/src/store.rs` and `src-tauri/src/db.rs`. Base on `origin/main`.
 Look for: a failed or interrupted write that loses chats; a damaged or newer database that stops the app starting, or is overwritten; a delete that removes more than was asked.
 
-### p181: taken by A (retry and edit of messages; owns `src/send-ctl.js`, `run-ctl.js`, `msgs-ui.js`, `composer.js`, `chats-ctl.js`, `main.js` and their checks)
+### p181: done by A, merged (retry and edit of messages; owns `src/send-ctl.js`, `run-ctl.js`, `msgs-ui.js`, `composer.js`, `chats-ctl.js`, `main.js` and their checks)
 
 ### p182: review and fix the browser version's page
 Branch `p182-...`. Owns `web/` and `scripts/check-web-*`. Base on `origin/main`.
