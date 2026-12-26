@@ -330,7 +330,8 @@ import { createLiveChat } from "./live-chat.js";
   var personaCtl = createPersona({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     box: { get: function () { return $("personaMaster").checked; }, set: function (on) { $("personaMaster").checked = on; } },
-    log: function (m, e) { console.error(m, e); }
+    log: function (m, e) { console.error(m, e); },
+    tell: function (text) { var box = $("personaMaster").closest(".personabox"), n = box.querySelector(".kp-error") || box.appendChild(document.createElement("div")); n.className = "kp-error"; n.setAttribute("role", "alert"); n.textContent = text; }
   });
   $("personaMaster").addEventListener("change", function (ev) { personaCtl.change(ev.target.checked === true); });
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
