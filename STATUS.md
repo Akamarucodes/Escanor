@@ -329,3 +329,25 @@ no other finding: markdown.js builds with textContent only, only http(s) links, 
   stops link clicks.
 for you: the style is set from markdown.js because styles.css is not in this task; move it into .md .md-url if you prefer.
 not verified: in WKWebView on a Mac (the engine measurements are Linux); the right-click item itself was not clicked.
+
+## p176 READY
+branch: p176-startup   tip: 3c0b2596dd97cf9c6bc333a95e4373788c307a60   (from main ae48379; merges cleanly into 4e9bed3 per git merge-tree)
+red: 7f9a90c91955e543e65becdb7f11926bee66c0b8 (picture), 1cbe47b2e83eea04e4ad91b004352a67b6988e5a (startup)
+green: a8bccf59de852d8096ce266886e3bc22137f768b (picture), 3c0b2596dd97cf9c6bc333a95e4373788c307a60 (startup)
+at red:   chat::history_budget_tests::a_large_picture_asked_about_again_stays_and_so_does_the_conversation and
+          ...the_text_around_the_newest_picture_still_counts (FAILED. 9 passed; 2 failed);
+          startup::tests::a_setup_failure_goes_to_the_dialog_and_is_not_handed_to_tauri (FAILED. 8 passed; 1 failed);
+          node scripts/check-startup-wiring.mjs -> 1 check(s) failed
+at green: test result: ok. 1168 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux, on the ae48379 base)   macOS CI: run 51909098896, queued when this was written
+changelog: (1) If Escanor cannot open its chat database, the "Escanor could not start" dialog now appears; before, the app crashed with no message.
+  (2) Asking again about a large picture no longer drops the picture and the earlier conversation.
+finding 1 (fixed): the start-up dialog was never reached. tauri 2.12.5 runs `setup` in the event loop (app.rs:1443) and panics on an error;
+  release has panic = "abort". Repro on Linux (debug build, damaged escanor.db, stand-in osascript): before: exit 101, "Failed to setup app ...
+  file is not a database", osascript not called; after: the dialog text is passed to osascript, exit 1, the file is unchanged.
+finding 2 (fixed): the newest picture, which the page sends again with every later question, counted against the 200,000 byte history budget and
+  could drop itself and the whole conversation.
+touched lib.rs (shared): the setup closure only. Also one new line in scripts/check-startup-wiring.mjs.
+read, no other finding: launch.rs, chat.rs, the database open path in store.rs (a damaged or newer file is refused, not overwritten).
+not verified: on a Mac: that the dialog appears and is not covered by the splash (the windows are hidden first); a release build. A read-only
+  database was not tried.
