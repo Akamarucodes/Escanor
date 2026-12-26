@@ -259,7 +259,7 @@ await check('Retry asks the last question again, without the old answer, and sav
 });
 await check('Retry: the new answer takes the old one\'s place, on the page and in the app', () => {
   const s = setup({ msgs: asked() }); s.ctl.retry(); s.seen.run.save(ROW('new')); s.seen.run.release();
-  return texts(s) === 'q|new' && cmds(s) === 'replace_last' && same(s.invokes[0][1], { chatId: 7, question: 'q', msg: ROW('new') }) && s.state.busy === false && s.log.includes('addActions');
+  return texts(s) === 'q|new' && cmds(s) === 'replace_last' && same(s.invokes[0][1], { chatId: 7, question: 'q', msg: ROW('new'), count: 2 }) && s.state.busy === false && s.log.includes('addActions');
 });
 await check('Retry that gives nothing keeps the earlier answer, draws it again and says why', async () => {
   const s = setup({ msgs: asked() }); s.ctl.retry(); s.agent.reject('no network'); await settle(); s.seen.run.release();
@@ -282,10 +282,15 @@ await check('Retry does nothing while an answer is being made, with no chat or w
   a.ctl.retry(); b.ctl.retry(); c.ctl.retry();
   return !a.log.length && !b.log.includes('chat_agent') && !c.log.includes('chat_agent') && texts(a) === 'q|a';
 });
+await check('Retry is refused, with a reason and without asking the model, when more than one reply follows the question', () => {
+  const s = setup({ msgs: [...asked(), ROW('said in Live')] }); s.ctl.retry();
+  return texts(s) === 'q|a|said in Live' && s.state.busy === false && !s.log.includes('chat_agent') && s.invokes.length === 0
+    && s.status[s.status.length - 1] === 'NOT RETRIED: SEVERAL REPLIES FOLLOW THIS QUESTION';
+});
 await check('Edit saves the changed question in place of the old one and its answer, then asks it', async () => {
   const s = setup({ msgs: asked() }); s.ctl.edit('  q2 ');
   const busyAtOnce = s.state.busy; await settle();
-  return busyAtOnce && texts(s) === 'q2' && same(s.invokes[0], ['replace_last', { chatId: 7, question: 'q', msg: { r: 'u', t: 'q2', steps: [], ev: null } }]) && same(s.seen.agentArgs.messages, [{ role: 'user', content: 'q2' }]);
+  return busyAtOnce && texts(s) === 'q2' && same(s.invokes[0], ['replace_last', { chatId: 7, question: 'q', msg: { r: 'u', t: 'q2', steps: [], ev: null }, count: 2 }]) && same(s.seen.agentArgs.messages, [{ role: 'user', content: 'q2' }]);
 });
 await check('Edit that cannot be saved changes nothing, gives the chat back and says why', async () => {
   const s = setup({ msgs: asked(), invoke: () => Promise.reject('disk full') }); s.ctl.edit('q2'); await settle();

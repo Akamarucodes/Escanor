@@ -95,6 +95,10 @@ await behaviour('a row that is inside a reply box counts: no second one is added
   const r = await liveRun(asked(), (box) => { const row = last(box); box.children.pop(); last(box).appendChild(row); }, []);
   return rows(r.box) === 1 && r.box.children.length === 2;
 });
+await behaviour('P195: after a Live reply that follows a typed answer, the added row has no Retry', async () => {
+  const r = await liveRun(asked(), null, [{ kind: 'output_text', text: 'more' }, { kind: 'turn_complete' }]);
+  return rows(r.box) === 1 && last(r.box).children.map((b) => b.textContent).join() === 'Edit message';
+});
 await behaviour('a chat with no question gets no row', async () => {
   const r = await liveRun([], null, [{ kind: 'output_text', text: 'hi' }, { kind: 'turn_complete' }]);
   return rows(r.box) === 0 && r.box.children.length === 1;

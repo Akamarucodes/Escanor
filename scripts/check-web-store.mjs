@@ -390,6 +390,21 @@ check('replaceLast puts a new answer, or a new question, in the place of the end
   store.replaceLast(id, 'q2', user('q2 better'));
   return one.id === id && one.count === 4 && afterRetry === 'q1|a1|q2|again' && texts() === 'q1|a1|q2 better';
 });
+check('P195: a Retry is refused when more than one reply follows the question; an Edit is not', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, user('q')); store.addMessage(id, bot('a')); store.addMessage(id, bot('said in Live'));
+  const texts = () => store.loadState().chats[0].msgs.map((x) => x.t).join('|');
+  const why = msg(() => store.replaceLast(id, 'q', bot('new'), 3, 3)), after = texts();
+  store.replaceLast(id, 'q', user('q better'), 3, 3);
+  return /more than one reply/.test(why) && after === 'q|a|said in Live' && texts() === 'q better';
+});
+check('P195: replaceLast changes nothing when the caller knows another number of messages', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, user('continue')); store.addMessage(id, bot('a1'));
+  /* the caller's second "continue" was not saved: it knows of 4 messages, the chat holds 2 */
+  const why = [bot('a3'), user('continue!')].map((m) => msg(() => store.replaceLast(id, 'continue', m, 2, 4)));
+  return why.every((w) => /does not match/.test(w)) && store.loadState().chats[0].msgs.map((x) => x.t).join('|') === 'continue|a1';
+});
 check('replaceLast changes nothing when the chat ends with another question', () => {
   const { store } = fresh(); const id = store.createChat('c'); store.addMessage(id, user('q'));
   return msg(() => store.replaceLast(id, 'other', bot('x'))) !== null && store.loadState().chats[0].msgs.length === 1;

@@ -174,6 +174,12 @@ check('with actions, one row with Retry and Edit message follows the last messag
 check('no row without actions, in an empty chat, or in a chat with no question', () =>
   drawLive(qa, null).children.length === 4 && drawLive([], { retry() {}, edit() {} }).children.length === 0 && drawLive([{ r: 'b', t: 'hi', steps: [] }], { retry() {}, edit() {} }).children.length === 1);
 
+check('P195: Retry is not offered when more than one reply follows the last question; Edit message still is', () => {
+  const two = [...qa, { r: 'b', t: 'said in Live', steps: [] }], acts = { retry() {}, edit() {} };
+  const names = (box) => box.children[box.children.length - 1].children.map((b) => b.textContent).join();
+  return names(drawLive(two, acts)) === 'Edit message' && names(drawLive(qa, acts)) === 'Retry,Edit message' && names(drawLive(qa.slice(0, 3), acts)) === 'Retry,Edit message';
+});
+
 const opened = (msgs = qa) => {
   const box = drawLive(msgs, null);
   const got = { sent: [], cancelled: 0, box };

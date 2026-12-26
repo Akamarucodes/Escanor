@@ -245,7 +245,7 @@ impl Store {
     /// A reply takes the place of everything after the chat's last question; a question takes the place of that question and
     /// everything after it. Nothing changes when the stored chat does not end with `question` (an earlier save failed, say).
     /// One transaction: when the new message cannot be written, the old ones stay.
-    pub fn replace_last(&self, chat_id: i64, question: &str, msg: &StoredMessage) -> R<()> {
+    pub fn replace_last(&self, chat_id: i64, question: &str, msg: &StoredMessage, _count: usize) -> R<()> {
         let tx = self.conn.unchecked_transaction().map_err(err)?;
         let mut find = self.conn.prepare("SELECT id, text FROM messages WHERE chat_id = ?1 AND role = 'u' ORDER BY id DESC LIMIT 1").map_err(err)?;
         let mut rows = find.query(params![chat_id]).map_err(err)?;
@@ -733,8 +733,8 @@ pub fn add_message(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, msg: Sto
 }
 
 #[tauri::command]
-pub fn replace_last(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, question: String, msg: StoredMessage) -> R<()> {
-    locked(&store)?.replace_last(chat_id, &question, &msg)
+pub fn replace_last(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, question: String, msg: StoredMessage, count: usize) -> R<()> {
+    locked(&store)?.replace_last(chat_id, &question, &msg, count)
 }
 
 #[tauri::command]
@@ -867,7 +867,7 @@ mod tests {
     fn a_retry_puts_the_new_answer_in_the_place_of_the_last_one() {
         let s = Store::open_in_memory().unwrap();
         let (chat, other) = two_chats(&s);
-        s.replace_last(chat, "q2", &answer("a2 again")).unwrap();
+        s.replace_last(chat, "q2", &answer("a2 again"), 4).unwrap();
         assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2 again"]);
         assert_eq!(texts(&s, other), ["x", "y"]);
     }
@@ -876,7 +876,7 @@ mod tests {
     fn an_edit_puts_the_new_question_in_the_place_of_the_last_one_and_its_answers() {
         let s = Store::open_in_memory().unwrap();
         let (chat, other) = two_chats(&s);
-        s.replace_last(chat, "q2", &user("q2 better")).unwrap();
+        s.replace_last(chat, "q2", &user("q2 better"), 4).unwrap();
         assert_eq!(texts(&s, chat), ["q1", "a1", "q2 better"]);
         assert_eq!(texts(&s, other), ["x", "y"]);
     }
@@ -885,11 +885,38 @@ mod tests {
     fn nothing_changes_when_the_stored_chat_ends_with_another_question() {
         let s = Store::open_in_memory().unwrap();
         let (chat, _) = two_chats(&s);
-        assert!(s.replace_last(chat, "a question that was never saved", &answer("new")).is_err());
+        assert!(s.replace_last(chat, "a question that was never saved", &answer("new"), 4).is_err());
         assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2"]);
         let empty = s.create_chat("empty").unwrap();
-        assert!(s.replace_last(empty, "q", &answer("new")).is_err());
+        assert!(s.replace_last(empty, "q", &answer("new"), 0).is_err());
         assert!(texts(&s, empty).is_empty());
+    }
+
+    // P195: Retry deletes the answer and nothing more.
+    #[test]
+    fn a_retry_is_refused_when_more_than_one_reply_follows_the_question() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, _) = two_chats(&s);
+        s.add_message(chat, &answer("said in Live")).unwrap();
+        let refused = s.replace_last(chat, "q2", &answer("new"), 5).unwrap_err();
+        assert!(refused.contains("more than one reply"), "{refused}");
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2", "said in Live"]);
+        s.replace_last(chat, "q2", &user("q2 better"), 5).unwrap();
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2 better"]);
+    }
+
+    #[test]
+    fn nothing_changes_when_the_page_knows_another_number_of_messages() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, _) = two_chats(&s);
+        for msg in [answer("new"), user("q2 better")] {
+            // the page has one question more (its save failed), or one message fewer
+            for count in [5, 3] {
+                let refused = s.replace_last(chat, "q2", &msg, count).unwrap_err();
+                assert!(refused.contains("does not match"), "{refused}");
+            }
+        }
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2"]);
     }
 
     #[test]
@@ -897,7 +924,7 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         let (chat, _) = two_chats(&s);
         s.conn.execute_batch("CREATE TEMP TRIGGER no_more BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk full'); END;").unwrap();
-        assert!(s.replace_last(chat, "q2", &answer("new")).is_err());
+        assert!(s.replace_last(chat, "q2", &answer("new"), 4).is_err());
         assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2"]);
     }
 

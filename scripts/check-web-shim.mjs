@@ -334,6 +334,17 @@ check('replace_last (Retry and Edit) is answered from the browser store', async 
   return st.chats.length === 1 && st.chats[0].msgs.map((x) => x.t).join('|') === 'q|again|next';
 });
 
+check('P195: the count the page sends with replace_last reaches the store: a mismatch is refused', async () => {
+  const { invoke } = setup();
+  const id = await invoke('create_chat', { title: 'c' });
+  await invoke('add_message', { chatId: id, msg: { r: 'u', t: 'q', steps: [], ev: null } });
+  await invoke('add_message', { chatId: id, msg: { r: 'b', t: 'a', steps: [], ev: null } });
+  const r = await settle(invoke('replace_last', { chatId: id, question: 'q', msg: { r: 'b', t: 'again', steps: [], ev: null }, count: 4 }));
+  await invoke('replace_last', { chatId: id, question: 'q', msg: { r: 'b', t: 'right', steps: [], ev: null }, count: 2 });
+  const st = await invoke('load_state');
+  return !r.ok && /does not match/.test(r.error) && st.chats[0].msgs.map((x) => x.t).join('|') === 'q|right';
+});
+
 check('after replace_last changed how many messages a chat has, the next save stays in that chat (no copy is made)', async () => {
   const { invoke } = setup();
   const id = await invoke('create_chat', { title: 'c' });
