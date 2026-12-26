@@ -366,3 +366,20 @@ finding 3 (fixed): the map shows 12 analyses; older ones could not be seen or de
 read, no other finding: overlay.js, map-engine.js, map-keys.js; the overlay's 1 s timer is cleared on done, failure and run end (run-ctl.js, p181).
 for p180 (from reading store.rs list_analyses, not yet reproduced): one unreadable card fails the whole list.
 checked: focus order with real key presses in headless Chrome (Linux). not verified: WKWebView on a Mac, VoiceOver.
+
+## p180 READY
+branch: p180-save-load   tip: 6aea1d13a6ea7a85440c28b19aa95a16a07f813c   (from origin/main 4e9bed3; store.rs only; there is no db.rs)
+red: e8751f291c0e33e65df5005392e95895fddba741    green: 6aea1d13a6ea7a85440c28b19aa95a16a07f813c
+at red:   store::tests::one_unreadable_card_or_step_list_does_not_hide_the_chats,
+          ...unreadable_tab_values_neither_hide_the_chats_nor_stop_a_delete,
+          ...an_unreadable_analysis_card_leaves_the_others_listed_and_can_be_deleted (FAILED. 1 passed; 3 failed)
+at green: test result: ok. 1173 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51910358451, not finished when this was written
+changelog: One damaged saved card or setting no longer makes every chat or saved analysis disappear; a damaged analysis can still be deleted.
+finding (fixed): load_state and list_analyses stopped at the first JSON value they could not read, so no chats or analyses came back; delete_chat
+  failed on a bad tab value, and a damaged analysis card could not be deleted. Reading changes nothing stored.
+for you: an unreadable evidence card or step list is left out of its message with only a stderr line, the page says nothing. Deleting an analysis
+  whose card is unreadable reports "not_kept", so the map's note gives the older-version reason and its evidence file stays in the folder.
+read, no other finding: a newer database is refused before any write; chat delete is in one transaction and removes only that chat; migration
+  steps can be repeated after a stop.
+not verified: nothing on a Mac beyond CI. Text that is not valid UTF-8 in a row still fails the load (not tried).
