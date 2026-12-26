@@ -304,7 +304,8 @@ import { createLiveChat } from "./live-chat.js";
     setStatus: setStatus,
     button: { setPressed: function (on) { $("live").setAttribute("aria-pressed", on ? "true" : "false"); } },
     busy: function () { return busy; },
-    lock: function (on) { busy = on; },
+    /* Live redraws without Retry and Edit while it is on; they are added, not redrawn, so nothing on the page is lost (P190) */
+    lock: function (on) { busy = on; var c = chatsCtl.current(); if (!on && c && c.msgs.some(function (m) { return m.r === "u"; }) && !$("msgs").querySelector(".msg-actions")) $("msgs").appendChild(actionRow(document, msgActions)); },
     chat: function () { return chatsCtl.current(); },
     addMessage: function (chatId, msg) { liveChat.add(chatId, msg); },
     autoTitle: function (c, text) { chatsCtl.autoTitle(c, text); },
