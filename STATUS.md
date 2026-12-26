@@ -485,3 +485,26 @@ confirmed: the real live-ctl, live-chat and msgs-ui with the lock line of main.j
 fix: the row is added at the end, nothing is redrawn, so nothing on the page is removed.
 changed an existing check: the wiring pattern for the lock line now allows more after "busy = on;". The new checks run that line.
 not verified: not tried in the app, no real microphone.
+
+## p191 READY
+branch: p191-retry-edit   tip: c48d27c62192d25a5607c4d6133ee3269e078940   (from origin/main a0b7923; web/store.js, web/shim.js, src/msgs-ui.js and their checks)
+red: 0b710dca3c3f1abf192d8133dd060f16a996c7be    green: c48d27c62192d25a5607c4d6133ee3269e078940
+at red:   node scripts/check-web-store.mjs -> 3 check(s) failed; node scripts/check-msgs-ui.mjs -> 1 check(s) failed
+at green: node scripts/check-web-store.mjs -> all 66 checks passed; node scripts/check-msgs-ui.mjs -> all 26 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Two browser tabs no longer mix their conversations after Retry or Edit message, and Escape used to drop a half typed word no longer closes
+  the edit box.
+finding 1 (fixed): p149c found another tab's writes by the number of messages; Retry and Edit can leave that number as it was, so one tab's next
+  message joined the other tab's edited question, and a Retry overwrote the other tab's answer.
+finding 2 (fixed): Escape during input composition closed the editor and lost its text.
+for you (1), not fixed, needs your decision: Retry replaces EVERYTHING after the last question. A Live reply saved with no spoken line of the person
+  lands there, so Retry after Live deletes it together with the typed answer. Reproduced on the web store (q, answer, Live reply -> q, retried); the
+  desktop replace_last deletes the same range (read). Whether Google sends a reply without its input transcript is not verified. One choice: refuse
+  Retry when more than one reply follows the question.
+for you (2), not fixed: replace_last finds the question by its text. If the save of a second, identical question failed (two "continue"), Retry
+  matches the earlier one and deletes its answer. Reproduced on the web store; same rule in store.rs (read). A fix needs the message count or an id
+  in the command (store.rs, shim.js, send-ctl.js).
+for you (3), from reading: a line saved by Live redraws the list, which closes an open edit box and loses what was typed in it.
+read, no other finding: Stop and a failed Retry put the earlier answer back; chats cannot be switched while an edit is being saved (the busy lock);
+  an edit keeps the markers of pictures after a restart; a failed edit leaves the box and its text.
+not verified: no real browser with two tabs, no real input method, nothing on a Mac.
