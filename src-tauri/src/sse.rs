@@ -310,6 +310,42 @@ impl StreamDecoder {
 mod stream_decoder_tests {
     use super::*;
 
+    // P186: a reply that does not finish keeps what the service said about it, also when it was not on a `data:` line.
+    fn ending_of(body: &str) -> Option<String> {
+        let mut decoder = StreamDecoder::hiding("SECRET-KEY-987");
+        decoder.push(body.as_bytes());
+        decoder.finish();
+        decoder.ending_problem()
+    }
+    const SOME_TEXT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n";
+
+    #[test]
+    fn an_error_sent_as_a_plain_body_is_reported() {
+        let pretty = format!("{SOME_TEXT}[{{\n  \"error\": {{\n    \"code\": 503,\n    \"message\": \"The model is overloaded.\"\n  }}\n}}]\n");
+        assert_eq!(ending_of(&pretty).as_deref(), Some("the service reported an error: The model is overloaded."));
+        assert_eq!(ending_of("{\"error\":{\"message\":\"quota\"}}").as_deref(), Some("the service reported an error: quota"));
+    }
+
+    #[test]
+    fn an_error_wrapped_in_a_list_on_a_data_line_is_reported() {
+        assert_eq!(ending_of("data: [{\"error\":{\"message\":\"deadline\"}}]\n\n").as_deref(), Some("the service reported an error: deadline"));
+    }
+
+    #[test]
+    fn other_text_in_an_unfinished_reply_is_shown_without_the_key_and_cut() {
+        let said = ending_of(&format!("{SOME_TEXT}upstream connect error for SECRET-KEY-987\n")).unwrap();
+        assert_eq!(said, "the reply ended before it was complete; the service also sent: upstream connect error for [key]");
+        let long = ending_of(&"x".repeat(100_000)).unwrap();
+        assert!(long.ends_with("...") && long.chars().count() < 300, "{}", long.len());
+    }
+
+    #[test]
+    fn stream_bookkeeping_lines_are_not_shown_and_a_finished_reply_stays_finished() {
+        let lines = ": keep-alive\nevent: message\nid: 4\nretry: 100\n\n";
+        assert_eq!(ending_of(&format!("{lines}{SOME_TEXT}")).as_deref(), Some("the reply ended before it was complete"));
+        assert_eq!(ending_of(&format!("{SOME_TEXT}data: [DONE]\n\nstray text\n")), None);
+    }
+
     const THOUGHT: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"<thought>planning\",\"extra_content\":{\"google\":{\"thought\":true}},\"role\":\"assistant\"},\"index\":0}]}\n\n";
     const ANSWER: &str = "data: {\"choices\":[{\"delta\":{\"content\":\"</thought>Hello, how\",\"role\":\"assistant\"},\"index\":0}]}\n\n";
     const MORE: &str = "data: {\"choices\":[{\"delta\":{\"content\":\" are you?\",\"role\":\"assistant\"},\"index\":0}]}\n\n";
