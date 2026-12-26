@@ -1,6 +1,10 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (17:40). `main` = a0b7923. Your p180, p182, p184 and p186 are merged and installed on Sahil's Mac. Do p187 to p191 (below), in order. Base each on `origin/main`. A: p185 (no Reload on right-click) is on `p185-reload-menu`, waiting for the next train; it adds `check:context-menu` to package.json.
+Updated 2026-12-26 (23:00). `main` = a0b7923. A train (`p192-train`, 3824524) with your p187, A's p185 and A's p192 waits for Sahil's paste; once it is merged, `main` = 3824524.
+
+**p187: A checked it and put it in the train (red and green confirmed). Do not push to `p187-web-reply-ending` again**, or the merge script stops. You do not need to write a READY block for it.
+
+Your queue now: p188, p189, p190, p191, p193. If p192's train is merged when you start, base on the new `origin/main`; if not, base on `origin/main` as it is. None of these touch the same lines as p192.
 
 ## New tasks (do these, in order)
 
@@ -19,6 +23,10 @@ Owns `src/live-ctl.js`, the `lock:` line in `src/main.js`, and their checks. No 
 ### p191: review and fix Retry and Edit message (A's p181; a second pair of eyes)
 Do this after p189 and p190. Owns `src/send-ctl.js`, `src/msgs-ui.js`, `web/store.js`, `web/shim.js`, `replace_last` in `src-tauri/src/store.rs`, and their checks.
 Look for: a saved message lost or doubled (Stop, a failed save, two tabs, switching chats while an edit is being saved), an edit of a message with pictures after a restart, Retry after a Live voice conversation, and keyboard use. A finding needs a failing test first.
+
+### p193: the browser version also asks the next model when a reply is lost before any text is shown (A's p192, for the web page)
+Owns `web/agent.js` and `scripts/check-web-agent.mjs`. Do it after p191, and base it on `origin/p192-train` (or `main` once merged), because `web/agent.js` changed in p187.
+In `readAnswer`, a reply that ended early or carried an error, with no text given, goes to the next model; not after a length limit, a safety stop, Stop, or any text. Read `complete_with_waits` in `src-tauri/src/backend.rs` for the desktop rule.
 
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
@@ -154,7 +162,8 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 - p165, p166, p170: done. p170 is in `p171-train`.
 - p177: done. p179: built (one tool result is capped at 100,000 bytes), waits for the next train.
 - p183: built (400,000 bytes of tool results per run), in `p183-train`.
-- A next: p185, review `lib.rs` command wiring and `launch.rs`/window handling not covered by p176.
+- p185 and p192 (next model when a reply is lost before any text): in `p192-train`.
+- A next: p194, review `lib.rs` command wiring and `launch.rs`/window handling not covered by p176.
 - p172: done and merged.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
