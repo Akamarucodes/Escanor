@@ -111,6 +111,9 @@ pub const MAX_AGENT_STEPS: usize = 15;
 /// text) stays below it even when every byte needs a six-byte escape.
 pub const MAX_TOOL_RESULT_BYTES: usize = 100_000;
 
+/// The most bytes of tool results that one model call carries, over all steps of a run.
+pub const MAX_RUN_TOOL_RESULT_BYTES: usize = 400_000;
+
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
 /// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
@@ -1571,6 +1574,56 @@ mod tests {
         let page = json!({"path": "a.txt", "offset": 0, "text": "\u{1}".repeat(crate::reader::READ_PAGE_BYTES)});
         let (sent, _) = sent_after_one_analysis(Ok(page.clone()));
         assert_eq!(sent, page.to_string());
+    }
+
+    // ---- P183: the tool results of one run cannot add up without limit ----
+
+    /// Runs one analysis call per entry of `steps` (the number of calls in that step) and returns the tool messages of the last model call.
+    fn tool_messages_after(steps: &[usize], bytes: usize) -> Vec<(String, String)> {
+        let mut script: Vec<(Vec<&str>, Vec<Value>)> = steps
+            .iter()
+            .enumerate()
+            .map(|(s, &n)| (vec![], (0..n).map(|i| call(&format!("c{s}_{i}"), TOOL_NAME, r#"{"path":"/x"}"#)).collect()))
+            .collect();
+        script.push((vec!["Done"], vec![]));
+        let mut f = Fake::new(script);
+        f.run_result = Ok(json!({"text": "x".repeat(bytes)}));
+        let (r, _) = run(&mut f, 15);
+        assert_eq!(r, Ok(()));
+        f.seen.last().unwrap().iter()
+            .filter(|m| m["role"] == "tool")
+            .map(|m| (m["tool_call_id"].as_str().unwrap().to_string(), m["content"].as_str().unwrap().to_string()))
+            .collect()
+    }
+
+    fn total(messages: &[(String, String)]) -> usize {
+        messages.iter().map(|(_, c)| c.len()).sum()
+    }
+
+    #[test]
+    fn old_results_make_room_when_the_run_has_gathered_too_much() {
+        let sent = tool_messages_after(&[1; 6], 90_000);
+        assert!(total(&sent) <= MAX_RUN_TOOL_RESULT_BYTES, "{} bytes of results sent", total(&sent));
+        // Every call still has its answer, the oldest says why it is empty, the newest is whole.
+        assert_eq!(sent.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>(), ["c0_0", "c1_0", "c2_0", "c3_0", "c4_0", "c5_0"]);
+        assert!(sent[0].1.contains("an earlier result"), "{}", &sent[0].1[..60]);
+        assert!(sent[5].1.len() > 90_000);
+        assert!(sent[2].1.len() > 90_000, "only as many as needed are left out");
+    }
+
+    #[test]
+    fn too_many_results_asked_for_together_keep_the_first_ones() {
+        let sent = tool_messages_after(&[6], 90_000);
+        assert!(total(&sent) <= MAX_RUN_TOOL_RESULT_BYTES, "{} bytes of results sent", total(&sent));
+        assert_eq!(sent.len(), 6);
+        assert!(sent[0].1.len() > 90_000);
+        assert!(sent[5].1.contains("Ask for fewer"), "{}", &sent[5].1[..60]);
+    }
+
+    #[test]
+    fn results_within_the_budget_are_all_sent_whole() {
+        let sent = tool_messages_after(&[1, 1, 2], 90_000);
+        assert!(sent.iter().all(|(_, c)| c.len() > 90_000), "{:?}", sent.iter().map(|(_, c)| c.len()).collect::<Vec<_>>());
     }
 }
 
