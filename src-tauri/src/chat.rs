@@ -1063,15 +1063,37 @@ mod history_budget_tests {
         }
     }
 
-    #[test]
-    fn an_image_message_counts_by_its_whole_size() {
-        let image = ChatMessage {
+    fn picture(text: &str, bytes: usize) -> ChatMessage {
+        ChatMessage {
             role: "user".into(),
-            content: json!([{"type": "text", "text": "what is this?"}, {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", "A".repeat(4_000))}}]),
-        };
-        let all = vec![image.clone(), msg("assistant", "a picture"), msg("user", "thanks")];
+            content: json!([{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{}", "A".repeat(bytes))}}]),
+        }
+    }
+
+    #[test]
+    fn an_older_picture_message_counts_by_its_whole_size() {
+        let old = picture("what is this?", 4_000);
+        let all = vec![old.clone(), msg("assistant", "a picture"), picture("and this?", 40), msg("assistant", "another"), msg("user", "thanks")];
         let kept = trim_history(&all, 1_000);
-        assert!(!kept.contains(&image), "a 4 KB image does not fit a 1 KB budget");
+        assert!(!kept.contains(&old), "a 4 KB picture that is no longer talked about does not fit a 1 KB budget");
+    }
+
+    // The page sends the newest picture again with every later question (buildHistory in src/attach.js), and allows it
+    // 700,000 characters. Counted against the text budget it took itself and the whole conversation before it away.
+    #[test]
+    fn a_large_picture_asked_about_again_stays_and_so_does_the_conversation() {
+        let all = vec![msg("user", "q1"), msg("assistant", "a1"), picture("what is this?", 300_000), msg("assistant", "a cat"), msg("user", "what colour is it?")];
+        let kept = trim_history(&all, HISTORY_BUDGET_BYTES);
+        assert_eq!(kept.len(), all.len(), "kept only {:?}", texts(&kept).iter().map(|t| t.chars().take(40).collect::<String>()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn the_text_around_the_newest_picture_still_counts() {
+        let long = msg("user", &"o".repeat(900));
+        let all = vec![long.clone(), msg("assistant", "a"), picture(&"t".repeat(200), 4_000), msg("assistant", "b"), msg("user", "latest")];
+        let kept = trim_history(&all, 1_000);
+        assert!(!kept.contains(&long), "900 and 200 characters of text do not both fit");
+        assert_eq!(kept.len(), 3);
     }
 
     #[test]
