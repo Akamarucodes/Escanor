@@ -299,6 +299,36 @@ check('the messages given in are not changed', async () => {
   return r.error === null && r.calls.length === 1 && JSON.stringify(msgs) === before;
 });
 
+// ---------- P182: a network that goes silent does not leave the page waiting for ever (the desktop app's MODEL_WAITS) ----------
+const WAIT = 40;
+const orHung = (p) => Promise.race([p, new Promise((res) => setTimeout(() => res('hung'), 1500))]);
+function start(script) {
+  const signals = [], events = [], log = { cancelled: false };
+  const fetchFn = (url, init) => { signals.push(init.signal); const s = script[Math.min(signals.length - 1, script.length - 1)]; return s(url, init, log); };
+  const done = chatAgent({ provider: gemini, key: KEY, workspaceId: null, callMaster: true, messages: [u('hi')], onEvent: (e) => events.push(e), fetch: fetchFn, signal: new AbortController().signal, waitMs: WAIT })
+    .then((stopped) => ({ stopped, error: null }), (e) => ({ error: String(e.message || e) }));
+  return { done: orHung(done), signals, events, log };
+}
+const silent = () => new Promise(() => {});
+check('the wait is the desktop app\'s 60 seconds', async () => mod.SILENCE_MS === 60000);
+check('a server that never answers: every model is tried, each call is given up and the person is told', async () => {
+  const r = start([silent]); const out = await r.done;
+  return out !== 'hung' && out.error.includes('Gemini did not answer in time') && r.signals.length === modelsFor(gemini, [u('hi')]).length && r.signals.every((x) => x.aborted) && r.events.length === 0;
+});
+check('a model that never answers is followed by the next one', async () => {
+  const r = start([silent, (url, init) => Promise.resolve(okResponse([gText('here'), gEnd], init.signal, null))]); const out = await r.done;
+  return out !== 'hung' && out.error === null && out.stopped === false && same(texts(r.events), ['here']);
+});
+check('an answer that stops arriving half way ends with a sentence, keeps what came and lets the connection go', async () => {
+  const r = start([(url, init, log) => Promise.resolve(okResponse([gText('so far'), () => new Promise(() => {})], init.signal, log))]); const out = await r.done;
+  return out !== 'hung' && out.error !== null && out.error.includes('Gemini stopped answering while its reply was arriving') && same(texts(r.events), ['so far']) && r.log.cancelled && r.signals[0].aborted;
+});
+check('a slow answer that keeps arriving is not cut off, however long it takes in all', async () => {
+  const later = (t) => () => new Promise((res) => setTimeout(() => res(t), 15));
+  const r = start([(url, init) => Promise.resolve(okResponse([later(gText('a')), later(gText('b')), later(gText('c')), later(gText('d')), later(gEnd)], init.signal, null))]); const out = await r.done;
+  return out !== 'hung' && out.error === null && same(texts(r.events), ['a', 'b', 'c', 'd']);
+});
+
 await Promise.all(pending);
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
