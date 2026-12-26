@@ -460,3 +460,15 @@ changelog: Settings now says when the "Address me as master" choice could not be
 changed an existing check: the wiring check asked for the controller with exactly three ports; it now expects the tell port too.
 for you: a failed get_call_master (loading) is still only logged; not part of this task.
 not verified: the line under the box was not seen in the app or a browser.
+
+## p189 READY
+branch: p189-chip-keeps-draft   tip: 92761fb1847c2bea332e51fc794ece7126c081c0   (from origin/main a0b7923; send-ctl.js, the chip line in main.js, checks)
+red: 9a9abb94f54ffd063eaf746a3e4e1144ad3be2e4    green: 92761fb1847c2bea332e51fc794ece7126c081c0
+at red:   node scripts/check-send-ctl.mjs -> 1 check(s) failed; node scripts/check-send-wiring.mjs -> 1 check(s) failed
+at green: node scripts/check-send-ctl.mjs -> all 44 checks passed; node scripts/check-send-wiring.mjs -> all 18 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Clicking a suggestion no longer erases what you had typed in the message box.
+changed existing checks (in the GREEN commit): check-attach.mjs and check-attach-wiring.mjs each had one source pattern for "function send(text)";
+  it is now "function send(text, opts)". Nothing else in those patterns changed.
+unchanged on purpose: files already in the tray are still sent with a chip, as before. retry and edit are not touched.
+not verified: not tried in the app or a browser.
