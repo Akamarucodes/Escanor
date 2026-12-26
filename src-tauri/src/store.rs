@@ -251,13 +251,9 @@ impl Store {
         if removed == 0 {
             return Ok(false);
         }
-        if let Some(s) = self.meta_get("open")? {
-            let mut open: Vec<i64> = serde_json::from_str(&s).map_err(err)?;
+        if self.meta_get("open")?.is_some() {
+            let (mut open, active) = self.read_tabs()?;
             open.retain(|t| *t != id);
-            let active: Option<i64> = match self.meta_get("active")? {
-                Some(a) => serde_json::from_str(&a).map_err(err)?,
-                None => None,
-            };
             let active = if active == Some(id) { None } else { active };
             self.write_tabs(&open, active)?;
         }
@@ -275,6 +271,13 @@ impl Store {
     fn write_tabs(&self, open: &[i64], active: Option<i64>) -> R<()> {
         self.meta_set("open", &serde_json::to_string(open).map_err(err)?)?;
         self.meta_set("active", &serde_json::to_string(&active).map_err(err)?)
+    }
+
+    /// The open tabs and the active chat; a value that is missing or cannot be read counts as none.
+    fn read_tabs(&self) -> R<(Vec<i64>, Option<i64>)> {
+        let open = self.meta_get("open")?.and_then(|s| read_json("the list of open tabs", &s)).unwrap_or_default();
+        let active = self.meta_get("active")?.and_then(|s| read_json::<Option<i64>>("the active chat", &s)).flatten();
+        Ok((open, active))
     }
 
     fn meta_set(&self, key: &str, value: &str) -> R<()> {
@@ -380,7 +383,8 @@ impl Store {
         match rows.next().map_err(err)? {
             Some(row) => {
                 let text: String = row.get(0).map_err(err)?;
-                Ok(Some(serde_json::from_str(&text).map_err(err)?))
+                // A card that cannot be read names no evidence file, and its row can still be deleted.
+                Ok(Some(read_json("a saved analysis card", &text).unwrap_or(serde_json::Value::Null)))
             }
             None => Ok(None),
         }
@@ -411,7 +415,8 @@ impl Store {
         let mut out = Vec::new();
         for row in rows {
             let (id, name, folder, card, created_ms) = row.map_err(err)?;
-            let card = serde_json::from_str(&card).map_err(err)?;
+            let card = read_json("a saved analysis card", &card)
+                .unwrap_or_else(|| serde_json::json!({"rows": [["Saved card", "could not be read"]]}));
             out.push(StoredAnalysis { id, name, folder, card, created_ms });
         }
         Ok(out)
@@ -602,14 +607,7 @@ impl Store {
     }
 
     pub fn load_state(&self) -> R<AppState> {
-        let open: Vec<i64> = match self.meta_get("open")? {
-            Some(s) => serde_json::from_str(&s).map_err(err)?,
-            None => Vec::new(),
-        };
-        let active: Option<i64> = match self.meta_get("active")? {
-            Some(s) => serde_json::from_str(&s).map_err(err)?,
-            None => None,
-        };
+        let (open, active) = self.read_tabs()?;
         let heads: Vec<(i64, String)> = {
             let mut stmt = self
                 .conn
@@ -639,17 +637,20 @@ impl Store {
             let mut msgs = Vec::new();
             for row in rows {
                 let (r, t, steps, ev) = row.map_err(err)?;
-                let steps: Vec<String> = serde_json::from_str(&steps).map_err(err)?;
-                let ev = match ev {
-                    Some(s) => Some(serde_json::from_str::<serde_json::Value>(&s).map_err(err)?),
-                    None => None,
-                };
+                let steps: Vec<String> = read_json("the steps of a message", &steps).unwrap_or_default();
+                let ev = ev.and_then(|s| read_json::<serde_json::Value>("the evidence card of a message", &s));
                 msgs.push(StoredMessage { r, t, steps, ev });
             }
             chats.push(StoredChat { id, title, msgs });
         }
         Ok(AppState { chats, open, active })
     }
+}
+
+/// A stored JSON value, or None (with a line on stderr) when it cannot be read: one damaged value must not take every
+/// chat or analysis with it (P180). Reading changes nothing in the file.
+fn read_json<T: serde::de::DeserializeOwned>(what: &str, text: &str) -> Option<T> {
+    serde_json::from_str(text).map_err(|e| eprintln!("escanor: {what} could not be read: {e}")).ok()
 }
 
 fn locked(s: &Mutex<Store>) -> R<std::sync::MutexGuard<'_, Store>> {
