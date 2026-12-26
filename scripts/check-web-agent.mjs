@@ -223,7 +223,7 @@ check('the signal is passed to fetch, so Stop also ends a call that has not answ
   p.catch(() => {}); // a failing flow must fail this check, not end the script
   await new Promise((res) => setTimeout(res, 20));
   ctl.abort();
-  return (await p) === true && seen === ctl.signal && same(events, [{ type: 'stopped' }]);
+  return (await p) === true && seen.aborted === true && same(events, [{ type: 'stopped' }]);
 });
 check('Stop pressed before anything is sent: stopped, no call at all', async () => {
   const ctl = new AbortController(); ctl.abort();

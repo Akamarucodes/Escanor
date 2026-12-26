@@ -7,7 +7,8 @@
      onEvent(event)               receives the events
      fetch, signal                the network and the Stop switch (an AbortSignal); fetch defaults to the page's own
    The models of the provider are tried in order: the next one for 429, 5xx, 400 and 404, never for a rejected key (web/chat.js). A reply that fails part
-   way keeps the pieces already given as events; the window saves them marked incomplete. Nothing here has been run against a real provider from a
+   way keeps the pieces already given as events; the window saves them marked incomplete. As in the desktop app, nothing is waited for longer than
+   SILENCE_MS: the answer's start (then the next model is tried) and each piece of it (waitMs changes the limit). Nothing here has been run against a real provider from a
    browser: scripts/check-web-agent.mjs uses a pretend fetch. */
 
 import { cleanKey, missingKeyMessage } from "./providers.js";
@@ -15,6 +16,16 @@ import { buildRequest, modelsFor, trimHistory, hasImage, promptForPersona, WEB_S
 import { createStreamReader } from "./stream.js";
 
 function isAbort(e) { return !!e && e.name === "AbortError"; }
+
+/* The longest wait for anything from the provider: before the answer starts and between two pieces of it. The desktop app's read wait (MODEL_WAITS in
+   src-tauri/src/backend.rs). It is not a limit on the whole answer. */
+export const SILENCE_MS = 60000;
+var SILENT = {};
+function within(promise, ms) {
+  var timer;
+  var late = new Promise(function (_, reject) { timer = setTimeout(function () { reject(SILENT); }, ms); });
+  return Promise.race([promise, late]).finally(function () { clearTimeout(timer); });
+}
 
 /* Lets the connection go. Never throws. */
 function release(reader) {
@@ -25,7 +36,7 @@ function release(reader) {
 }
 
 export async function chatAgent(o) {
-  var signal = o.signal, label = o.provider.label;
+  var signal = o.signal, label = o.provider.label, waitMs = o.waitMs || SILENCE_MS;
   var send = o.fetch || function (url, init) { return globalThis.fetch(url, init); };
   function stopped() { o.onEvent({ type: "stopped" }); return true; }
   function wasStopped() { return !!signal && signal.aborted === true; }
@@ -42,43 +53,54 @@ export async function chatAgent(o) {
   for (var i = 0; i < models.length; i++) {
     var model = models[i];
     var request = buildRequest({ provider: o.provider, model: model, history: history, prompt: prompt, key: key, workspaceId: o.workspaceId });
-    request.init.signal = signal;
+    /* each call has its own switch, so a silent one can be given up without ending the run; Stop still ends it */
+    var call = new AbortController();
+    if (signal) signal.addEventListener("abort", call.abort.bind(call), { once: true });
+    request.init.signal = call.signal;
     var response;
     try {
-      response = await send(request.url, request.init);
+      response = await within(send(request.url, request.init), waitMs);
     } catch (e) {
-      if (isAbort(e) || wasStopped()) return stopped();
+      if (wasStopped()) return stopped();
+      if (e === SILENT) {
+        call.abort();
+        if (i < models.length - 1) continue;
+        throw new Error(label + " did not answer in time (model " + model + "). Check your internet connection and try again.");
+      }
+      if (isAbort(e)) return stopped();
       throw new Error("Could not reach " + label + " from this browser (model " + model + "). Check your internet connection. If it is fine, the provider may be refusing calls made from a web page; the browser blocks those without saying why.");
     }
     if (wasStopped()) return stopped();
     if (!response.ok) {
       var text = "";
-      try { text = await response.text(); } catch (e) { text = ""; }
+      try { text = await within(response.text(), waitMs); } catch (e) { text = ""; call.abort(); }
       if (wasStopped()) return stopped();
       /* a provider or a proxy can repeat what was sent to it: the key is taken out before the text is cut and shown */
       var failure = describeFailure(label, model, response.status, text.split(key).join("[key]"));
       if (shouldTryNextModel(response.status) && i < models.length - 1) continue;
       throw new Error(failure);
     }
-    return readAnswer(o, response, label, key);
+    return readAnswer(o, response, label, key, call, waitMs);
   }
   throw new Error(label + " has no model to try.");
 }
 
 /* Reads one streamed answer to its end. Returns true when it was stopped, false when it finished; throws a sentence when it did not finish well. */
-async function readAnswer(o, response, label, key) {
+async function readAnswer(o, response, label, key, call, waitMs) {
   var signal = o.signal, reader = createStreamReader(o.provider.id, key), body = response.body.getReader(), any = false;
   function give(pieces) { pieces.forEach(function (t) { any = true; o.onEvent({ type: "text", text: t }); }); }
   try {
     for (;;) {
-      var step = await body.read();
+      var step = await within(body.read(), waitMs);
       if (step.done) break;
       give(reader.push(step.value));
     }
     give(reader.end());
   } catch (e) {
     release(body);
-    if (isAbort(e) || (signal && signal.aborted === true)) { o.onEvent({ type: "stopped" }); return true; }
+    if (e === SILENT) call.abort();
+    if ((signal && signal.aborted === true) || isAbort(e)) { o.onEvent({ type: "stopped" }); return true; }
+    if (e === SILENT) throw new Error(label + " stopped answering while its reply was arriving. Try again.");
     throw new Error(label + " stopped sending the answer before it was complete. Try again.");
   }
   var failure = reader.failure(), problem = null;
