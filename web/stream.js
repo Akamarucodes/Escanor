@@ -91,6 +91,7 @@ export function createStreamReader(providerId, secret) {
     done: function () { return finished; },
     cutShort: function () { return cutShort; },
     blocked: function () { return blocked; },
-    failure: function () { return failure; }
+    failure: function () { return failure; },
+    alsoSent: function () { return null; }
   };
 }

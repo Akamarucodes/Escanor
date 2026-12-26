@@ -284,6 +284,17 @@ check('Stop while the text of a refusal is still arriving ends the run as stoppe
   return r.result === true && r.error === null && same(r.events, [{ type: 'stopped' }]) && r.calls.length === 1;
 });
 
+// ---------- P187: a reply that ends early says what the service sent ----------
+check('a stream that ends early with other text says it, without the key, and keeps the pieces', async () => {
+  const r = await run([(url, init, log) => okResponse([gText('half'), 'upstream connect error for ' + KEY + '\n'], init.signal, log)]);
+  return same(texts(r.events), ['half']) && r.log.cancelled === true &&
+    r.error === 'Google Gemini stopped sending the answer before it was complete. Try again. The service also sent: upstream connect error for [key]';
+});
+check('an error body where a stream was expected is shown in the provider\'s own words', async () => {
+  const r = await run([okResponse(['{\n "error": {\n  "message": "Quota exceeded for ' + KEY + '"\n }\n}'])], { provider: claude });
+  return r.error === claude.label + ' stopped the answer part way: Quota exceeded for [key]' && r.events.length === 0;
+});
+
 // ---------- hygiene ----------
 check('the key never appears in an event or an error', async () => {
   const runs = await Promise.all([

@@ -102,6 +102,39 @@ check('Claude: line ends of CRLF are read like LF', () => same(feed('claude', [C
 check('a stream that stops with no finish is not done (the connection was cut)', () => feed('gemini', [gText('half')]).r.done() === false && feed('claude', [cText('half')]).r.done() === false);
 check('a provider that is not in the table is refused, and the message repeats at most 40 characters of the id', () => { const m = msg(() => createStreamReader('x'.repeat(100))); return m !== null && /unknown provider/.test(m) && !m.includes('x'.repeat(41)); });
 
+// ---------- P187: what the service sent when a reply ends early (the browser's copy of P186 in src-tauri/src/sse.rs) ----------
+const KEY = 'SECRET-KEY-987';
+const ended = (id, parts) => { const r = createStreamReader(id, KEY); for (const p of parts) r.push(p); r.end(); return r; };
+const PRETTY = '[{\n  "error": {\n    "code": 503,\n    "message": "The model is overloaded."\n  }\n}]';
+check('an error sent as a plain body, not on a data line, is the failure (both providers)', () =>
+  ['gemini', 'claude'].every((id) => ended(id, [PRETTY]).failure() === 'The model is overloaded.' && ended(id, ['{"error":{"message":"quota"}}\n']).failure() === 'quota'));
+check('an error wrapped in a list on a data line is the failure', () => ended('gemini', ['data: [{"error":{"message":"deadline"}}]\n\n']).failure() === 'deadline');
+check('a plain error body is read the same wherever the network cuts it', () => {
+  const all = bytes(PRETTY);
+  for (let i = 0; i <= all.length; i++) if (ended('gemini', [all.slice(0, i), all.slice(i)]).failure() !== 'The model is overloaded.') return false;
+  return true;
+});
+check('other text in an unfinished reply is kept on one line, without the key', () => {
+  const r = ended('gemini', [gText('Hi') + 'upstream connect error\r\n  for ' + KEY + ' and ' + KEY + '\n']);
+  return r.alsoSent() === 'upstream connect error for [key] and [key]' && r.failure() === null;
+});
+check('no piece of the key is left when the 200 character cut would fall inside it', () => {
+  const said = ended('gemini', ['x'.repeat(193) + KEY + ' tail']).alsoSent();
+  return said === 'x'.repeat(193) + '[key] t...';
+});
+check('no piece of the key is left when the limit on what is kept would fall inside it', () => ended('gemini', ['a' + ' '.repeat(4086) + KEY]).alsoSent() === 'a [key]');
+check('only about 4096 characters are kept, however much arrives', () => ended('gemini', ['a' + ' '.repeat(5000) + '\nlate\n']).alsoSent() === 'a');
+check('long other text is cut to 200 characters with three dots', () => ended('claude', ['y'.repeat(100000)]).alsoSent() === 'y'.repeat(200) + '...');
+check('comment, event, id, retry and blank lines and broken data lines are not reported', () => {
+  const r = ended('gemini', [': keep-alive\n\nevent: message\nid: 4\nretry: 100\ndata: {oops\n   \n' + gText('Hi')]);
+  return r.alsoSent() === null && r.failure() === null;
+});
+check('a finished, cut-off or blocked answer is not turned into a failure by a stray error body', () => {
+  const stray = '{"error":{"message":"late"}}\n';
+  const fine = ended('gemini', [G_STREAM + stray]), long = ended('gemini', [gText('a') + gChunk({}, 'length') + stray]), stopped = ended('gemini', [gText('a') + gChunk({}, 'content_filter') + stray]);
+  return fine.failure() === null && long.failure() === null && long.cutShort() === true && stopped.failure() === null && stopped.blocked() === true;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' of ' + checks.length + ' checks FAILED' : 'all ' + checks.length + ' checks passed');
