@@ -774,6 +774,49 @@ mod tests {
         StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None }
     }
 
+    // P180: one value that cannot be read must not take everything else with it. Nothing stored is changed by reading.
+    #[test]
+    fn one_unreadable_card_or_step_list_does_not_hide_the_chats() {
+        let s = Store::open_in_memory().unwrap();
+        let chat = s.create_chat("kept").unwrap();
+        s.add_message(chat, &user("first")).unwrap();
+        s.add_message(chat, &user("second")).unwrap();
+        s.conn.execute("UPDATE messages SET ev = '{', steps = 'x' WHERE text = 'first'", []).unwrap();
+        let st = s.load_state().expect("the chats are still there");
+        let msgs = &st.chats[0].msgs;
+        assert_eq!(msgs.iter().map(|m| m.t.as_str()).collect::<Vec<_>>(), vec!["first", "second"]);
+        assert!(msgs[0].ev.is_none() && msgs[0].steps.is_empty());
+        let stored: String = s.conn.query_row("SELECT ev || steps FROM messages WHERE text = 'first'", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, "{x");
+    }
+
+    #[test]
+    fn unreadable_tab_values_neither_hide_the_chats_nor_stop_a_delete() {
+        let s = Store::open_in_memory().unwrap();
+        let gone = s.create_chat("gone").unwrap();
+        s.create_chat("kept").unwrap();
+        s.meta_set("open", "not a list").unwrap();
+        s.meta_set("active", "not a number").unwrap();
+        let st = s.load_state().expect("the chats are still there");
+        assert_eq!(st.chats.len(), 2);
+        assert!(st.open.is_empty() && st.active.is_none());
+        assert_eq!(s.delete_chat(gone), Ok(true));
+        assert_eq!(s.load_state().unwrap().chats.len(), 1);
+    }
+
+    #[test]
+    fn an_unreadable_analysis_card_leaves_the_others_listed_and_can_be_deleted() {
+        let s = Store::open_in_memory().unwrap();
+        let bad = s.add_analysis("bad", "/a", &serde_json::json!({}), 1).unwrap();
+        s.add_analysis("good", "/b", &serde_json::json!({"rows": [["Files", "3"]]}), 2).unwrap();
+        s.conn.execute("UPDATE analyses SET card = '{' WHERE id = ?1", params![bad]).unwrap();
+        let list = s.list_analyses().expect("the other analyses are still there");
+        assert_eq!(list.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["good", "bad"]);
+        assert_eq!(list[1].card["rows"][0][1], "could not be read");
+        let done = delete_saved_analysis(&s, std::path::Path::new("/nonexistent"), bad).expect("it can be deleted");
+        assert_eq!((done.removed, done.evidence.as_str()), (true, "not_kept"));
+    }
+
     #[test]
     fn a_new_store_is_empty() {
         let s = Store::open_in_memory().unwrap();
