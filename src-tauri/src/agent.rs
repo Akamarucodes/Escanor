@@ -145,6 +145,7 @@ pub fn run_agent(
             return Ok(());
         }
         messages.push(assistant_tool_calls_message_with_text(&calls, &said));
+        let this_step = messages.len();
         for call in &calls {
             if backend.stopped() {
                 return end_stopped(emit);
@@ -155,6 +156,7 @@ pub fn run_agent(
             let result = handle_call(backend, &id, &name, &arguments, &mut outside_text, emit);
             messages.push(tool_result_message(&id, &cut_for_model(result)));
         }
+        keep_tool_results_in_budget(&mut messages, this_step);
     }
     if backend.stopped() {
         return end_stopped(emit);
@@ -205,6 +207,32 @@ fn cut_for_model(mut text: String) -> String {
     text.truncate(end);
     text.push_str(&note);
     text
+}
+
+/// Keeps the tool results of a run within `MAX_RUN_TOOL_RESULT_BYTES` by replacing results with a short note. Every call
+/// keeps its answer, so the history stays valid. Results of earlier steps go first, oldest first: the model has read them
+/// already. Only if the step that just ran (its first result is at `this_step`) is too big on its own are its results left
+/// out, last first; its first one always stays.
+fn keep_tool_results_in_budget(messages: &mut [Value], this_step: usize) {
+    let size = |m: &Value| if m["role"] == "tool" { m["content"].as_str().map_or(0, str::len) } else { 0 };
+    let mut total: usize = messages.iter().map(size).sum();
+    let order = (0..this_step).chain((this_step + 1..messages.len()).rev());
+    for i in order {
+        if total <= MAX_RUN_TOOL_RESULT_BYTES {
+            return;
+        }
+        let old = size(&messages[i]);
+        let note = if i < this_step {
+            format!("left out by Escanor to save room: an earlier result of {old} bytes. Call the tool again if you still need it.")
+        } else {
+            format!("left out by Escanor: the results asked for together are too big ({old} bytes here). Ask for fewer at a time.")
+        };
+        // A result that is no longer than the note (a denial, a saved file) stays as it is.
+        if old > note.len() {
+            total = total - old + note.len();
+            messages[i]["content"] = Value::from(note);
+        }
+    }
 }
 
 /// Ends a run the user stopped. That is not a failure: the UI is told with the `Stopped` event.
