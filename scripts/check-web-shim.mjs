@@ -334,6 +334,16 @@ check('replace_last (Retry and Edit) is answered from the browser store', async 
   return st.chats.length === 1 && st.chats[0].msgs.map((x) => x.t).join('|') === 'q|again|next';
 });
 
+check('after replace_last changed how many messages a chat has, the next save stays in that chat (no copy is made)', async () => {
+  const { invoke } = setup();
+  const id = await invoke('create_chat', { title: 'c' });
+  await invoke('add_message', { chatId: id, msg: { r: 'u', t: 'q', steps: [], ev: null } });
+  await invoke('replace_last', { chatId: id, question: 'q', msg: { r: 'b', t: 'a', steps: [], ev: null } });
+  await invoke('add_message', { chatId: id, msg: { r: 'u', t: 'next', steps: [], ev: null } });
+  const st = await invoke('load_state');
+  return st.chats.length === 1 && st.chats[0].msgs.map((x) => x.t).join('|') === 'q|a|next';
+});
+
 await Promise.all(pending);
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
