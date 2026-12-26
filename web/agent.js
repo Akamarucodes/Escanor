@@ -107,7 +107,10 @@ async function readAnswer(o, response, label, key, call, waitMs) {
   if (failure !== null) problem = label + " stopped the answer part way: " + failure;
   else if (reader.cutShort()) problem = label + " cut the answer off at its length limit.";
   else if (reader.blocked()) problem = label + " stopped the answer for safety reasons, so it is not complete.";
-  else if (!reader.done()) problem = label + " stopped sending the answer before it was complete. Try again.";
+  else if (!reader.done()) {
+    var also = reader.alsoSent();
+    problem = label + " stopped sending the answer before it was complete. Try again." + (also === null ? "" : " The service also sent: " + also);
+  }
   else if (!any) problem = label + " sent an answer with no text in it. Try again.";
   if (problem !== null) { release(body); throw new Error(problem); }
   return false;

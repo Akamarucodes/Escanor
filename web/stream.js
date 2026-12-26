@@ -5,16 +5,29 @@
      done()        true once the provider said the answer is complete ([DONE] for Gemini, message_stop for Claude); false means the stream was cut
      cutShort()    true when the provider said the answer hit its length limit (finish_reason length; stop_reason max_tokens or model_context_window_exceeded)
      blocked()     true when the provider said it stopped the answer for safety reasons (finish_reason content_filter, stop_reason refusal)
-     failure()     the provider's own error message if one arrived inside the stream (cut to 200 characters), else null
+     failure()     the provider's own error message if one arrived, else null: inside the stream, or as a plain error body in a reply that did not
+                   finish (cut to 200 characters)
+     alsoSent()    for a reply that did not finish: what arrived that is not part of an event stream, on one line (cut to 200 characters), else null.
+                   Call end() first. The key is replaced before anything is cut, as in src-tauri/src/sse.rs
    Gemini is read in the OpenAI-compatible chunk shape, as src-tauri/src/sse.rs openai_text_delta reads it: a chunk flagged as a thought is not shown, and
    only what follows a closing thought tag is. Claude is read in Anthropic's native stream: only text pieces are shown. There are no tool calls here.
-   Broken lines, comment lines and events this reader does not know are skipped without a throw. scripts/check-web-stream.mjs tests every case. */
+   Broken data lines, comment lines and events this reader does not know are skipped without a throw. scripts/check-web-stream.mjs tests every case. */
 
 import { providerById } from "./providers.js";
 
 var ERROR_CHARS = 200;
+/* how much of what is not an event stream is kept */
+var UNREAD_CHARS = 4096;
+/* the other lines an event stream may hold */
+var BOOKKEEPING = [":", "event:", "id:", "retry:"];
 
 function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
+
+/* The error.message of a chunk or a body, else null. Gemini also sends the error inside a list. */
+function errorMessage(value) {
+  var holder = Array.isArray(value) ? value[0] : value;
+  return isObject(holder) && isObject(holder.error) && typeof holder.error.message === "string" ? holder.error.message : null;
+}
 
 function cut(message) {
   var all = Array.from(String(message).trim());
@@ -24,12 +37,26 @@ function cut(message) {
 export function createStreamReader(providerId, secret) {
   var kind = providerById(providerId).id;
   var decoder = new TextDecoder();
-  var buffer = "", finished = false, cutShort = false, blocked = false, failure = null;
-  /* the key goes before the cut, so that no half of it is left at the end */
-  function shown(message) { return cut(secret ? message.split(secret).join("[key]") : message); }
+  var buffer = "", finished = false, cutShort = false, blocked = false, failure = null, unread = "";
+  /* the key goes before any cut, so that no half of it is left at the end */
+  function redact(text) { return secret ? text.split(secret).join("[key]") : text; }
+  function shown(message) { return cut(redact(message)); }
+
+  function keepUnread(text) {
+    if (text.trim() === "" || BOOKKEEPING.some(function (start) { return text.indexOf(start) === 0; })) return;
+    if (unread.length < UNREAD_CHARS) unread += redact(text).slice(0, UNREAD_CHARS - unread.length) + "\n";
+  }
+
+  /* an error body that is not on a data line counts only when the reply did not end in any other way */
+  function unreadError() {
+    if (finished || cutShort || blocked) return null;
+    var body;
+    try { body = JSON.parse(unread); } catch (e) { return null; }
+    var message = errorMessage(body);
+    return message === null || message.trim() === "" ? null : shown(message);
+  }
 
   function geminiEvent(event, out) {
-    if (isObject(event.error) && typeof event.error.message === "string") failure = shown(event.error.message);
     var choice = Array.isArray(event.choices) ? event.choices[0] : undefined;
     if (!isObject(choice)) return;
     if (choice.finish_reason === "length") cutShort = true;
@@ -58,12 +85,15 @@ export function createStreamReader(providerId, secret) {
   }
 
   function line(text, out) {
-    if (text.indexOf("data:") !== 0) return;
+    if (text.indexOf("data:") !== 0) { keepUnread(text); return; }
     var json = text.slice(5).trim();
     if (json === "") return;
     if (json === "[DONE]") { if (kind === "gemini") finished = true; return; }
     var event;
     try { event = JSON.parse(json); } catch (e) { return; }
+    var message = errorMessage(event);
+    /* Claude's own error events are read below; a list is how Gemini can wrap one */
+    if (message !== null && (kind === "gemini" || Array.isArray(event))) failure = shown(message);
     if (!isObject(event)) return;
     if (kind === "gemini") geminiEvent(event, out); else claudeEvent(event, out);
   }
@@ -91,7 +121,10 @@ export function createStreamReader(providerId, secret) {
     done: function () { return finished; },
     cutShort: function () { return cutShort; },
     blocked: function () { return blocked; },
-    failure: function () { return failure; },
-    alsoSent: function () { return null; }
+    failure: function () { return failure !== null ? failure : unreadError(); },
+    alsoSent: function () {
+      var said = unread.replace(/\s+/g, " ").trim();
+      return said === "" ? null : cut(said);
+    }
   };
 }
