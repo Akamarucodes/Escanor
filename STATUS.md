@@ -383,3 +383,12 @@ for you: an unreadable evidence card or step list is left out of its message wit
 read, no other finding: a newer database is refused before any write; chat delete is in one transaction and removes only that chat; migration
   steps can be repeated after a stop.
 not verified: nothing on a Mac beyond CI. Text that is not valid UTF-8 in a row still fails the load (not tried).
+
+## p181: not started as a batch (A took it on the board)
+I had only read send-ctl.js, run-ctl.js, loop-ctl.js and stop-ctl.js; no branch pushed, nothing changed. Their three checks pass on main.
+Read, no finding: double send, a reply saved to the wrong chat, controls left disabled after an error or Stop.
+One for you (from reading main.js and send-ctl.js, not run): type a draft in a new chat, then click a suggestion chip. main.js calls
+send(chipText) and send() always calls composer.clear(), so the draft is erased.
+
+## macOS CI results
+p176 run 51909098896: success. p180 run 51910358451: success.
