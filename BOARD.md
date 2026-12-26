@@ -17,7 +17,7 @@ Owns `src/live-chat.js`, the parts of `src/msgs-ui.js` and `src/main.js` it need
 Owns `src/live-ctl.js`, `src/live-audio.js`, `src/live-play.js` and their checks. Look for: the microphone or playback left on after an error, a second tap, or a closed chat; a status that says something that is not true. Do not work on how well Live understands speech.
 
 ### p198: review and fix the microphone button and spoken replies (page side)
-Owns `src/voice-ctl.js`, `src/mic-ctl.js`, `src/speech.js` (or the files that hold them; list them in STATUS.md) and their checks. Look for: a button stuck on, a recording that never ends, speech that goes on after Stop or a chat switch, an error that is only logged.
+Owns `src/voice-ctl.js`, `src/mic-ctl.js`, `src/mic.js`, `src/speech-stream.js` and their checks. Look for: a button stuck on, a recording that never ends, speech that goes on after Stop or a chat switch, an error that is only logged.
 
 ## Finished tasks (kept for reference)
 
