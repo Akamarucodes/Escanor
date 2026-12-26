@@ -10,7 +10,8 @@
      chipEl(label, done)   a step chip       testResultEl(view)   a test result box       evidenceEl(ev)   the evidence card
      renderMarkdown(el, text)   writes an answer's markdown into el
      actions                    { retry(), edit() }, or null: with them, a row of two buttons (Retry, Edit message) follows the last
-                                message of a chat that has a question (P181)
+                                message of a chat that has a question (P181); Retry is left out when more than one reply follows
+                                the last question, as it would delete them all (P195)
    openEditor({ doc, box, msgs, isSendKey, send(text), cancel() }) turns the last question of the drawn list into a box holding its
    typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
    Scrolling and the "chatting" class stay with the caller. */
@@ -46,7 +47,7 @@ export function drawMessages(o) {
     }
     box.appendChild(el);
   });
-  if (o.actions && o.msgs.some(function (m) { return m.r === "u"; })) box.appendChild(actionRow(doc, o.actions));
+  if (o.actions && o.msgs.some(function (m) { return m.r === "u"; })) box.appendChild(actionRow(doc, o.actions, o.msgs));
 }
 
 function button(doc, label, onClick) {
@@ -54,9 +55,17 @@ function button(doc, label, onClick) {
   return b;
 }
 
-export function actionRow(doc, actions) {
+/* whether a new answer would take the place of one reply at most */
+function oneReplyAtMost(msgs) {
+  var i = msgs.length - 1;
+  while (i >= 0 && msgs[i].r !== "u") i--;
+  return msgs.length - i <= 2;
+}
+
+/* msgs: the chat the row is for; without it both buttons are there (a reply that has just been made is the only one) */
+export function actionRow(doc, actions, msgs) {
   var row = doc.createElement("div"); row.className = "msg-actions";
-  row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
+  if (!msgs || oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
   row.appendChild(button(doc, "Edit message", function () { actions.edit(); }));
   return row;
 }

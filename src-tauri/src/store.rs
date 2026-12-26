@@ -243,9 +243,11 @@ impl Store {
 
     /// Puts `msg` in the place of the end of a chat, for Retry and Edit (P181).
     /// A reply takes the place of everything after the chat's last question; a question takes the place of that question and
-    /// everything after it. Nothing changes when the stored chat does not end with `question` (an earlier save failed, say).
+    /// everything after it. Nothing changes when the stored chat does not end with `question` (an earlier save failed, say),
+    /// when it does not hold `count` messages, the number the page knows of (P195: the question's text alone cannot show that
+    /// the save of a repeated question failed), or when a reply would take the place of more than one (Live can leave several).
     /// One transaction: when the new message cannot be written, the old ones stay.
-    pub fn replace_last(&self, chat_id: i64, question: &str, msg: &StoredMessage, _count: usize) -> R<()> {
+    pub fn replace_last(&self, chat_id: i64, question: &str, msg: &StoredMessage, count: usize) -> R<()> {
         let tx = self.conn.unchecked_transaction().map_err(err)?;
         let mut find = self.conn.prepare("SELECT id, text FROM messages WHERE chat_id = ?1 AND role = 'u' ORDER BY id DESC LIMIT 1").map_err(err)?;
         let mut rows = find.query(params![chat_id]).map_err(err)?;
@@ -253,6 +255,15 @@ impl Store {
             Some(row) if row.get::<_, String>(1).map_err(err)? == question => row.get(0).map_err(err)?,
             _ => return Err("the saved chat does not end with this question, so nothing was changed".to_string()),
         };
+        let count_of = |from: i64| -> R<i64> {
+            self.conn.query_row("SELECT COUNT(*) FROM messages WHERE chat_id = ?1 AND id >= ?2", params![chat_id, from], |r| r.get(0)).map_err(err)
+        };
+        if usize::try_from(count_of(i64::MIN)?) != Ok(count) {
+            return Err("the saved chat does not match the one on screen, so nothing was changed".to_string());
+        }
+        if msg.r != "u" && count_of(id + 1)? > 1 {
+            return Err("more than one reply follows this question, so nothing was changed".to_string());
+        }
         let first_gone = if msg.r == "u" { id } else { id + 1 };
         self.conn.execute("DELETE FROM messages WHERE chat_id = ?1 AND id >= ?2", params![chat_id, first_gone]).map_err(err)?;
         self.add_message(chat_id, msg)?;

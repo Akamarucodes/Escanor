@@ -134,8 +134,9 @@ export function createWebStore(opts) {
     return chat.id;
   }
   /* Retry and Edit (P181), as the desktop's replace_last: a reply takes the place of what follows the last question, a question the
-     place of the last question and what follows. Nothing changes when the chat does not end with `question`. */
-  function replaceLast(chatId, question, msg, seen) {
+     place of the last question and what follows. Nothing changes when the chat does not end with `question`, when it does not hold `count`
+     messages (the number the page knows of, P195), or when a reply would take the place of more than one. */
+  function replaceLast(chatId, question, msg, seen, count) {
     if (!isMessage(msg)) {
       throw new Error("That message cannot be saved: it needs r and t as text and steps as a list of text.");
     }
@@ -144,6 +145,8 @@ export function createWebStore(opts) {
     var at = chat ? chat.msgs.length - 1 : -1;
     while (at >= 0 && chat.msgs[at].r !== "u") at--;
     if (at < 0 || chat.msgs[at].t !== question) throw new Error("The saved chat does not end with this question, so nothing was changed.");
+    if (count !== undefined && chat.msgs.length !== count) throw new Error("The saved chat does not match the one on screen, so nothing was changed.");
+    if (msg.r !== "u" && chat.msgs.length - at > 2) throw new Error("There is more than one reply after this question, so nothing was changed.");
     chat.msgs.length = msg.r === "u" ? at : at + 1;
     chat.msgs.push(savedMessage(msg));
     write(data);

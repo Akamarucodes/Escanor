@@ -70,7 +70,7 @@ export function createShim(o) {
       if (seen.has(to)) seen.get(to).push(asSaved(a.msg));
     },
     replace_last: function (a) {
-      var from = real(a.chatId), done = store.replaceLast(from, a.question, a.msg, seen.get(from));
+      var from = real(a.chatId), done = store.replaceLast(from, a.question, a.msg, seen.get(from), a.count);
       noteMove(a.chatId, from, done.id);
       var list = seen.get(done.id);
       if (!list) return;

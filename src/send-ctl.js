@@ -25,7 +25,9 @@
    retry() and edit(text) (P181) change the end of the open chat: retry asks its last question again, edit puts new typed text
    in that question (pictures and files stay) and then asks it. Both use replace_last, which changes the saved chat in one step.
    A retry takes the earlier answer off the page, but the saved one is replaced only when a new answer arrives; when none does,
-   or only half of one in the place of a whole one, the earlier answer is put back.
+   or only half of one in the place of a whole one, the earlier answer is put back. Retry is refused when more than one reply
+   follows the question (Live can leave several), so it never deletes more than one answer; replace_last is told how many
+   messages the page knows of, and changes nothing when the saved chat holds another number (P195).
      addActions(el)            puts Retry and Edit message under a finished reply
    send empties the message box; send(text, { keepDraft: true }) leaves it as it is, for text that did not come from the box
    (a suggestion chip, P189).
@@ -101,7 +103,7 @@ export function createSender(o) {
         job.saved = true;
         c.msgs.push(msg);
         var args = { chatId: c.id, msg: stored({ r: "b", t: msg.t, steps: msg.steps, ev: msg.ev }) };
-        if (job.old.length) keep("replace_last", { chatId: c.id, question: question, msg: args.msg }, function () { return el; }, "this reply");
+        if (job.old.length) keep("replace_last", { chatId: c.id, question: question, msg: args.msg, count: job.count }, function () { return el; }, "this reply");
         else keep("add_message", args, function () { return el; }, "this reply");
       },
       release: job.release
@@ -147,9 +149,11 @@ export function createSender(o) {
   function retry() {
     var last = lastQuestion();
     if (!last) return;
+    if (last.chat.msgs.length - last.at > 2) { o.setStatus("NOT RETRIED: SEVERAL REPLIES FOLLOW THIS QUESTION"); return; }
     var job = lock(last.chat);
     guard(job, "COULD NOT RETRY: ", function () {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
+      job.count = last.chat.msgs.length;
       job.old = last.chat.msgs.splice(last.at + 1);
       o.renderMessages();
       answer(job, last.msg.t);
@@ -164,7 +168,7 @@ export function createSender(o) {
     var c = last.chat, job = lock(c);
     guard(job, "COULD NOT EDIT: ", function () {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
-      ask("replace_last", { chatId: c.id, question: last.msg.t, msg: { r: "u", t: t, steps: [], ev: null } }).then(function () {
+      ask("replace_last", { chatId: c.id, question: last.msg.t, msg: { r: "u", t: t, steps: [], ev: null }, count: c.msgs.length }).then(function () {
         guard(job, "COULD NOT SEND: ", function () {
           c.msgs.splice(last.at, c.msgs.length - last.at, { r: "u", t: t, imgs: last.msg.imgs });
           o.renderMessages();
