@@ -107,6 +107,10 @@ pub trait Backend {
 /// The most model calls one chat run may make.
 pub const MAX_AGENT_STEPS: usize = 15;
 
+/// The most bytes of one tool result that are sent back to the model. A page of read_file or read_evidence (16,000 bytes of
+/// text) stays below it even when every byte needs a six-byte escape.
+pub const MAX_TOOL_RESULT_BYTES: usize = 100_000;
+
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
 /// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
@@ -1477,6 +1481,54 @@ mod tests {
         assert!(failed(&events, "c2").is_none());
     }
 
+
+    // ---- P179: one tool result cannot fill a model call ----
+
+    fn sent_after_one_analysis(run_result: Result<Value, String>) -> (String, Vec<AgentEvent>) {
+        let c = call("c1", TOOL_NAME, r#"{"path":"/x"}"#);
+        let mut f = Fake::new(vec![(vec![], vec![c]), (vec!["Done"], vec![])]);
+        f.run_result = run_result;
+        let (r, events) = run(&mut f, 5);
+        assert_eq!(r, Ok(()));
+        let sent = f.seen[1].last().unwrap()["content"].as_str().unwrap().to_string();
+        (sent, events)
+    }
+
+    #[test]
+    fn a_huge_part_of_a_tool_result_is_left_out_and_the_rest_reaches_the_model() {
+        let summary = json!({"analysis_id": 7, "electron": "x".repeat(500_000), "statistics": {"relevant_files": 6}});
+        let (sent, events) = sent_after_one_analysis(Ok(summary.clone()));
+        assert!(sent.len() <= MAX_TOOL_RESULT_BYTES, "{} bytes sent", sent.len());
+        let got: Value = serde_json::from_str(&sent).expect("still JSON");
+        assert_eq!(got["analysis_id"], 7);
+        assert_eq!(got["statistics"]["relevant_files"], 6);
+        assert!(got["electron"].as_str().unwrap().contains("left out by Escanor"), "{}", got["electron"]);
+        // The page and the database still get the whole result.
+        assert!(events.contains(&AgentEvent::ToolDone { id: "c1".into(), name: TOOL_NAME.into(), summary }));
+    }
+
+    #[test]
+    fn a_result_made_of_very_many_small_fields_is_cut_too() {
+        let fields: serde_json::Map<String, Value> = (0..20_000).map(|i| (format!("field{i}"), json!(i))).collect();
+        let (sent, _) = sent_after_one_analysis(Ok(Value::Object(fields)));
+        assert!(sent.len() <= MAX_TOOL_RESULT_BYTES, "{} bytes sent", sent.len());
+        assert!(sent.contains("cut by Escanor"));
+    }
+
+    #[test]
+    fn a_huge_tool_error_is_cut_at_a_character_boundary() {
+        let (sent, _) = sent_after_one_analysis(Err("é".repeat(200_000)));
+        assert!(sent.len() <= MAX_TOOL_RESULT_BYTES, "{} bytes sent", sent.len());
+        assert!(sent.starts_with("error: é"));
+        assert!(sent.contains("cut by Escanor"));
+    }
+
+    #[test]
+    fn a_full_page_of_a_file_is_sent_whole() {
+        let page = json!({"path": "a.txt", "offset": 0, "text": "\u{1}".repeat(crate::reader::READ_PAGE_BYTES)});
+        let (sent, _) = sent_after_one_analysis(Ok(page.clone()));
+        assert_eq!(sent, page.to_string());
+    }
 }
 
 #[cfg(test)]
