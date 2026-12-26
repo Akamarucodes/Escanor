@@ -224,10 +224,21 @@ pub struct StreamDecoder {
     error: Option<String>,
     /// The API key, so that an error message never shows any of it.
     secret: String,
+    /// What arrived that is not part of an event stream (an error body, a plain sentence), without the key, up to
+    /// about UNREAD_BYTES. It is the only trace of why a reply ended without saying so.
+    unread: String,
 }
 
 /// How much of a provider's own error message is shown.
 const ERROR_CHARS: usize = 200;
+
+/// How much of what is not an event stream is kept.
+const UNREAD_BYTES: usize = 4096;
+
+/// The `error` of a chunk or a body. Gemini also sends it inside a list.
+fn error_of(value: &serde_json::Value) -> Option<&serde_json::Value> {
+    value.get("error").or_else(|| value.get(0)?.get("error")).filter(|e| !e.is_null())
+}
 
 /// True for an entry of a streamed `tool_calls` array that only continues a call: it has neither an id nor a function name.
 /// OpenAI sends the id and the name in the first fragment of a call and only `arguments` pieces after that.
@@ -255,14 +266,7 @@ impl StreamDecoder {
     /// What was wrong with how the reply ended, or None when it ended properly.
     pub fn ending_problem(&self) -> Option<String> {
         if let Some(message) = &self.error {
-            /* the key is taken out before the cut: a cut through the middle of it would leave a part that no longer matches */
-            let said = crate::live::redact(message, &self.secret);
-            let mut shown: String = said.chars().take(ERROR_CHARS).collect();
-            if said.chars().count() > ERROR_CHARS {
-                shown.push_str("...");
-            }
-            let colon = if shown.is_empty() { "" } else { ": " };
-            return Some(format!("the service reported an error{colon}{shown}"));
+            return Some(self.reported(message));
         }
         if self.cut_short {
             return Some("the reply was cut off at its length limit".to_string());
@@ -270,18 +274,64 @@ impl StreamDecoder {
         if self.filtered {
             return Some("the reply was stopped by the service's safety filter".to_string());
         }
-        (!self.finished).then(|| "the reply ended before it was complete".to_string())
+        if self.finished {
+            return None;
+        }
+        let rest = self.unread.trim();
+        let body = serde_json::from_str::<serde_json::Value>(rest).ok();
+        if let Some(message) = body.as_ref().and_then(error_of).and_then(|e| e.get("message")).and_then(|m| m.as_str()) {
+            return Some(self.reported(message.trim()));
+        }
+        let mut problem = "the reply ended before it was complete".to_string();
+        if !rest.is_empty() {
+            let line = rest.split_whitespace().collect::<Vec<_>>().join(" ");
+            problem.push_str("; the service also sent: ");
+            problem.push_str(&self.shown(&line));
+        }
+        Some(problem)
+    }
+
+    /// The provider's own words, ready for the chat. The key is taken out before the cut: a cut through the middle of it
+    /// would leave a part that no longer matches.
+    fn shown(&self, said: &str) -> String {
+        let said = crate::live::redact(said, &self.secret);
+        let mut shown: String = said.chars().take(ERROR_CHARS).collect();
+        if said.chars().count() > ERROR_CHARS {
+            shown.push_str("...");
+        }
+        shown
+    }
+
+    fn reported(&self, message: &str) -> String {
+        let shown = self.shown(message);
+        let colon = if shown.is_empty() { "" } else { ": " };
+        format!("the service reported an error{colon}{shown}")
+    }
+
+    /// Keeps a line that is not a `data:` line, unless it is one of the other lines an event stream may hold.
+    fn keep_unread(&mut self, line: &str) {
+        let bookkeeping = line.trim().is_empty() || [":", "event:", "id:", "retry:"].iter().any(|start| line.starts_with(start));
+        if bookkeeping || self.unread.len() >= UNREAD_BYTES {
+            return;
+        }
+        let room = UNREAD_BYTES - self.unread.len();
+        let clean = crate::live::redact(line, &self.secret);
+        self.unread.extend(clean.chars().take(room));
+        self.unread.push('\n');
     }
 
     /// Notes what one line says about how the reply ends.
     fn note_ending(&mut self, line: &str) {
-        let Some(json) = line.strip_prefix("data:").map(str::trim) else { return };
+        let Some(json) = line.strip_prefix("data:").map(str::trim) else {
+            self.keep_unread(line);
+            return;
+        };
         if json == "[DONE]" {
             self.finished = true;
             return;
         }
         let Ok(chunk) = serde_json::from_str::<serde_json::Value>(json) else { return };
-        if let Some(error) = chunk.get("error").filter(|e| !e.is_null()) {
+        if let Some(error) = error_of(&chunk) {
             self.error = Some(error.get("message").and_then(|m| m.as_str()).unwrap_or("").trim().to_string());
         }
         if let Some(reason) = chunk.pointer("/choices/0/finish_reason").and_then(|r| r.as_str()).filter(|r| !r.is_empty()) {
