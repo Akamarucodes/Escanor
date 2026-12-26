@@ -308,13 +308,35 @@ fn message_size(m: &ChatMessage) -> usize {
     m.role.len() + serde_json::to_string(&m.content).map(|s| s.len()).unwrap_or(0)
 }
 
+fn is_picture(part: &serde_json::Value) -> bool {
+    part["type"] == "image_url"
+}
+
+fn has_picture_part(m: &ChatMessage) -> bool {
+    m.content.as_array().is_some_and(|parts| parts.iter().any(is_picture))
+}
+
+/// The size of a message without its picture data.
+fn size_without_pictures(m: &ChatMessage) -> usize {
+    match m.content.as_array() {
+        Some(parts) => {
+            let rest: Vec<&serde_json::Value> = parts.iter().filter(|part| !is_picture(part)).collect();
+            m.role.len() + serde_json::to_string(&rest).map(|s| s.len()).unwrap_or(0)
+        }
+        None => message_size(m),
+    }
+}
+
 /// Keeps the newest messages that fit the budget. Whole messages only, the newest is always kept, and the kept list
-/// starts with a user message so the model never sees a reply with no question before it.
+/// starts with a user message so the model never sees a reply with no question before it. The data of the newest
+/// picture message is not counted: the page sends it again with every later question and limits its size itself
+/// (buildHistory and MAX_IMAGE_DATAURL_CHARS in src/attach.js).
 pub fn trim_history(all: &[ChatMessage], budget: usize) -> Vec<ChatMessage> {
+    let newest_picture = all.iter().rposition(has_picture_part);
     let mut used = 0usize;
     let mut start = all.len();
     for (i, m) in all.iter().enumerate().rev() {
-        let size = message_size(m);
+        let size = if Some(i) == newest_picture { size_without_pictures(m) } else { message_size(m) };
         if start < all.len() && used + size > budget {
             break;
         }
