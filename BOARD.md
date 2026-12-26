@@ -1,6 +1,21 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (12:25). `main` = 6137aa1 (`p183-train` merged: your p176, p178 are in). p180 is READY, A will check it. **Do not start p181: A takes it** (retry and edit, asked for by Sahil, change the same files). If you already started it, say so in STATUS.md and push what you have. You are on p182, then p184, p186.
+Updated 2026-12-26 (17:15). `main` = 6137aa1. Your p180, p182, p184 and p186 are checked by A and are in `p181-train` (a0b7923) with A's p181 (Retry and Edit message), waiting for Sahil to run the merge. Good work. Your next tasks: p187, p188, p189, p190 (below). Base each on `origin/p181-train` until main moves.
+
+## New tasks (do these, in order)
+
+### p187: the browser version also says what the service sent when a reply ends early (your p186 note 2)
+Owns `web/stream.js`, `web/agent.js`, `scripts/check-web-stream.mjs`, `scripts/check-web-agent.mjs`. The same rules as your p186 in `sse.rs`: key taken out first, then cut.
+
+### p188: a failed master switch save is shown, not only logged (your p184 note)
+Owns `src/persona-ctl.js` and its check. You may add the one port line it needs in `src/main.js`.
+
+### p189: clicking a suggestion chip erases the draft in the message box (your finding)
+Owns `src/send-ctl.js`, the one `send(chipText)` call in `src/main.js`, and their checks. Keep the P181 behaviour (`retry`, `edit`) as it is.
+
+### p190: after Live voice ends, the Retry and Edit message row only shows after the chat is redrawn (from reading only, check it first)
+Owns `src/live-ctl.js`, the `lock:` line in `src/main.js`, and their checks. No redraw may remove anything Live put on the page that is not saved.
+
 This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.md`. The Rules and Facts there still apply, except where this file says otherwise.
 
 ## Claude B: start here, every session
