@@ -150,7 +150,7 @@ pub fn run_agent(
             let name = call["function"]["name"].as_str().unwrap_or("").to_string();
             let arguments = call["function"]["arguments"].as_str().unwrap_or("").to_string();
             let result = handle_call(backend, &id, &name, &arguments, &mut outside_text, emit);
-            messages.push(tool_result_message(&id, &result));
+            messages.push(tool_result_message(&id, &cut_for_model(result)));
         }
     }
     if backend.stopped() {
@@ -159,6 +159,49 @@ pub fn run_agent(
     Err(format!(
         "the model kept calling tools after {max_steps} steps, so the run was stopped"
     ))
+}
+
+/// A finished tool's result as the model is sent it. A result that is too large loses its largest fields first, each
+/// replaced by a note, so that the small ones (the analysis number, REA's counts) still arrive.
+fn result_for_model(result: &Value) -> String {
+    let whole = result.to_string();
+    let Value::Object(fields) = result else { return whole };
+    let mut length = whole.len();
+    if length <= MAX_TOOL_RESULT_BYTES {
+        return whole;
+    }
+    let mut sizes: Vec<(usize, &String)> = fields.iter().map(|(key, value)| (value.to_string().len(), key)).collect();
+    sizes.sort_by(|a, b| b.cmp(a));
+    let mut kept = fields.clone();
+    for (size, key) in sizes {
+        let note = Value::from(format!("left out by Escanor: {size} bytes is too much to send"));
+        let note_size = note.to_string().len();
+        if size <= note_size {
+            break;
+        }
+        kept.insert(key.clone(), note);
+        length = length - size + note_size;
+        if length <= MAX_TOOL_RESULT_BYTES {
+            return Value::Object(kept).to_string();
+        }
+    }
+    whole
+}
+
+/// The last limit on anything a tool call sends back (a result that could not be shortened by fields, or an error): it is
+/// cut at a character boundary and says so.
+fn cut_for_model(mut text: String) -> String {
+    if text.len() <= MAX_TOOL_RESULT_BYTES {
+        return text;
+    }
+    let note = format!("\n[cut by Escanor here: the whole result is {} bytes]", text.len());
+    let mut end = MAX_TOOL_RESULT_BYTES - note.len();
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.push_str(&note);
+    text
 }
 
 /// Ends a run the user stopped. That is not a failure: the UI is told with the `Stopped` event.
@@ -232,7 +275,7 @@ fn handle_call(
     match result {
         Ok(summary) => {
             emit(AgentEvent::ToolDone { id: id.to_string(), name: name.to_string(), summary: summary.clone() });
-            summary.to_string()
+            result_for_model(&summary)
         }
         Err(error) => {
             emit(AgentEvent::ToolFailed { id: id.to_string(), error: error.clone() });
