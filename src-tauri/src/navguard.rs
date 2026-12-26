@@ -21,11 +21,13 @@ pub fn navigation_allowed(url: &Url) -> bool {
     }
 }
 
-/// The plugin that puts the rule in front of every navigation of every window and web view. Tauri asks it before the page changes;
+/// The plugin that puts the rule in front of every navigation of every window and web view, and takes "Reload" off the right-click
+/// menu of each page (context_menu.js). Tauri asks it before the page changes;
 /// a `false` cancels the navigation (wry's navigation delegate on macOS, which `src/main.js` cannot reach).
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri::plugin::Builder::<tauri::Wry>::new("escanor-navigation")
         .on_navigation(|_webview, url| navigation_allowed(url))
+        .js_init_script(include_str!("context_menu.js"))
         .build()
 }
 
