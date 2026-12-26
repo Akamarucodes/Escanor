@@ -6,6 +6,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- The tool results of one answer can no longer add up without limit: past 400,000 bytes, older results are replaced by a short note before the next model call.
+- If Escanor cannot open its chat database, the "Escanor could not start" dialog now appears; before, the app crashed with no message.
+- Asking again about a large picture no longer drops the picture and the earlier conversation.
 - A very large tool result (such as a huge analysis summary or error) is now shortened before it is sent to the model, and says what was left out; the evidence card and the saved log are unchanged.
 - Settings no longer closes when a drag, such as selecting text in the key field, starts inside it and ends on the dark area around it, or the other way round. A pasted key was lost that way.
 - Quitting during an analysis no longer leaves a partly written evidence file behind; the next start removes it.
