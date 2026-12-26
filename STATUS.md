@@ -472,3 +472,16 @@ changed existing checks (in the GREEN commit): check-attach.mjs and check-attach
   it is now "function send(text, opts)". Nothing else in those patterns changed.
 unchanged on purpose: files already in the tray are still sent with a chip, as before. retry and edit are not touched.
 not verified: not tried in the app or a browser.
+
+## p190 READY
+branch: p190-live-actions   tip: 38a9bd2019901b61afac9f2ca0f0119bca0e54b2   (from origin/main a0b7923; the lock line in main.js, check-live-wiring.mjs)
+red: e6e42d13d4e6a14cf9bda1dacfc10798c87df3a8    green: 38a9bd2019901b61afac9f2ca0f0119bca0e54b2
+at red:   node scripts/check-live-wiring.mjs -> 3 check(s) failed
+at green: node scripts/check-live-wiring.mjs -> all 20 checks passed
+gate: GATE PASSED: 118 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Retry and Edit message are back under the chat as soon as a Live voice conversation ends.
+confirmed: the real live-ctl, live-chat and msgs-ui with the lock line of main.js on a stand-in page: Live redraws while busy (no row) and nothing
+  redraws after the unlock. live-ctl.js needed no change.
+fix: the row is added at the end, nothing is redrawn, so nothing on the page is removed.
+changed an existing check: the wiring pattern for the lock line now allows more after "busy = on;". The new checks run that line.
+not verified: not tried in the app, no real microphone.
