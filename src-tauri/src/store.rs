@@ -242,8 +242,23 @@ impl Store {
     }
 
     /// Puts `msg` in the place of the end of a chat, for Retry and Edit (P181).
-    pub fn replace_last(&self, _chat_id: i64, _question: &str, _msg: &StoredMessage) -> R<()> {
-        Ok(())
+    /// A reply takes the place of everything after the chat's last question; a question takes the place of that question and
+    /// everything after it. Nothing changes when the stored chat does not end with `question` (an earlier save failed, say).
+    /// One transaction: when the new message cannot be written, the old ones stay.
+    pub fn replace_last(&self, chat_id: i64, question: &str, msg: &StoredMessage) -> R<()> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        let mut find = self.conn.prepare("SELECT id, text FROM messages WHERE chat_id = ?1 AND role = 'u' ORDER BY id DESC LIMIT 1").map_err(err)?;
+        let mut rows = find.query(params![chat_id]).map_err(err)?;
+        let id: i64 = match rows.next().map_err(err)? {
+            Some(row) if row.get::<_, String>(1).map_err(err)? == question => row.get(0).map_err(err)?,
+            _ => return Err("the saved chat does not end with this question, so nothing was changed".to_string()),
+        };
+        let first_gone = if msg.r == "u" { id } else { id + 1 };
+        self.conn.execute("DELETE FROM messages WHERE chat_id = ?1 AND id >= ?2", params![chat_id, first_gone]).map_err(err)?;
+        self.add_message(chat_id, msg)?;
+        drop(rows);
+        drop(find);
+        tx.commit().map_err(err)
     }
 
     /// Deletes one chat with all its messages and removes it from the saved open tabs.
@@ -718,6 +733,11 @@ pub fn add_message(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, msg: Sto
 }
 
 #[tauri::command]
+pub fn replace_last(store: tauri::State<'_, Mutex<Store>>, chat_id: i64, question: String, msg: StoredMessage) -> R<()> {
+    locked(&store)?.replace_last(chat_id, &question, &msg)
+}
+
+#[tauri::command]
 pub fn delete_chat(store: tauri::State<'_, Mutex<Store>>, grants: tauri::State<'_, std::sync::Arc<crate::grants::ChatGrants>>, id: i64) -> R<bool> {
     let removed = locked(&store)?.delete_chat(id)?;
     grants.forget_chat(id);
@@ -870,6 +890,15 @@ mod tests {
         let empty = s.create_chat("empty").unwrap();
         assert!(s.replace_last(empty, "q", &answer("new")).is_err());
         assert!(texts(&s, empty).is_empty());
+    }
+
+    #[test]
+    fn when_the_new_message_cannot_be_written_the_old_ones_stay() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, _) = two_chats(&s);
+        s.conn.execute_batch("CREATE TEMP TRIGGER no_more BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'disk full'); END;").unwrap();
+        assert!(s.replace_last(chat, "q2", &answer("new")).is_err());
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2"]);
     }
 
     #[test]

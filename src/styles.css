@@ -119,6 +119,12 @@ button { cursor: pointer; }
 .msg { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .msg.user { align-self: flex-end; max-width: 85%; background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 14px; overflow-wrap: anywhere; }
 .msg.bot { align-self: stretch; overflow-wrap: anywhere; }
+.msg-actions, .edit-row { display: flex; gap: 6px; margin-top: 6px; }
+.edit-row { justify-content: flex-end; }
+.msg-actions button, .edit-row button { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-dim); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
+.msg-actions button:hover, .edit-row button:hover { color: var(--ink); background: var(--panel-2); }
+.edit-box { display: block; width: min(60ch, 60vw); max-width: 100%; background: transparent; border: 0; color: var(--ink); font: inherit; resize: vertical; }
+.edit-note { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
 .md { min-width: 0; }
 .md > * { margin: 0; }
 .md > * + * { margin-top: 10px; }

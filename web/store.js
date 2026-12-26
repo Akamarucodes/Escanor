@@ -128,6 +128,22 @@ export function createWebStore(opts) {
     write(data);
     return chat.id;
   }
+  /* Retry and Edit (P181), as the desktop's replace_last: a reply takes the place of what follows the last question, a question the
+     place of the last question and what follows. Nothing changes when the chat does not end with `question`. */
+  function replaceLast(chatId, question, msg, seen) {
+    if (!isMessage(msg)) {
+      throw new Error("That message cannot be saved: it needs r and t as text and steps as a list of text.");
+    }
+    var data = read(), chat = chatOf(data, chatId);
+    if (chat) chat = ownChat(data, chat, seen);
+    var at = chat ? chat.msgs.length - 1 : -1;
+    while (at >= 0 && chat.msgs[at].r !== "u") at--;
+    if (at < 0 || chat.msgs[at].t !== question) throw new Error("The saved chat does not end with this question, so nothing was changed.");
+    chat.msgs.length = msg.r === "u" ? at : at + 1;
+    chat.msgs.push(savedMessage(msg));
+    write(data);
+    return { id: chat.id, count: chat.msgs.length };
+  }
   function deleteChat(id, seen) {
     var data = read(), at = data.chats.findIndex(function (c) { return c.id === id; });
     if (at === -1) return false;
@@ -240,7 +256,7 @@ export function createWebStore(opts) {
   function removeSelectedKey() { removeKey(selectedProviderId()); }
 
   return {
-    loadState: loadState, createChat: createChat, renameChat: renameChat, addMessage: addMessage, deleteChat: deleteChat, setTabs: setTabs,
+    loadState: loadState, createChat: createChat, renameChat: renameChat, addMessage: addMessage, replaceLast: replaceLast, deleteChat: deleteChat, setTabs: setTabs,
     getCallMaster: getCallMaster, setCallMaster: setCallMaster,
     selectedProviderId: selectedProviderId, setProvider: setProvider, listProviders: listProviders,
     getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,

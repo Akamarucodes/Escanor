@@ -9,6 +9,10 @@
      doc, box, msgs        the page's element maker, the message list's element, the open chat's messages
      chipEl(label, done)   a step chip       testResultEl(view)   a test result box       evidenceEl(ev)   the evidence card
      renderMarkdown(el, text)   writes an answer's markdown into el
+     actions                    { retry(), edit() }, or null: with them, a row of two buttons (Retry, Edit message) follows the last
+                                message of a chat that has a question (P181)
+   openEditor({ doc, box, msgs, isSendKey, send(text), cancel() }) turns the last question of the drawn list into a box holding its
+   typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
    Scrolling and the "chatting" class stay with the caller. */
 
 import { splitMessage, chipText } from "./attach.js";
@@ -42,4 +46,39 @@ export function drawMessages(o) {
     }
     box.appendChild(el);
   });
+  if (o.actions && o.msgs.some(function (m) { return m.r === "u"; })) box.appendChild(actionRow(doc, o.actions));
+}
+
+function button(doc, label, onClick) {
+  var b = doc.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", onClick);
+  return b;
+}
+
+export function actionRow(doc, actions) {
+  var row = doc.createElement("div"); row.className = "msg-actions";
+  row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
+  row.appendChild(button(doc, "Edit message", function () { actions.edit(); }));
+  return row;
+}
+
+export function openEditor(o) {
+  var doc = o.doc, question = null, bubble = null, i;
+  for (i = o.msgs.length - 1; i >= 0 && !question; i--) if (o.msgs[i].r === "u") question = o.msgs[i];
+  for (i = o.box.children.length - 1; i >= 0 && !bubble; i--) if (o.box.children[i].className === "msg user") bubble = o.box.children[i];
+  if (!question || !bubble) return;
+  var parts = splitMessage(question.t), attached = parts.files.length + parts.images.length > 0;
+  var input = doc.createElement("textarea"); input.className = "edit-box"; input.value = attached ? parts.text : question.t;
+  input.rows = Math.min(8, input.value.split("\n").length + 1);
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") o.cancel();
+    else if (o.isSendKey(ev)) { ev.preventDefault(); o.send(input.value); }
+  });
+  var row = doc.createElement("div"); row.className = "edit-row";
+  row.appendChild(button(doc, "Cancel", function () { o.cancel(); }));
+  row.appendChild(button(doc, "Send", function () { o.send(input.value); }));
+  bubble.textContent = "";
+  bubble.appendChild(input);
+  if (attached) { var note = doc.createElement("div"); note.className = "edit-note"; note.textContent = "Attached files and pictures are kept."; bubble.appendChild(note); }
+  bubble.appendChild(row);
+  input.focus();
 }

@@ -65,6 +65,7 @@ pub fn run() {
             store::create_chat,
             store::rename_chat,
             store::add_message,
+            store::replace_last,
             store::set_tabs,
             store::delete_chat,
             store::load_analyses,

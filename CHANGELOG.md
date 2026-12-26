@@ -4,8 +4,13 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+### Added
+
+- **Retry** and **Edit message** under the end of a chat. Retry asks your last question again; the earlier answer is replaced only when a new one arrives. Edit message changes the text of your last question (its pictures and files stay) and asks it again.
+
 ### Fixed
 
+- One damaged saved card or setting no longer makes every chat or saved analysis disappear; a damaged analysis can still be deleted.
 - The Skills map now says when saved analyses could not be loaded (it said none were saved) and when older ones are not shown, and keeps the keyboard focus while one is deleted.
 - The tool results of one answer can no longer add up without limit: past 400,000 bytes, older results are replaced by a short note before the next model call.
 - If Escanor cannot open its chat database, the "Escanor could not start" dialog now appears; before, the app crashed with no message.

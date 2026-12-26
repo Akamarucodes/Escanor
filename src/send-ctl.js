@@ -1,5 +1,5 @@
 /* Sending a message (P115): everything between pressing Send and the start of the run, kept out of main.js so it can be tested.
-   createSender(o) returns { send(text) }. send ignores a call while an answer is being made or a chosen file is still being read,
+   createSender(o) returns { send(text), retry(), edit(text) }. send ignores a call while an answer is being made or a chosen file is still being read,
    and one with nothing to send; it switches to the chat view, finds the open chat (the status line says so when there is none),
    locks the chat, clears the orb and cuts off speech and a mic take, puts the message (typed text and files) in the chat and asks
    the app to keep it, adds the reply box, builds the run and starts chat_agent. Everything it needs comes in as an argument:
@@ -22,22 +22,94 @@
                                starts the model run; returns a promise of true when the run was stopped, false when it finished
      stop                      { show(), hide() }: Stop in the place of Send while a run is going
      log(text, error)          records a failure
+   retry() and edit(text) (P181) change the end of the open chat: retry asks its last question again, edit puts new typed text
+   in that question (pictures and files stay) and then asks it. Both use replace_last, which changes the saved chat in one step.
+   A retry takes the earlier answer off the page, but the saved one is replaced only when a new answer arrives; when none does,
+   or only half of one in the place of a whole one, the earlier answer is put back.
+     addActions(el)            puts Retry and Edit message under a finished reply
    If something inside a send throws, the chat is given back and the status line says COULD NOT SEND with the reason (before, the
    lock stayed on and every later Send did nothing). */
 
-import { formatMessage, titleSource, buildHistory } from "./attach.js";
+import { formatMessage, titleSource, buildHistory, withTypedText } from "./attach.js";
 import { failureReason, noChatMessage, showSaveFailure } from "./failure.js";
 
 var STATUS_REASON_MAX = 80;
 
 export function createSender(o) {
-  /* asks the app to keep a message; a failure (also one thrown at once) is logged and shown in the reply box once there is one */
-  function keep(chat, msg, box, what) {
-    new Promise(function (resolve) { resolve(o.invoke("add_message", { chatId: chat.id, msg: msg })); }).catch(function (e) {
-      o.log("add_message failed", e);
+  /* asks the app to change the saved chat; a failure (also one thrown at once) is logged and shown in the reply box once there is one */
+  function keep(command, args, box, what) {
+    ask(command, args).catch(function (e) {
+      o.log(command + " failed", e);
       var el = box();
       if (el) showSaveFailure(o.doc, el, what, e);
     });
+  }
+  function ask(command, args) {
+    return new Promise(function (resolve) { resolve(o.invoke(command, args)); });
+  }
+  function stored(m) { return { r: m.r, t: m.t, steps: m.steps || [], ev: m.ev || null }; }
+  function cut(m) { return !!(m && m.ev && m.ev.cut); }
+
+  /* Locks the chat for one answer. old: the answers a retry took out of it; they come back when nothing took their place. */
+  function lock(c) {
+    o.setBusy(true);
+    var job = { chat: c, el: null, run: null, old: [], saved: false, reason: "" };
+    job.release = function () {
+      o.setBusy(false);
+      if (job.old.length && !job.saved) {
+        c.msgs.push.apply(c.msgs, job.old);
+        o.renderMessages();
+        o.setStatus("NO NEW ANSWER, THE EARLIER ONE IS KEPT" + (job.reason ? ": " + job.reason.slice(0, STATUS_REASON_MAX) : ""));
+      } else if (job.el) o.addActions(job.el);
+      o.stop.hide();
+    };
+    return job;
+  }
+
+  /* runs `work`; a throw inside it gives the chat back and is shown */
+  function guard(job, failed, work) {
+    try { work(); } catch (e) {
+      o.log("send failed", e);
+      job.reason = failureReason(e);
+      if (job.run) job.run.fail(e); /* the run shows the failure in its reply box and gives the chat back */
+      else {
+        if (job.el && job.el.parentNode) job.el.parentNode.removeChild(job.el);
+        job.el = null;
+        o.world.mode = "idle";
+        var kept = job.old.length > 0;
+        job.release();
+        if (!kept) o.setStatus(failed + job.reason.slice(0, STATUS_REASON_MAX));
+      }
+    }
+  }
+
+  /* adds the reply box, builds the run and starts the model on the chat as it is now; `question` is the text of the chat's last
+     question when the answer takes the place of an earlier one */
+  function answer(job, question) {
+    var c = job.chat;
+    var history = buildHistory(c.msgs);
+    var el = job.el = o.doc.createElement("div"); el.className = "msg bot"; o.msgs.appendChild(el);
+    var body = o.doc.createElement("div"); body.className = "md"; el.appendChild(body);
+    o.world.mode = "processing"; o.setStatus("THINKING...");
+    var run = job.run = o.makeRun({
+      el: el, body: body,
+      save: function (msg) {
+        /* half an answer does not take the place of a whole one */
+        if (job.old.length && cut(msg) && !cut(job.old[job.old.length - 1])) return;
+        job.saved = true;
+        c.msgs.push(msg);
+        var args = { chatId: c.id, msg: stored({ r: "b", t: msg.t, steps: msg.steps, ev: msg.ev }) };
+        if (job.old.length) keep("replace_last", { chatId: c.id, question: question, msg: args.msg }, function () { return el; }, "this reply");
+        else keep("add_message", args, function () { return el; }, "this reply");
+      },
+      release: job.release
+    });
+    var channel = o.channel();
+    channel.onmessage = run.onEvent;
+    o.stop.show();
+    o.chatAgent({ chatId: c.id, messages: history, onEvent: channel })
+      .then(function (wasStopped) { run.complete(wasStopped); })
+      .catch(function (err) { job.reason = failureReason(err); run.fail(err); });
   }
 
   function send(text) {
@@ -48,45 +120,61 @@ export function createSender(o) {
     if (o.view() !== "chat") o.setView("chat");
     var c = o.chats.current();
     if (!c) { o.setStatus(noChatMessage()); return; }
-    o.setBusy(true);
-    var el = null, run = null;
-    function release() { o.setBusy(false); o.stop.hide(); }
-    try {
+    var job = lock(c);
+    guard(job, "COULD NOT SEND: ", function () {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
       var title = titleSource(text, atts); text = formatMessage(text, atts); o.attach.take();
       o.chats.autoTitle(c, title);
       c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) });
       o.renderMessages();
-      keep(c, { r: "u", t: text, steps: [], ev: null }, function () { return el; }, "your message");
+      keep("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }, function () { return job.el; }, "your message");
       o.composer.clear();
-      var history = buildHistory(c.msgs);
-      el = o.doc.createElement("div"); el.className = "msg bot"; o.msgs.appendChild(el);
-      var body = o.doc.createElement("div"); body.className = "md"; el.appendChild(body);
-      o.world.mode = "processing"; o.setStatus("THINKING...");
-      run = o.makeRun({
-        el: el, body: body,
-        save: function (msg) {
-          c.msgs.push(msg);
-          keep(c, { r: "b", t: msg.t, steps: msg.steps, ev: msg.ev }, function () { return el; }, "this reply");
-        },
-        release: release
-      });
-      var channel = o.channel();
-      channel.onmessage = run.onEvent;
-      o.stop.show();
-      o.chatAgent({ chatId: c.id, messages: history, onEvent: channel })
-        .then(function (wasStopped) { run.complete(wasStopped); })
-        .catch(function (err) { run.fail(err); });
-    } catch (e) {
-      o.log("send failed", e);
-      if (run) run.fail(e); /* the run shows the failure in its reply box and gives the chat back */
-      else {
-        if (el && el.parentNode) el.parentNode.removeChild(el);
-        o.world.mode = "idle"; release();
-        o.setStatus("COULD NOT SEND: " + failureReason(e).slice(0, STATUS_REASON_MAX));
-      }
-    }
+      answer(job, text);
+    });
   }
 
-  return { send: send };
+  /* the open chat and where its last question is, or null when there is nothing to change or an answer is being made */
+  function lastQuestion() {
+    if (o.busy()) return null;
+    var c = o.chats.current();
+    if (!c) return null;
+    for (var i = c.msgs.length - 1; i >= 0; i--) if (c.msgs[i].r === "u") return { chat: c, at: i, msg: c.msgs[i] };
+    return null;
+  }
+
+  function retry() {
+    var last = lastQuestion();
+    if (!last) return;
+    var job = lock(last.chat);
+    guard(job, "COULD NOT RETRY: ", function () {
+      o.clearActivity(); o.stopSpeech(); o.cancelMic();
+      job.old = last.chat.msgs.splice(last.at + 1);
+      o.renderMessages();
+      answer(job, last.msg.t);
+    });
+  }
+
+  function edit(text) {
+    var last = lastQuestion();
+    if (!last) return;
+    var t = withTypedText(last.msg.t, text);
+    if (!t) return;
+    var c = last.chat, job = lock(c);
+    guard(job, "COULD NOT EDIT: ", function () {
+      o.clearActivity(); o.stopSpeech(); o.cancelMic();
+      ask("replace_last", { chatId: c.id, question: last.msg.t, msg: { r: "u", t: t, steps: [], ev: null } }).then(function () {
+        guard(job, "COULD NOT SEND: ", function () {
+          c.msgs.splice(last.at, c.msgs.length - last.at, { r: "u", t: t, imgs: last.msg.imgs });
+          o.renderMessages();
+          answer(job, t);
+        });
+      }, function (e) {
+        o.log("replace_last failed", e);
+        o.setBusy(false);
+        o.setStatus("COULD NOT EDIT: " + failureReason(e).slice(0, STATUS_REASON_MAX));
+      });
+    });
+  }
+
+  return { send: send, retry: retry, edit: edit };
 }

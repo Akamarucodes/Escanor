@@ -18,7 +18,7 @@ const checks = [
   ['main.js imports createStopButton from ./stop-ctl.js', /import \{ createStopButton \} from "\.\/stop-ctl\.js";/.test(main)],
   ['main.js builds it with both buttons, the document and invoke', /var stopCtl = createStopButton\(\{\s*stop: \$\("stop"\), send: \$\("send"\), doc: document,\s*invoke: function \(c\) \{ return T\.invoke\(c\); \},/.test(main)],
   ['send-ctl.js: send shows Stop before the run is started (main.js hands it the Stop button; the order is tested in check-send-ctl.mjs)', /o\.stop\.show\(\);\s*o\.chatAgent\(\{/.test(read('src/send-ctl.js')) && /stop: stopCtl,/.test(main)],
-  ['send-ctl.js: the end of a run brings Send back (release gives the chat back and hides Stop)', /function release\(\) \{ o\.setBusy\(false\); o\.stop\.hide\(\); \}/.test(read('src/send-ctl.js')) && /release: release/.test(read('src/send-ctl.js'))],
+  ['send-ctl.js: the end of a run brings Send back (release gives the chat back and hides Stop)', /job\.release = function \(\) \{\s*o\.setBusy\(false\);[\s\S]{0,600}o\.stop\.hide\(\);\s*\};/.test(read('src/send-ctl.js')) && /release: job\.release/.test(read('src/send-ctl.js'))],
   ['lib.rs registers the stop_run command and the list of runs', /backend::stop_run,/.test(lib) && /app\.manage\(std::sync::Arc::new\(stop::Runs::new\(\)\)\);/.test(lib)],
   ['README.md says what Stop does', /\|\s*Stop\s*\|[^\n]*incomplete/i.test(readme)],
   ['CHANGELOG.md 0.3.4 records the Stop button under Added', /### Added/.test(unreleased) && /Stop button/.test(unreleased)],

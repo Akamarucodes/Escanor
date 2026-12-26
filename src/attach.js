@@ -258,6 +258,14 @@ export function chipText(f) {
   return s;
 }
 
+/* a sent message with its typed text replaced and its pictures and files kept (Edit, P181) */
+export function withTypedText(old, text) {
+  var parts = splitMessage(old), typed = String(text || "").trim();
+  if (!parts.files.length && !parts.images.length) return typed;
+  var rest = String(old).slice(parts.text.length).replace(/^\n\n/, "");
+  return typed ? typed + "\n\n" + rest : rest;
+}
+
 /* what a new chat is titled after: the typed text, else the first file */
 export function titleSource(text, atts) {
   var t = (text || "").trim();

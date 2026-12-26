@@ -68,6 +68,11 @@ export function createShim(o) {
       noteMove(a.chatId, from, to);
       if (seen.has(to)) seen.set(to, seen.get(to) + 1);
     },
+    replace_last: function (a) {
+      var from = real(a.chatId), done = store.replaceLast(from, a.question, a.msg, seen.get(from));
+      noteMove(a.chatId, from, done.id);
+      seen.set(done.id, done.count);
+    },
     delete_chat: function (a) {
       var id = real(a.id), found = store.deleteChat(id, seen.get(id));
       moved.delete(a.id);

@@ -17,7 +17,7 @@ import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
-import { drawMessages } from "./msgs-ui.js";
+import { drawMessages, actionRow, openEditor } from "./msgs-ui.js";
 import { createLoop } from "./loop-ctl.js";
 import { Orb } from "./orb-engine.js";
 import { createMapView } from "./map-engine.js";
@@ -138,7 +138,7 @@ import { createLiveChat } from "./live-chat.js";
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs() {
     var c = chatsCtl.current(), box = $("msgs");
-    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown });
+    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions });
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
   }
@@ -237,6 +237,15 @@ import { createLiveChat } from "./live-chat.js";
     loadImage: loadImage,
     log: function (m, e) { console.error(m, e); }
   });
+  /* Retry and Edit message (P181): the rules are in send-ctl.js, the buttons and the edit box in msgs-ui.js */
+  var msgActions = { retry: function () { sender.retry(); toBox(); }, edit: editLast };
+  function toBox() { if (busy) $("input").focus(); } /* the pressed button is gone once an answer is being made */
+  function editLast() {
+    var c = chatsCtl.current();
+    if (!c || busy) return;
+    openEditor({ doc: document, box: $("msgs"), msgs: c.msgs, isSendKey: isSendKey, send: function (t) { sender.edit(t); toBox(); }, cancel: closeEditor });
+  }
+  function closeEditor() { renderMsgs(); $("input").focus(); } /* the keyboard cursor goes back to the message box, not to the page */
   var sender = createSender({
     busy: function () { return busy; },
     setBusy: function (on) { busy = on; },
@@ -273,6 +282,7 @@ import { createLiveChat } from "./live-chat.js";
     channel: function () { return new window.__TAURI__.core.Channel(); },
     chatAgent: function (a) { return window.__TAURI__.core.invoke("chat_agent", a); },
     stop: stopCtl,
+    addActions: function (el) { el.appendChild(actionRow(document, msgActions)); },
     log: function (m, e) { console.error(m, e); }
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
