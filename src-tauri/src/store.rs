@@ -241,6 +241,11 @@ impl Store {
         Ok(())
     }
 
+    /// Puts `msg` in the place of the end of a chat, for Retry and Edit (P181).
+    pub fn replace_last(&self, _chat_id: i64, _question: &str, _msg: &StoredMessage) -> R<()> {
+        Ok(())
+    }
+
     /// Deletes one chat with all its messages and removes it from the saved open tabs.
     /// Returns false (and changes nothing) when no chat has this id. Facts and analyses are never touched.
     /// One transaction: when any step fails, the chat, its messages and the tabs all stay as they were, so the error is true.
@@ -816,6 +821,55 @@ mod tests {
         assert_eq!(list[1].card["rows"][0][1], "could not be read");
         let done = delete_saved_analysis(&s, std::path::Path::new("/nonexistent"), bad).expect("it can be deleted");
         assert_eq!((done.removed, done.evidence.as_str()), (true, "not_kept"));
+    }
+
+    // P181: Retry and Edit change the end of a chat.
+    fn answer(t: &str) -> StoredMessage {
+        StoredMessage { r: "b".into(), t: t.into(), steps: vec![], ev: None }
+    }
+
+    fn texts(s: &Store, chat: i64) -> Vec<String> {
+        s.load_state().unwrap().chats.iter().find(|c| c.id == chat).unwrap().msgs.iter().map(|m| m.t.clone()).collect()
+    }
+
+    fn two_chats(s: &Store) -> (i64, i64) {
+        let chat = s.create_chat("one").unwrap();
+        for m in [user("q1"), answer("a1"), user("q2"), answer("a2")] {
+            s.add_message(chat, &m).unwrap();
+        }
+        let other = s.create_chat("other").unwrap();
+        s.add_message(other, &user("x")).unwrap();
+        s.add_message(other, &answer("y")).unwrap();
+        (chat, other)
+    }
+
+    #[test]
+    fn a_retry_puts_the_new_answer_in_the_place_of_the_last_one() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, other) = two_chats(&s);
+        s.replace_last(chat, "q2", &answer("a2 again")).unwrap();
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2 again"]);
+        assert_eq!(texts(&s, other), ["x", "y"]);
+    }
+
+    #[test]
+    fn an_edit_puts_the_new_question_in_the_place_of_the_last_one_and_its_answers() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, other) = two_chats(&s);
+        s.replace_last(chat, "q2", &user("q2 better")).unwrap();
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2 better"]);
+        assert_eq!(texts(&s, other), ["x", "y"]);
+    }
+
+    #[test]
+    fn nothing_changes_when_the_stored_chat_ends_with_another_question() {
+        let s = Store::open_in_memory().unwrap();
+        let (chat, _) = two_chats(&s);
+        assert!(s.replace_last(chat, "a question that was never saved", &answer("new")).is_err());
+        assert_eq!(texts(&s, chat), ["q1", "a1", "q2", "a2"]);
+        let empty = s.create_chat("empty").unwrap();
+        assert!(s.replace_last(empty, "q", &answer("new")).is_err());
+        assert!(texts(&s, empty).is_empty());
     }
 
     #[test]

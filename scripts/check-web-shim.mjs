@@ -323,6 +323,17 @@ check('boot when the browser refuses its storage: still installs, and every chat
   return ok === true && !r.ok && /storage is blocked/.test(r.error) && /Escanor/.test(r.error);
 });
 
+check('replace_last (Retry and Edit) is answered from the browser store', async () => {
+  const { invoke } = setup();
+  const id = await invoke('create_chat', { title: 'c' });
+  await invoke('add_message', { chatId: id, msg: { r: 'u', t: 'q', steps: [], ev: null } });
+  await invoke('add_message', { chatId: id, msg: { r: 'b', t: 'a', steps: [], ev: null } });
+  await invoke('replace_last', { chatId: id, question: 'q', msg: { r: 'b', t: 'again', steps: [], ev: null } });
+  await invoke('add_message', { chatId: id, msg: { r: 'u', t: 'next', steps: [], ev: null } });
+  const st = await invoke('load_state');
+  return st.chats.length === 1 && st.chats[0].msgs.map((x) => x.t).join('|') === 'q|again|next';
+});
+
 await Promise.all(pending);
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }

@@ -153,6 +153,52 @@ check('a reply never touches innerHTML (its text goes through renderMarkdown onl
   return all(r.box).every((n) => n.innerHTML === undefined) && r.calls.markdown[0][1] === '<img src=x onerror=alert(1)>';
 });
 
+// ---- P181: Retry and Edit
+function live(tag) {
+  const n = node(tag);
+  n.listeners = {}; n.addEventListener = (t, f) => { n.listeners[t] = f; }; n.focus = () => { n.focused = true; };
+  return n;
+}
+const liveDoc = { createElement: live };
+const all = (n) => [n].concat(...n.children.map(all));
+const labelled = (n, label) => all(n).find((x) => x.tag === 'button' && x.textContent === label);
+const qa = [{ r: 'u', t: 'q1' }, { r: 'b', t: 'a1', steps: [] }, { r: 'u', t: 'q2' }, { r: 'b', t: 'a2', steps: [] }];
+const drawLive = (msgs, actions) => draw(msgs, { doc: liveDoc, actions }).box;
+check('with actions, one row with Retry and Edit message follows the last message, and its buttons call them', () => {
+  const hit = [];
+  const box = drawLive(qa, { retry: () => hit.push('r'), edit: () => hit.push('e') });
+  const row = box.children[box.children.length - 1];
+  labelled(row, 'Retry').listeners.click(); labelled(row, 'Edit message').listeners.click();
+  return box.children.length === 5 && row.className === 'msg-actions' && row.children.every((b) => b.type === 'button') && hit.join() === 'r,e';
+});
+check('no row without actions, in an empty chat, or in a chat with no question', () =>
+  drawLive(qa, null).children.length === 4 && drawLive([], { retry() {}, edit() {} }).children.length === 0 && drawLive([{ r: 'b', t: 'hi', steps: [] }], { retry() {}, edit() {} }).children.length === 1);
+
+const opened = (msgs = qa) => {
+  const box = drawLive(msgs, null);
+  const got = { sent: [], cancelled: 0, box };
+  m.openEditor({ doc: liveDoc, box, msgs, isSendKey: (ev) => ev.key === 'Enter' && !ev.shiftKey, send: (t) => got.sent.push(t), cancel: () => { got.cancelled++; } });
+  got.bubble = box.children.filter((c) => c.className === 'msg user').pop();
+  got.input = all(got.bubble).find((x) => x.tag === 'textarea');
+  return got;
+};
+check('the editor opens in the last question, holding its typed text, with the cursor in it', () => {
+  const g = opened();
+  return g.input.value === 'q2' && g.input.focused === true && g.box.children[0].textContent === 'q1' && g.bubble._text === '';
+});
+check('the editor holds only the typed text of a message with a file', () => opened([userMsg('look', [FILE])]).input.value === 'look');
+check('Send hands over the new text, Cancel cancels', () => {
+  const g = opened(); g.input.value = 'changed';
+  labelled(g.bubble, 'Send').listeners.click(); labelled(g.bubble, 'Cancel').listeners.click();
+  return g.sent.join() === 'changed' && g.cancelled === 1;
+});
+check('Enter sends and Escape cancels; Shift+Enter is left to the box', () => {
+  const g = opened(); let stopped = 0;
+  const press = (key, shiftKey) => g.input.listeners.keydown({ key, shiftKey, preventDefault: () => stopped++ });
+  press('Enter', true); press('Enter', false); press('Escape', false);
+  return g.sent.join() === 'q2' && g.cancelled === 1 && stopped === 1;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

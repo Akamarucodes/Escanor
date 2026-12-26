@@ -347,6 +347,21 @@ await checkTabs('one tab alone never gets a second chat: its own messages are co
   return same(saved(t.store), ['first: first / answer / second / answer 2 / third']);
 });
 
+// ---- P181: Retry and Edit
+check('replaceLast puts a new answer, or a new question, in the place of the end of a chat and nothing else', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, user('q1')); store.addMessage(id, bot('a1')); store.addMessage(id, user('q2')); store.addMessage(id, bot('a2'));
+  const texts = () => store.loadState().chats[0].msgs.map((x) => x.t).join('|');
+  const one = store.replaceLast(id, 'q2', bot('again'));
+  const afterRetry = texts();
+  store.replaceLast(id, 'q2', user('q2 better'));
+  return one.id === id && one.count === 4 && afterRetry === 'q1|a1|q2|again' && texts() === 'q1|a1|q2 better';
+});
+check('replaceLast changes nothing when the chat ends with another question', () => {
+  const { store } = fresh(); const id = store.createChat('c'); store.addMessage(id, user('q'));
+  return msg(() => store.replaceLast(id, 'other', bot('x'))) !== null && store.loadState().chats[0].msgs.length === 1;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

@@ -76,10 +76,11 @@ function setup(over = {}) {
       if (over.chatAgent) return over.chatAgent(args);
       return new Promise((resolve, reject) => { agent.resolve = resolve; agent.reject = reject; });
     },
+    addActions: (el) => { log.push('addActions'); seen.actionsOn = el; },
     stop: { show: () => log.push('stop.show'), hide: () => log.push('stop.hide') },
     log: (text, e) => errors.push([text, e]),
   });
-  return { send: ctl.send, log, status, errors, invokes, titles, state, chat, msgs, world, channel, run, agent, seen };
+  return { send: ctl.send, ctl, log, status, errors, invokes, titles, state, chat, msgs, world, channel, run, agent, seen };
 }
 
 const NORMAL_ORDER = ['busy:true', 'clearActivity', 'stopSpeech', 'cancelMic', 'take', 'autoTitle', 'render', 'add_message',
@@ -244,6 +245,64 @@ await check('the reason on the status line is cut to 80 characters', () => {
 await check('a failure that gives no details still gives the chat back and says so', () => {
   const s = setup({ render: () => { throw undefined; } }); s.send('x');
   return s.state.busy === false && s.status[s.status.length - 1] === 'COULD NOT SEND: no details were given';
+});
+
+// ---- P181: Retry and Edit
+const asked = () => [{ r: 'u', t: 'q' }, { r: 'b', t: 'a', steps: [], ev: null }];
+const texts = (s) => s.chat.msgs.map((x) => x.t).join('|');
+const cmds = (s) => s.invokes.map((i) => i[0]).join();
+const ROW = (t, cut) => ({ r: 'b', t, steps: [], ev: cut ? { cut } : null });
+
+await check('Retry asks the last question again, without the old answer, and saves nothing until there is a new one', () => {
+  const s = setup({ msgs: asked() }); s.ctl.retry();
+  return texts(s) === 'q' && same(s.seen.agentArgs.messages, [{ role: 'user', content: 'q' }]) && s.invokes.length === 0 && s.state.busy === true && s.log.includes('render') && s.log.includes('stop.show');
+});
+await check('Retry: the new answer takes the old one\'s place, on the page and in the app', () => {
+  const s = setup({ msgs: asked() }); s.ctl.retry(); s.seen.run.save(ROW('new')); s.seen.run.release();
+  return texts(s) === 'q|new' && cmds(s) === 'replace_last' && same(s.invokes[0][1], { chatId: 7, question: 'q', msg: ROW('new') }) && s.state.busy === false && s.log.includes('addActions');
+});
+await check('Retry that gives nothing keeps the earlier answer, draws it again and says why', async () => {
+  const s = setup({ msgs: asked() }); s.ctl.retry(); s.agent.reject('no network'); await settle(); s.seen.run.release();
+  return texts(s) === 'q|a' && s.invokes.length === 0 && s.status[s.status.length - 1] === 'NO NEW ANSWER, THE EARLIER ONE IS KEPT: no network' && s.log.lastIndexOf('render') > s.log.indexOf('chat_agent') && !s.log.includes('addActions');
+});
+await check('Retry: half an answer does not take the place of a whole one', () => {
+  const s = setup({ msgs: asked() }); s.ctl.retry(); s.seen.run.save(ROW('ha', 'failed')); s.seen.run.release();
+  return texts(s) === 'q|a' && s.invokes.length === 0;
+});
+await check('Retry of a cut off answer: whatever arrives takes its place', () => {
+  const s = setup({ msgs: [{ r: 'u', t: 'q' }, ROW('ha', 'failed')] }); s.ctl.retry(); s.seen.run.save(ROW('half', 'failed')); s.seen.run.release();
+  return texts(s) === 'q|half' && cmds(s) === 'replace_last';
+});
+await check('Retry of a question that never got an answer adds the answer', () => {
+  const s = setup({ msgs: [{ r: 'u', t: 'q' }] }); s.ctl.retry(); s.seen.run.save(ROW('new')); s.seen.run.release();
+  return texts(s) === 'q|new' && cmds(s) === 'add_message' && s.log.includes('addActions');
+});
+await check('Retry does nothing while an answer is being made, with no chat or with no question', () => {
+  const a = setup({ busy: true, msgs: asked() }), b = setup({ noChat: true }), c = setup();
+  a.ctl.retry(); b.ctl.retry(); c.ctl.retry();
+  return !a.log.length && !b.log.includes('chat_agent') && !c.log.includes('chat_agent') && texts(a) === 'q|a';
+});
+await check('Edit saves the changed question in place of the old one and its answer, then asks it', async () => {
+  const s = setup({ msgs: asked() }); s.ctl.edit('  q2 ');
+  const busyAtOnce = s.state.busy; await settle();
+  return busyAtOnce && texts(s) === 'q2' && same(s.invokes[0], ['replace_last', { chatId: 7, question: 'q', msg: { r: 'u', t: 'q2', steps: [], ev: null } }]) && same(s.seen.agentArgs.messages, [{ role: 'user', content: 'q2' }]);
+});
+await check('Edit that cannot be saved changes nothing, gives the chat back and says why', async () => {
+  const s = setup({ msgs: asked(), invoke: () => Promise.reject('disk full') }); s.ctl.edit('q2'); await settle();
+  return texts(s) === 'q|a' && s.state.busy === false && s.status[s.status.length - 1] === 'COULD NOT EDIT: disk full' && !s.log.includes('chat_agent');
+});
+await check('Edit keeps what was attached, the pictures included', async () => {
+  const t = attach.formatMessage('look', [IMAGE, FILE]);
+  const s = setup({ msgs: [{ r: 'u', t, imgs: [{ name: 'a.png', dataUrl: IMAGE.dataUrl }] }] }); s.ctl.edit('look closer'); await settle();
+  return s.chat.msgs[0].t === attach.formatMessage('look closer', [IMAGE, FILE]) && s.chat.msgs[0].imgs.length === 1 && s.seen.agentArgs.messages[0].content[1].type === 'image_url';
+});
+await check('Edit to nothing, or while an answer is being made, does nothing', async () => {
+  const a = setup({ msgs: asked() }), b = setup({ busy: true, msgs: asked() }); a.ctl.edit('   '); b.ctl.edit('x'); await settle();
+  return !a.invokes.length && !b.invokes.length && texts(a) === 'q|a' && a.state.busy === false;
+});
+await check('when a sent message has its answer, Retry and Edit are offered under it', () => {
+  const s = setup(); s.send('x'); s.seen.run.release();
+  return s.log.includes('addActions') && s.seen.actionsOn === s.msgs.children[0];
 });
 
 let failed = 0;

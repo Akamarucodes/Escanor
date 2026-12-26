@@ -135,6 +135,8 @@ const checks = [
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['main.js: the word that check:port forbids is not used', !/greet/.test(main) && !/greet/.test(html) && !/greet/.test(css)],
   ['package.json: check:attach script', pkg.scripts['check:attach'] === 'node scripts/check-attach.mjs'],
+  ['P181: an edited message without attachments is the new text', m && m.withTypedText?.('old', '  new  ') === 'new'],
+  ['P181: an edited message keeps its picture and file blocks', m && (() => { const a = [{ kind: 'image', name: 'a.png' }, { kind: 'text', name: 'n.txt', text: 'x\n\ny', truncated: false }]; return m.withTypedText?.(m.formatMessage('old', a), 'new') === m.formatMessage('new', a) && m.withTypedText?.(m.formatMessage('', a), 'new') === m.formatMessage('new', a) && m.withTypedText?.(m.formatMessage('old', a), ' ') === m.formatMessage('', a); })()],
 ];
 
 let failed = 0;
