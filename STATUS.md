@@ -419,3 +419,19 @@ for you (persona-ctl.js, not changed): a failed set_call_master puts the box bac
 read, no other finding: quick clicks end in the newer value (the persona switch sends one save at a time; the other commands are synchronous Tauri
   commands, read not measured), and both lists reload each time Settings opens.
 not verified: not tried in the app.
+
+## p186 READY
+branch: p186-stream-reader   tip: 048163be278407b542a3ab6fbd3e1a9d673055cd   (from origin/main 6137aa1; sse.rs only)
+red: cce7b7c4ad85041d21c4f2f8f261ad0eeef39433    green: 048163be278407b542a3ab6fbd3e1a9d673055cd
+at red:   sse::stream_decoder_tests an_error_sent_as_a_plain_body_is_reported, an_error_wrapped_in_a_list_on_a_data_line_is_reported,
+          other_text_in_an_unfinished_reply_is_shown_without_the_key_and_cut (FAILED. 4 passed; 3 failed)
+at green: test result: ok. 1185 passed; 0 failed; 7 ignored
+gate: GATE PASSED: 120 steps (full, Linux)   macOS CI: run 51941219000, not finished when this was written
+changelog: When a reply ends before it is complete, the message now says what the service sent about it.
+finding (fixed): every line not starting with data: was thrown away, and an error inside a list was not seen, so an error body ended as just
+  "the reply ended before it was complete", on screen and in the log.
+NOT established: that this is what Sahil saw on 2026-12-26. A stream the service simply stops sends nothing, and that still gives the plain sentence.
+  Next time it happens, ask him for the whole message text.
+split characters and lines: read, no loss (LineBuffer joins bytes before decoding; a last line without a line end is read).
+for you: (1) such a failure with no text shown does not try the next model; that would be a behaviour change in backend.rs, not made. (2) the browser
+  version (web/stream.js) also skips lines without data: and was not changed.
