@@ -532,7 +532,7 @@ at red:   check-send-ctl -> 3 check(s) failed; check-web-store -> 2; check-web-s
           Rust: store::tests::a_retry_is_refused_when_more_than_one_reply_follows_the_question,
           store::tests::nothing_changes_when_the_page_knows_another_number_of_messages (FAILED. 150 passed; 2 failed)
 at green: check-send-ctl all 45, check-web-store all 68, check-web-shim all 40, check-msgs-ui all 27, check-live-wiring all 21 passed
-gate: GATE PASSED: 121 steps (full, Linux), test result: ok. 1200 passed; 0 failed; 7 ignored   macOS CI: run 51985520251, result recorded below
+gate: GATE PASSED: 121 steps (full, Linux), test result: ok. 1200 passed; 0 failed; 7 ignored   macOS CI: run 51985520251: success
 changelog: Retry no longer deletes more than one answer: it is not offered when several replies follow a question, and nothing is changed when the
   saved chat and the one on screen differ.
 changed existing checks: the two send-ctl ones that list the replace_last arguments now include count; the Rust replace_last calls pass a count.
