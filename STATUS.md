@@ -539,3 +539,17 @@ changed existing checks: the two send-ctl ones that list the replace_last argume
 note: the replace_last command now needs `count`. main.js passes the messages to actionRow in the lock line (yours to know).
 behaviour: after a failed save anywhere in a chat, Retry and Edit in it are refused until the chats are loaded again.
 not verified: nothing tried in the app; macOS only by CI.
+
+## p196 READY
+branch: p196-live-keeps-editor   tip: fc8e51734cd49633a8e42a2e06e79a9c2b9c4328   (stacked on p195; msgs-ui.js, main.js, checks; live-chat.js needed no change)
+red: 86b34af8a894d3e891f9578fdd891ec1eb858782    green: fc8e51734cd49633a8e42a2e06e79a9c2b9c4328
+at red:   check-msgs-ui -> 2 check(s) failed; check-msgs-wiring -> 3; check-chats-wiring -> 1; check-live-wiring -> 1
+at green: check-msgs-ui all 31, check-msgs-wiring all 10, check-chats-wiring all 17, check-live-wiring all 21 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: A line saved by Live voice no longer closes the box for editing a message; if Live has added a newer question, the edit is not sent and the
+  box says so, so it cannot replace what was said.
+also fixed: with the box left open, Send would have replaced the newer Live question (edit always changes the last one); Send during Live did nothing
+  silently and now says to end Live first.
+changed existing checks: the source patterns for renderMsgs, drawMessages, openEditor and the Live render line (one of them, check-markdown-wiring,
+  in the GREEN commit).
+not verified: the stand-in page only; cursor and input method behaviour during a real Live conversation not tried.
