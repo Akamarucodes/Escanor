@@ -52,7 +52,7 @@ const threeChats = () => ({ chats: [chat(3, 'Third chat'), chat(2, 'Second chat'
 
 function setup(opts = {}) {
   const calls = [], effects = [], status = [], logs = [], focusLog = [];
-  const ui = { busy: !!opts.busy, view: opts.view || 'chat', activeEl: opts.activeEl || null };
+  const ui = { busy: !!opts.busy, view: opts.view || 'chat', activeEl: opts.activeEl || null, stops: 0 };
   let nextId = opts.nextId || 100;
   const fail = Object.assign({}, opts.fail);     // command -> reason: the next call of that command is rejected
   const hold = Object.assign({}, opts.hold);     // command -> true: the next call stays pending until held[command].resolve(...)
@@ -79,6 +79,7 @@ function setup(opts = {}) {
     renderMessages: () => { const c = ctl.current(); effects.push('renderMessages:' + (c ? c.id : null)); },
     closeRail: () => effects.push('closeRail'), focusInput: () => effects.push('focusInput'),
     setStatus: (t) => status.push(t), log: (...a) => logs.push(a),
+    stopSpeech: () => { ui.stops++; },
   });
   const rows = () => history.children.map((li) => {
     const first = li.children[0];
@@ -100,7 +101,7 @@ function setup(opts = {}) {
   const focused = () => focusLog[focusLog.length - 1] || null;   // the last element that was given the cursor by focus()
   const callsOf = (c) => calls.filter((x) => x[0] === c);
   const lastTabs = () => { const t = callsOf('set_tabs'); return t.length ? t[t.length - 1][1] : null; };
-  const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
+  const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; ui.stops = 0; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
   return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, body, loaded, opts, nextIdNow: () => nextId };
 }
 
@@ -643,6 +644,49 @@ await check('p170: Escape does not take the cursor from somewhere else, and with
   t.clickDel(1);
   t.ctl.cancelConfirm();
   return idle && t.focusLog.length === before && t.ctl.isConfirming() === false;
+});
+
+// ---------------------------------------------------------------- P200: a reply is not read aloud over another chat
+/* three chats, Second chat (id 2) on screen; the history rows are 3, 2, 1 and the tabs 1, 2, 3 */
+const spoken = async (opts) => { const t = setup(opts); await t.loaded(); return t; };
+await check('P200: opening another chat from the history stops speech', async () => {
+  const t = await spoken(); t.clickRow(0); await settle();
+  return t.ui.stops === 1;
+});
+await check('P200: opening another chat from its tab, by click or by Enter, stops speech', async () => {
+  const click = await spoken(); click.clickTab(0); await settle();
+  const key = await spoken(); key.keyOnTab(2, 'Enter'); await settle();
+  return click.ui.stops === 1 && key.ui.stops === 1;
+});
+await check('P200: picking the chat that is already on screen does not cut it, from the history, the tab or the map', async () => {
+  const t = await spoken(); t.clickRow(1); t.clickTab(1); await settle();
+  const map = await spoken({ view: 'map' }); map.clickTab(1); await settle();
+  return t.ui.stops === 0 && map.ui.stops === 0;
+});
+await check('P200: closing the tab on screen stops speech, closing another tab does not', async () => {
+  const on = await spoken(); on.clickX(1); await settle();
+  const off = await spoken(); off.clickX(0); await settle();
+  return on.ui.stops === 1 && off.ui.stops === 0;
+});
+await check('P200: closing the only tab (a new chat takes its place) stops speech', async () => {
+  const t = await spoken({ state: { chats: [chat(1, 'First chat')], open: [1], active: 1 } }); t.clickX(0); await settle();
+  return t.ui.stops >= 1;
+});
+await check('P200: a new chat stops speech once it is there, and a new chat that could not be made does not', async () => {
+  const made = await spoken(); await made.ctl.newChat(); await settle();
+  const not = await spoken(); not.fail.create_chat = 'disk full'; await not.ctl.newChat(); await settle();
+  return made.ui.stops === 1 && not.ui.stops === 0;
+});
+await check('P200: deleting the chat on screen stops speech; deleting another chat, or a delete that fails, does not', async () => {
+  const on = await spoken(); on.clickDel(1); fire(on.confirmBtn('yes'), 'click'); await settle();
+  const off = await spoken(); off.clickDel(0); fire(off.confirmBtn('yes'), 'click'); await settle();
+  const not = await spoken(); not.fail.delete_chat = 'locked'; not.clickDel(1); fire(not.confirmBtn('yes'), 'click'); await settle();
+  return on.ui.stops === 1 && off.ui.stops === 0 && not.ui.stops === 0 && on.callsOf('delete_chat').length === 1;
+});
+await check('P200: redrawing the list and the tabs, or a chat getting its name, does not cut speech', async () => {
+  const t = await spoken({ state: { chats: [chat(1, 'New chat')], open: [1], active: 1 } });
+  t.ctl.autoTitle(t.ctl.current(), 'hello there'); t.ctl.renderRail(); t.ctl.renderTabs(); await settle();
+  return t.ui.stops === 0;
 });
 
 let failed = 0;
