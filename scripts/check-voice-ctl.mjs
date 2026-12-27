@@ -313,6 +313,25 @@ await check('P202: it says whether speaking is possible: only with the chosen vo
   return yes.canSpeak.join() === 'true' && no.canSpeak.join() === 'false' && none.canSpeak.join() === 'false';
 });
 
+// ---- P207: Read aloud reads all of a long reply; "Speak replies" keeps its limit
+const SENTENCE = 'This sentence is deliberately long enough to pass the later minimum length.';
+const LONG_REPLY = Array.from({ length: 40 }, () => SENTENCE).join(' ');
+/* makes and plays every piece until nothing more is asked for; answers what was handed to the voice */
+async function playOut(t) {
+  for (let i = 0; i < t.synths.length; i++) { await t.made(i); await t.played(i); }
+  return t.synths.map((s) => s.args.text).join(' ');
+}
+await check('P207: Read aloud reads the whole of a long reply, not only the first 1200 characters', async () => {
+  const t = streaming({ off: true }); const m = { r: 'b', t: LONG_REPLY }; t.ctl.readAloud(m, m.t, null); await settle();
+  const said = await playOut(t);
+  return said === LONG_REPLY && t.ctl.reading() === null;
+});
+await check('P207: a reply spoken by "Speak replies" still stops at 1200 characters', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(LONG_REPLY); v.end(); await settle();
+  const said = await playOut(t);
+  return said.length <= 1200 + t.synths.length && said.length > 900;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

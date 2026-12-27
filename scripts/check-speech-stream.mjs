@@ -72,6 +72,12 @@ check('once the limit is reached nothing later is handed out, even a sentence th
   const got = all([(LONG + ' ').repeat(15), big, LONG + ' ']);
   return got.length === 15 && got.every((c) => c === LONG);
 });
+check('P207: a splitter made with no limit hands out the whole of a long reply', () => {
+  const s = m.createSpeechSplitter({ limit: Infinity });
+  const whole = (LONG + ' ').repeat(40);
+  const got = [...s.push(whole), ...s.flush()];
+  return got.join(' ') === whole.trim() && got.every((c) => c.length <= 280);
+});
 check('blank text gives nothing', () => same(all(['  \n\n  ']), []) && same(all(['']), []));
 
 let failed = 0;
