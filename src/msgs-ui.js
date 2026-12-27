@@ -51,7 +51,7 @@ export function drawMessages(o) {
         if (parts.text) { var tx = doc.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
         (m.imgs || []).forEach(function (im) { var pic = doc.createElement("img"); pic.className = "msg-img"; pic.alt = im.name; pic.src = im.dataUrl; el.appendChild(pic); });
         var row = doc.createElement("div");
-        parts.images.concat(parts.files).forEach(function (f) { var chip = doc.createElement("span"); chip.className = "att-chip"; var lab = doc.createElement("span"); lab.textContent = chipText(f); chip.appendChild(lab); row.appendChild(chip); });
+        parts.images.concat(parts.files).forEach(function (f) { var chip = doc.createElement("span"); chip.className = "att-chip"; var lab = doc.createElement("span"); lab.textContent = chipText(f) + (f.kind === "image" && !(m.imgs && m.imgs.length) ? " · not saved" : ""); chip.appendChild(lab); row.appendChild(chip); });
         el.appendChild(row);
       }
     }

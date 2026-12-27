@@ -17,6 +17,16 @@ pub struct StoredImage {
     pub data_url: String,
 }
 
+/// The page puts at most this many pictures on one message and shrinks each to at most this many characters (src/attach.js).
+pub const MAX_MESSAGE_PICTURES: usize = 2;
+pub const MAX_PICTURE_CHARS: usize = 700_000;
+const PICTURE_STARTS: [&str; 4] = ["data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,", "data:image/gif;base64,"];
+
+/// Whether this is a picture as the page makes one: the data itself (never an address to fetch), of a picture type, not too big.
+fn is_picture(url: &str) -> bool {
+    url.len() <= MAX_PICTURE_CHARS && PICTURE_STARTS.iter().any(|start| url.starts_with(start))
+}
+
 /// One chat message, in the same shape src/main.js uses: r is "u" (user) or "b" (bot).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredMessage {
@@ -120,7 +130,7 @@ pub struct Permissions {
 }
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 4;
+pub const SCHEMA_VERSION: i64 = 5;
 
 pub struct Store {
     conn: Connection,
@@ -199,6 +209,13 @@ impl Store {
         if has_decision == 0 {
             conn.execute_batch("ALTER TABLE actions ADD COLUMN decision TEXT NOT NULL DEFAULT 'asked';").map_err(err)?;
         }
+        // Step 5 (p204): the pictures of a message are kept with it. Older rows have none: their pictures were never saved.
+        let has_imgs: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('messages') WHERE name = 'imgs'", [], |r| r.get(0))
+            .map_err(err)?;
+        if has_imgs == 0 {
+            conn.execute_batch("ALTER TABLE messages ADD COLUMN imgs TEXT;").map_err(err)?;
+        }
         // Step 3 (p100): folders the user allowed for good. The table is created only if missing, so a file that has it but still says version 2 opens.
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS always_grants (
@@ -243,10 +260,12 @@ impl Store {
             Some(v) => Some(serde_json::to_string(v).map_err(err)?),
             None => None,
         };
+        let pictures: Vec<&StoredImage> = msg.imgs.iter().filter(|p| msg.r == "u" && is_picture(&p.data_url)).take(MAX_MESSAGE_PICTURES).collect();
+        let imgs = if pictures.is_empty() { None } else { Some(serde_json::to_string(&pictures).map_err(err)?) };
         self.conn
             .execute(
-                "INSERT INTO messages (chat_id, role, text, steps, ev) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![chat_id, msg.r, msg.t, steps, ev],
+                "INSERT INTO messages (chat_id, role, text, steps, ev, imgs) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![chat_id, msg.r, msg.t, steps, ev, imgs],
             )
             .map_err(err)?;
         Ok(())
@@ -664,7 +683,7 @@ impl Store {
         for (id, title) in heads {
             let mut stmt = self
                 .conn
-                .prepare("SELECT role, text, steps, ev FROM messages WHERE chat_id = ?1 ORDER BY id ASC")
+                .prepare("SELECT role, text, steps, ev, imgs FROM messages WHERE chat_id = ?1 ORDER BY id ASC")
                 .map_err(err)?;
             let rows = stmt
                 .query_map(params![id], |r| {
@@ -673,15 +692,17 @@ impl Store {
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
                         r.get::<_, Option<String>>(3)?,
+                        r.get::<_, Option<String>>(4)?,
                     ))
                 })
                 .map_err(err)?;
             let mut msgs = Vec::new();
             for row in rows {
-                let (r, t, steps, ev) = row.map_err(err)?;
+                let (r, t, steps, ev, imgs) = row.map_err(err)?;
                 let steps: Vec<String> = read_json("the steps of a message", &steps).unwrap_or_default();
                 let ev = ev.and_then(|s| read_json::<serde_json::Value>("the evidence card of a message", &s));
-                msgs.push(StoredMessage { r, t, steps, ev, imgs: Vec::new() });
+                let imgs = imgs.and_then(|s| read_json::<Vec<StoredImage>>("the pictures of a message", &s)).unwrap_or_default();
+                msgs.push(StoredMessage { r, t, steps, ev, imgs });
             }
             chats.push(StoredChat { id, title, msgs });
         }

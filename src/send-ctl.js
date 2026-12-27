@@ -53,6 +53,8 @@ export function createSender(o) {
     return new Promise(function (resolve) { resolve(o.invoke(command, args)); });
   }
   function stored(m) { return { r: m.r, t: m.t, steps: m.steps || [], ev: m.ev || null }; }
+  /* the message as add_message and replace_last take it, with its pictures when it has any, so they are kept (P204) */
+  function withPictures(msg, imgs) { if (imgs && imgs.length) msg.imgs = imgs; return msg; }
   function cut(m) { return !!(m && m.ev && m.ev.cut); }
 
   /* Locks the chat for one answer. old: the answers a retry took out of it; they come back when nothing took their place. */
@@ -130,9 +132,10 @@ export function createSender(o) {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
       var title = titleSource(text, atts); text = formatMessage(text, atts); o.attach.take();
       o.chats.autoTitle(c, title);
-      c.msgs.push({ r: "u", t: text, imgs: atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; }) });
+      var imgs = atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; });
+      c.msgs.push({ r: "u", t: text, imgs: imgs });
       o.renderMessages();
-      keep("add_message", { chatId: c.id, msg: { r: "u", t: text, steps: [], ev: null } }, function () { return job.el; }, "your message");
+      keep("add_message", { chatId: c.id, msg: withPictures({ r: "u", t: text, steps: [], ev: null }, imgs) }, function () { return job.el; }, "your message");
       if (!opts || opts.keepDraft !== true) o.composer.clear();
       answer(job, text);
     });
@@ -169,7 +172,7 @@ export function createSender(o) {
     var c = last.chat, job = lock(c);
     guard(job, "COULD NOT EDIT: ", function () {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
-      ask("replace_last", { chatId: c.id, question: last.msg.t, msg: { r: "u", t: t, steps: [], ev: null }, count: c.msgs.length }).then(function () {
+      ask("replace_last", { chatId: c.id, question: last.msg.t, msg: withPictures({ r: "u", t: t, steps: [], ev: null }, last.msg.imgs), count: c.msgs.length }).then(function () {
         guard(job, "COULD NOT SEND: ", function () {
           c.msgs.splice(last.at, c.msgs.length - last.at, { r: "u", t: t, imgs: last.msg.imgs });
           o.renderMessages();
