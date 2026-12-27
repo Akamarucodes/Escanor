@@ -12,6 +12,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- A reply being read aloud stops when you open another chat, start a new one, close its tab or delete it.
+- If voice input fails to transcribe while a reply is being made, the error now appears when the reply has ended.
+- A reply you stopped before any text no longer offers Copy, which emptied the clipboard; the buttons under messages are kept out of the chat's screen reader announcements.
 - Retry no longer deletes more than one answer: it is not offered when several replies follow a question, and nothing is changed when the saved chat and the one on screen differ.
 - A line saved by Live voice no longer closes the box for editing a message; if Live has added a newer question, the edit is not sent and the box says so.
 - If saving the last Live turn fails, Live still lets go of the microphone, the voice and the connection, and the chat is not left locked.
