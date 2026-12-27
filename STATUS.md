@@ -653,3 +653,34 @@ why: p202 was stacked on the old p203 commits and is not in d6f3fa6. Both p202 c
 checked again on top of p204: Live start, mic start, send, Retry, Edit and a chat switch all call stopSpeech.
 noted, not changed: a reply made only of code blocks has nothing to speak, so pressing the button does nothing visible.
 not verified: not run in Chrome again after the replay; never heard with Piper on a Mac.
+
+## p205 READY (review of p204: one finding, fixed)
+branch: p205-picture-review   tip: 8aec817a6cd863484119cf6c8ed19c2fb3781dec   (on main d6f3fa6)
+red: 628e0921410f5aa998b67232728ecd7c133caba6    green: 8aec817a6cd863484119cf6c8ed19c2fb3781dec
+at red:   store::picture_tests::a_deleted_chat_leaves_no_picture_and_no_text_in_the_database_file
+          store::picture_tests::an_edited_question_leaves_the_old_text_nowhere_in_the_database_file   (both FAILED, 5 passed)
+at green: 7 passed, 0 failed (filter picture_tests)
+gate: GATE PASSED: 121 steps (full, Linux); test result: ok. 1207 passed; 0 failed; 7 ignored   macOS CI: run 52143162414 success
+changelog: What you delete (a chat, or a question you replaced) is now overwritten in the database file, not just marked as free.
+finding: after delete_chat the picture and the text could still be read from escanor's database file (secure_delete was 0), although README now says deleting the chat deletes the pictures.
+fix: PRAGMA secure_delete = ON in Store::init (outside add_message / load_state, same file).
+limits of the fix: space freed before it is not cleared; SQLite's temporary journal file is removed, not overwritten; backups such as Time Machine are untouched; the added cost of a large delete was not measured.
+slow start: 100 pictures of 500,000 characters, release build on Linux: load_state 46 ms first, 28 ms after; with the JSON 105 ms and 64 ms; 50,010,455 bytes. Not measured: the IPC transfer and the page's parsing on a Mac.
+no finding (from reading): a picture is stored in its message's own row, so it cannot move to another message; Retry keeps the question's row; Edit passes the pictures on; Live lines have none; delete chat removes the rows; the web store drops imgs, so "the browser version does not save them" is true; the Allow card warning reads the text markers, so it survives a restart.
+for A to decide (from reading, not run): a chat with a saved picture now stays Gemini-only after a restart too, as the newest picture is sent with every later message. README's "Remove the picture from your message" cannot be done for an older message.
+not verified: nothing run in the app on a Mac.
+
+## p206 READY
+branch: p206-picture-view   tip: 5cf3b33c5489d5b2a08fdf2e83c3c9f65dfa68b6   (on main d6f3fa6)
+red: 60b14bbb9461dce7ebc431aa62fae69d69f9d3ff    green: 5cf3b33c5489d5b2a08fdf2e83c3c9f65dfa68b6
+at red:   node scripts/check-picture-view.mjs -> 14 check(s) failed
+at green: node scripts/check-picture-view.mjs -> all 19 checks passed
+gate: GATE PASSED: 120 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Click a picture in a chat to see it large; click again or press Escape to close.
+beyond the listed files: the import line in main.js beside the wiring line, and the check:picture-view line in package.json.
+choices: Space opens as well as Enter (it is a button); there is also a close button, which takes the focus.
+seen in headless Chrome (a test page with the app's stylesheet, not the whole app): click, Enter, Space open; click, Escape, Enter on close shut it; focus returns; no page errors.
+not verified: not run in the app's Mac web view. A picture is shown at the size it was saved (shrunk), not the original.
+
+## B: test merge of p202b, p205, p206 on main d6f3fa6
+No conflicts. Full gate on the merged tree: GATE PASSED: 122 steps; cargo 1207 passed, 0 failed, 7 ignored (Linux). Nothing pushed for this.
