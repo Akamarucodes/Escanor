@@ -623,3 +623,17 @@ seen in Chrome (the desktop page with a stand-in app): before the fix, Copy unde
   Tab, Enter, focus after Copy, Edit and Escape by keyboard worked.
 looked at, fine: rows hidden during a run and Live, under an open editor, and the doubled row after Live (your CSS covers these).
 not verified: aria-live="off" follows the ARIA rule, but no screen reader was run, so what VoiceOver says is not proven.
+
+## p202 READY
+branch: p202-read-aloud   tip: b884a9bbe5642105e2f2bef67f38a1645bf7d1c8   (STACKED on p203 bb382d8: take p203 first)
+red: 2b24bc9232e4c0a9d615b73d4a9c0e0ab1d094de    green: b884a9bbe5642105e2f2bef67f38a1645bf7d1c8
+at red:   check-voice-ctl -> 9 check(s) failed; check-msgs-ui -> 6; check-voice-wiring -> 4
+at green: check-voice-ctl all 52, check-msgs-ui all 48, check-voice-wiring all 27, check-msgs-wiring all 12 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: Read aloud beside Copy speaks that reply with your chosen voice; press it again to stop.
+changed existing checks (in GREEN): check-msgs-wiring's import line (adds markReading); a slip in one of my new msgs-ui checks (wrong row index).
+choices to check: refused while Live is on or the mic is recording (the app's own voice would be heard, and Live would send it on); pressing it
+  while a reply is being made takes the voice over from that reply; the voice credit is added under the reply once.
+limit: only the first 1200 characters or so are read, the same cap spoken replies have.
+seen in Chrome (the desktop page with a stand-in app): press, stop, another reply, play to the end, no voice installed (hidden), icons.
+not verified: not heard with Piper on a Mac; the Live case is checked only in the source checks.
