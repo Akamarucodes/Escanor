@@ -583,3 +583,7 @@ for A (from reading, outside my files, not tried in the app):
      button to stop speech at that point; sending, the mic, Live or switching Speak replies off stop it.
   2. A transcription that fails while a reply is being made is only logged (mic-ctl stays off the status line then, on purpose): type and
      send while the mic says TRANSCRIBING, and no error ever appears.
+
+## B: test merge of p196 (with p195 under it), p197, p198 on p193-train
+No conflicts. JS gate 119 steps passed; cargo test --lib 1200 passed, 0 failed, 7 ignored (Linux). Nothing pushed for this.
+Board c3b0363 has no tasks left for B.
