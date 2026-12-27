@@ -28,7 +28,7 @@ if (source) {
 }
 
 const checks = [
-  ['main.js imports drawMessages from ./msgs-ui.js', /import\s*\{\s*drawMessages, actionRow, openEditor\s*\}\s*from\s*"\.\/msgs-ui\.js";/.test(main)],
+  ['main.js imports drawMessages from ./msgs-ui.js', /import\s*\{\s*drawMessages, actionRow, openEditor, markReading\s*\}\s*from\s*"\.\/msgs-ui\.js";/.test(main)],
   ['main.js: renderMsgs asks the controller for the open chat, draws its messages with drawMessages, then toggles the chatting class and scrolls to the end', /function renderMsgs\(keepEditor\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\);\s*drawMessages\(\{/.test(render) && /\$\("viewChat"\)\.classList\.toggle\("chatting", c\.msgs\.length > 0\);\s*\$\("scroll"\)\.scrollTop = \$\("scroll"\)\.scrollHeight;/.test(render)],
   ['main.js: drawMessages gets the page, the box, the messages, the three card makers and renderMarkdown', /drawMessages\(\{ doc: document, box: box, msgs: c\.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy \? null : msgActions, keepEditor: keepEditor === true, tools: msgTools \}\);/.test(render)],
   ['main.js (P199): the icons under a message copy through copyText and use the same Retry and Edit message as the row under the reply', /var msgTools = \{ copy: copyText, retry: msgActions\.retry, edit: editLast \};/.test(main)],

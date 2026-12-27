@@ -3,10 +3,13 @@
    voice, speaks replies and stops speech. A reply is spoken while it arrives (P121): begin(host) returns
    { push(text), flush(), end(), cancel() } for one reply; it is split into sentences (speech-stream.js), the app makes one
    chunk of audio at a time, at most three wait to be played, and they play in order. stop(), a new begin() and Preview
-   drop it for good. Everything it needs comes in as an argument: invoke(command, args) talks to
+   drop it for good. readAloud(key, text, host) reads one reply on request (P202), with or without "Speak replies"; a
+   second call with the same key stops it, and reading() is the key of the reply being read, null when none is.
+   Everything it needs comes in as an argument: invoke(command, args) talks to
    the app, render(state) draws the panel, store.read() / store.write(on) keep the switch between runs (either may
    throw), master() says whether the persona calls the user master, showCredit(host, text) shows the voice credit under
-   a reply, onSpeakError(message) reports a speak failure and log(message, error) records a failure. */
+   a reply, onSpeakError(message) reports a speak failure and log(message, error) records a failure. Optional:
+   onReading() says reading() has changed, onCanSpeak(yes) whether the chosen voice is installed. */
 
 import { panelState } from "./voice-ui.js";
 import { createLatest } from "./latest.js";
@@ -21,22 +24,32 @@ export function createVoiceController(opts) {
   var speakOn = false;
   try { speakOn = opts.store.read() === true; } catch (e) { speakOn = false; }
 
-  function draw() { opts.render(panelState(voiceList, { speakOn: speakOn, speaking: false })); }
+  function draw() {
+    var state = panelState(voiceList, { speakOn: speakOn, speaking: false });
+    opts.render(state);
+    if (opts.onCanSpeak) opts.onCanSpeak(state.canPreview);
+  }
   function load() {
     var fresh = latest.start();
     return invoke("list_voices").then(function (list) { if (!fresh()) return; voiceList = list; draw(); }).catch(function (e) { opts.log("list_voices failed", e); });
   }
   var current = null, nextChunk = 0; /* the reply being spoken; chunk numbers are never used twice */
 
+  var reading = null, readToken = null; /* the reply being read on request (P202) */
+  function setReading(key) { if (reading === key) return; reading = key; if (opts.onReading) opts.onReading(); }
+  /* a session tells its owner once that it is over: played to the end, stopped, taken over or failed */
+  function finished(session) { var done = session.done; session.done = null; if (done) done(); }
+
   /* the reply being spoken makes and plays nothing more */
-  function drop() { if (current) current.dead = true; current = null; }
+  function drop() { var was = current; current = null; if (was) { was.dead = true; finished(was); } }
   function silence() { return invoke("stop_speaking").catch(function (e) { opts.log("stop_speaking failed", e); }); }
   function stop() { drop(); return silence(); }
 
-  function begin(host) {
+  /* asked: a reading on request, spoken whatever the switch says; done() is called when it is over */
+  function begin(host, asked) {
     drop();
     var splitter = createSpeechSplitter();
-    var me = { dead: false };
+    var me = { dead: false, done: asked ? asked.done : null };
     var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, failure = null;
     current = me;
 
@@ -48,6 +61,7 @@ export function createVoiceController(opts) {
       opts.log(what, e);
       failure = String(e).slice(0, 80);
       report();
+      finished(me);
     }
 
     function make() {
@@ -64,17 +78,18 @@ export function createVoiceController(opts) {
       var chunk = ready.shift();
       playing = true;
       if (!credited && host) { credited = true; opts.showCredit(host, chunk.credit); }
-      invoke("play_chunk", { id: chunk.id, turn: chunk.turn }).then(function (finished) {
+      invoke("play_chunk", { id: chunk.id, turn: chunk.turn }).then(function (ok) {
         playing = false;
-        if (finished === false) me.dead = true; /* the app stopped speech */
+        if (ok === false) { me.dead = true; finished(me); } /* the app stopped speech */
         pump();
       }).catch(function (e) { fail("play_chunk failed", e); });
     }
 
     function pump() {
-      if (me.dead || !speakOn) return;
+      if (me.dead || (!speakOn && !asked)) return;
       if (!making && texts.length && ready.length + (playing ? 1 : 0) < AHEAD) make();
       if (!playing && ready.length) play();
+      if (ended && !making && !playing && !texts.length && !ready.length) finished(me);
     }
 
     function take(chunks) { texts.push.apply(texts, chunks); pump(); }
@@ -96,6 +111,17 @@ export function createVoiceController(opts) {
         if (started) silence();
       }
     };
+  }
+
+  function readAloud(key, text, host) {
+    if (!key || !text) return Promise.resolve();
+    if (reading === key) return stop();
+    var token = {};
+    var session = begin(host, { done: function () { if (readToken === token) { readToken = null; setReading(null); } } });
+    readToken = token;
+    setReading(key);
+    /* what is being said now is cut off before the first piece of this is made */
+    return silence().then(function () { session.push(text); session.end(); });
   }
 
   function speak(text, host) {
@@ -126,5 +152,5 @@ export function createVoiceController(opts) {
   }
   function isOn() { return speakOn; }
 
-  return { load: load, stop: stop, speak: speak, begin: begin, choose: choose, setAuto: setAuto, preview: preview, isOn: isOn };
+  return { load: load, stop: stop, speak: speak, begin: begin, readAloud: readAloud, reading: function () { return reading; }, choose: choose, setAuto: setAuto, preview: preview, isOn: isOn };
 }

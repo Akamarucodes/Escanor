@@ -16,6 +16,9 @@
                                 of icon buttons follows each message and shows when the mouse or the keyboard is on it (P199):
                                 Copy everywhere, and Edit message and Retry under the last question. The row with actions
                                 above then has a Copy too, for the last reply, which gets no row of its own
+   actions and tools may also have read(msg, replyBox) and reading() -> msg or null (P202): Read aloud then stands
+   beside Copy under each reply with text, pressed on the one being read; actions.lastReply() names the reply for a row
+   made without msgs. markReading(root, msg) moves the pressed state without redrawing.
    openEditor({ doc, box, msgs, isSendKey, send(text), cancel(), stale() }) turns the last question of the drawn list into a box holding
    its typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
    drawMessages with keepEditor: true (a line saved by Live, P196) draws the list around an open box without taking it off the page,
@@ -80,7 +83,7 @@ function buttonRow(doc, className) {
 }
 
 /* the buttons that are drawn as icons; the label stays their name, for the screen reader and the tooltip */
-var ICONS = { "Retry": "t-retry", "Edit message": "t-edit", "Copy": "t-copy" };
+var ICONS = { "Retry": "t-retry", "Edit message": "t-edit", "Copy": "t-copy", "Read aloud": "t-read" };
 
 function button(doc, label, onClick) {
   var b = doc.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", onClick);
@@ -100,6 +103,32 @@ function copyButton(doc, copy) {
   return b;
 }
 
+/* the reply a row of buttons belongs to: the box the row is in, or the nearest one before it */
+function replyBoxOf(row) {
+  var n = row && row.parentNode && /(^| )msg bot( |$)/.test(row.parentNode.className) ? row.parentNode : row;
+  while (n && !/(^| )msg bot( |$)/.test(n.className)) n = n.previousElementSibling;
+  return n || null;
+}
+
+/* Read aloud for one reply; the button's name stays, pressed says that it is being read */
+function markReadButton(b, reading) {
+  var on = !!reading && b.reply === reading;
+  b.setAttribute("aria-pressed", on ? "true" : "false");
+  b.title = on ? "Stop reading" : "Read aloud";
+}
+
+function readButton(doc, from, reply) {
+  var b = button(doc, "Read aloud", function () { from.read(reply, replyBoxOf(b.parentNode)); });
+  b.reply = reply;
+  markReadButton(b, from.reading ? from.reading() : null);
+  return b;
+}
+
+/* puts the pressed state on the button of the reply being read (none when reading is null) */
+export function markReading(root, reading) {
+  Array.prototype.forEach.call(root.querySelectorAll(".t-read"), function (b) { markReadButton(b, reading); });
+}
+
 /* the row under message i; null when there is nothing to offer. Retry and Edit message act on the last question, so only
    its row has them. */
 function toolsRow(doc, tools, msgs, i) {
@@ -110,6 +139,7 @@ function toolsRow(doc, tools, msgs, i) {
     row.appendChild(button(doc, "Edit message", function () { tools.edit(); }));
   }
   if (text) row.appendChild(copyButton(doc, function () { return tools.copy(text); }));
+  if (text && !mine && tools.read) row.appendChild(readButton(doc, tools, m));
   return row.children.length ? row : null;
 }
 
@@ -128,7 +158,10 @@ function lastQuestion(msgs) {
 export function actionRow(doc, actions, msgs) {
   var row = buttonRow(doc, "msg-actions"), last = msgs && msgs[msgs.length - 1];
   /* a reply that was stopped before any text has nothing to copy: copying it would empty the clipboard (P203) */
-  if (actions.copy && (!msgs || (last.r !== "u" && last.t))) row.appendChild(copyButton(doc, function () { return actions.copy(); }));
+  if (actions.copy && (!msgs || (last.r !== "u" && last.t))) {
+    row.appendChild(copyButton(doc, function () { return actions.copy(); }));
+    if (actions.read) row.appendChild(readButton(doc, actions, last || actions.lastReply()));
+  }
   if (!msgs || oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
   row.appendChild(button(doc, "Edit message", function () { actions.edit(); }));
   return row;

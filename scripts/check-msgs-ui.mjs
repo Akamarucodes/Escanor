@@ -334,7 +334,7 @@ check('P202: a press hands over that reply', () => {
 });
 check('P202: the button of the reply being read is pressed, also after a redraw, and markReading moves it', () => {
   const got = reader(); const msgs = [a('first'), q('x'), a('second'), q('y')]; got.reading = msgs[2];
-  const r = withRead(msgs, got); const one = readIn(r.box.children[1]), two = readIn(r.box.children[4]);
+  const r = withRead(msgs, got); const one = readIn(r.box.children[1]), two = readIn(r.box.children[5]);
   const drawn = one.getAttribute('aria-pressed') === 'false' && two.getAttribute('aria-pressed') === 'true' && two.title === 'Stop reading';
   m.markReading({ querySelectorAll: () => [one, two] }, msgs[0]);
   return drawn && one.getAttribute('aria-pressed') === 'true' && two.getAttribute('aria-pressed') === 'false' && two.title === 'Read aloud';

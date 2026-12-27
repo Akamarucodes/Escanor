@@ -134,6 +134,12 @@ button { cursor: pointer; }
 .t-edit { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16 5l3 3L8 19z'/%3E%3Cpath d='M14 7l3 3'/%3E%3C/svg%3E"); }
 .t-retry { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.5-5.8'/%3E%3Cpath d='M20 3v5h-5'/%3E%3C/svg%3E"); }
 .t-copy.done { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E"); }
+.t-read { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 9v6h4l5 4V5L8 9z'/%3E%3Cpath d='M16 9a4 4 0 0 1 0 6'/%3E%3Cpath d='M19 6a8 8 0 0 1 0 12'/%3E%3C/svg%3E"); }
+.t-read[aria-pressed="true"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3C/svg%3E"); }
+/* Read aloud (P202) is there only when the chosen voice is installed (not in the browser version), and not during Live. While
+   a reply is read, its row stays in sight so that it can be stopped. */
+body:not(.can-speak) .msg-tools .t-read, body:not(.can-speak) .msg-actions .t-read, body:has(#live[aria-pressed="true"]) .msg-tools .t-read, body:has(#live[aria-pressed="true"]) .msg-actions .t-read { display: none; }
+.msg-tools:has([aria-pressed="true"]) { opacity: 1; }
 /* The row under a message is out of sight until the mouse or the keyboard is on the message or the row. The delay before it
    goes lets the mouse cross the small gap between the two. It sits in the space between the messages. */
 .msg-tools { display: flex; align-self: flex-start; margin: -14px 0 -12px; opacity: 0; transition: opacity 0.12s ease 0.2s; }

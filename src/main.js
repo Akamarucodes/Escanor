@@ -17,7 +17,7 @@ import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
-import { drawMessages, actionRow, openEditor } from "./msgs-ui.js";
+import { drawMessages, actionRow, openEditor, markReading } from "./msgs-ui.js";
 import { createLoop } from "./loop-ctl.js";
 import { Orb } from "./orb-engine.js";
 import { createMapView } from "./map-engine.js";
@@ -69,7 +69,9 @@ import { createLiveChat } from "./live-chat.js";
       setStatus("VOICE ERROR: " + m);
       setTimeout(function () { if (!busy) setStatus(""); }, 5000);
     },
-    log: function (m, e) { console.error(m, e); }
+    log: function (m, e) { console.error(m, e); },
+    onReading: function () { markReading($("msgs"), voiceCtl.reading()); },
+    onCanSpeak: function (yes) { document.body.classList.toggle("can-speak", yes); }
   });
   function loadVoices() { return voiceCtl.load(); }
   function stopSpeech() { voiceCtl.stop(); }
@@ -247,6 +249,19 @@ import { createLiveChat } from "./live-chat.js";
   }
   msgActions.copy = function () { var c = chatsCtl.current(), m = c && c.msgs[c.msgs.length - 1]; return m && m.r !== "u" ? copyText(m.t) : false; };
   var msgTools = { copy: copyText, retry: msgActions.retry, edit: editLast };
+  /* Read aloud under a reply (P202). The desktop app plays the voice itself, so Live or an open mic take would hear it as
+     the person speaking (and Live would send it on): refused while either is going. */
+  function readAloud(m, host) {
+    if (!m) return;
+    if (liveCtl.state() !== "off") { setStatus("END LIVE FIRST, THEN READ ALOUD"); return; }
+    if (micCtl.state() === "starting" || micCtl.state() === "recording") { setStatus("STOP THE MIC FIRST, THEN READ ALOUD"); return; }
+    /* the voice's credit goes under the reply once, however often it is read */
+    voiceCtl.readAloud(m, m.t, host && !host.querySelector(".voice-note") ? host : null);
+  }
+  msgTools.read = readAloud;
+  msgActions.read = readAloud;
+  msgTools.reading = msgActions.reading = function () { return voiceCtl.reading(); };
+  msgActions.lastReply = function () { var c = chatsCtl.current(), m = c && c.msgs[c.msgs.length - 1]; return m && m.r !== "u" ? m : null; };
   function toBox() { if (busy) $("input").focus(); } /* the pressed button is gone once an answer is being made */
   function editLast() {
     var c = chatsCtl.current();
