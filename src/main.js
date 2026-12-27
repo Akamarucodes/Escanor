@@ -203,7 +203,8 @@ import { createLiveChat } from "./live-chat.js";
       read: function () { return $("input").value; },
       put: function (text) { $("input").value = text; $("input").dispatchEvent(new Event("input")); $("input").focus(); }
     },
-    log: function (m, e) { console.error(m, e); }
+    log: function (m, e) { console.error(m, e); },
+    later: function (fn) { setTimeout(fn, 500); }
   });
   $("mic").addEventListener("click", function () { micCtl.click(); });
 

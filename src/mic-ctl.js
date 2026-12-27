@@ -10,6 +10,8 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
+     later(fn)    calls fn a little later: a transcription that fails while a reply is being made is held and shown on the status
+                  line once the reply has ended (P201)
    The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
    that is still recording or still opening is thrown away, so it cannot go on while the reply is made and spoken, hear Escanor and
    put that in the composer; a take that is already being transcribed is left alone (its text still reaches the composer).
@@ -22,10 +24,25 @@ export function createMicController(o) {
   var state = "idle"; /* idle | starting | recording | transcribing */
   var dropStart = false; /* cancel() came while the microphone was still opening: the take is thrown away when it is ready (every new take starts with it false) */
   var lost = false; /* the microphone stopped by itself during this take */
+  var held = ""; /* an error waiting for the reply to end; "" when there is none */
   var recorder = o.makeRecorder(onLimit, onEnd);
 
   /* the status line belongs to a reply while one is being made */
   function say(text) { if (!o.busy()) o.setStatus(text); }
+
+  /* like say, for an error that must not be lost: during a reply it waits for the end of it */
+  function sayWhenFree(text) {
+    var waiting = held !== "";
+    held = text;
+    if (!waiting) showHeld();
+  }
+  function showHeld() {
+    if (!held) return;
+    if (o.busy()) { o.later(showHeld); return; }
+    var text = held;
+    held = "";
+    o.setStatus(text);
+  }
 
   function setState(next) {
     state = next;
@@ -45,7 +62,7 @@ export function createMicController(o) {
 
   function startTake() {
     o.clearActivity(); o.stopSpeech();
-    dropStart = false; lost = false;
+    dropStart = false; lost = false; held = ""; /* an older error must not land on top of this take */
     setState("starting"); say("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
       if (dropStart) { recorder.cancel(); setState("idle"); return; }
@@ -74,7 +91,7 @@ export function createMicController(o) {
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);
-      say(explainTranscribeError(err));
+      sayWhenFree(explainTranscribeError(err));
     }).then(function () { setState("idle"); if (!o.busy()) world.mode = "idle"; });
   }
 
