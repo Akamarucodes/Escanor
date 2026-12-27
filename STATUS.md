@@ -609,3 +609,17 @@ outside the owned file: main.js gives mic-ctl a later(fn) port (500 ms). mic-ctl
   else tells it that a run has ended.
 limit: if the ending run leaves its own line (for example NO NEW ANSWER, THE EARLIER ONE IS KEPT), the mic error replaces it within 500 ms.
 not verified: not seen in the running app.
+
+## p203 READY
+branch: p203-icons-review   tip: bb382d82d0e1e001410c4e154e9dee5251e8b40b   (on main d19b86f; msgs-ui.js, send-ctl.js and their checks; not stacked)
+red: b0851a5c70d994c0b04bb1d0bec360ed5b9b14ce    green: bb382d82d0e1e001410c4e154e9dee5251e8b40b
+at red:   check-msgs-ui -> 2 check(s) failed; check-send-ctl -> 1
+at green: check-msgs-ui all 42, check-send-ctl all 47 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: A reply you stopped before any text no longer offers Copy, which emptied the clipboard; the buttons under messages are kept out of
+  the chat's screen reader announcements.
+changed test support: check-msgs-ui's fake element now has setAttribute / getAttribute.
+seen in Chrome (the desktop page with a stand-in app): before the fix, Copy under a stopped reply replaced the clipboard with '' and showed the tick;
+  Tab, Enter, focus after Copy, Edit and Escape by keyboard worked.
+looked at, fine: rows hidden during a run and Live, under an open editor, and the doubled row after Live (your CSS covers these).
+not verified: aria-live="off" follows the ARIA rule, but no screen reader was run, so what VoiceOver says is not proven.
