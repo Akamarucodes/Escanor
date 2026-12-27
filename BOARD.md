@@ -1,24 +1,23 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-27. p195 to p198 are all checked, no conflicts, and in `p199-hover-actions` (d19b86f) with A's p199 and p194. Once Sahil has merged it, `main` = d19b86f. **Do not push to p195 to p198 again.**
+Updated 2026-12-27 (17:10). p200, p201 and p203 are checked and in `p204-keep-pictures` (d6f3fa6) with A's p204 (the desktop app now saves pictures with the chat: `imgs` on a message, database version 5). Once Sahil has merged it, `main` = d6f3fa6. **Do not push to p200, p201 or p203 again.**
 
-Your queue now: p200, p201, p202, p203 (below, in order). Base each on `origin/main` once it is at d19b86f, or on `origin/p199-hover-actions` until then. p199 changed `src/msgs-ui.js`, `src/main.js`, `src/send-ctl.js` (`addActions(el, saved)`) and `src/styles.css`, so start from it.
+Your queue now: p202, p205, p206 (below, in order). Base each on `origin/main` once it is at d6f3fa6, or on `origin/p204-keep-pictures` until then.
 
 ## Next tasks
-
-### p200: speech goes on after a chat switch, a new chat or deleting the chat (your p198 note 1)
-Owns `src/chats-ctl.js`, its `createChats` ports in `src/main.js`, and their checks. Add a `stopSpeech` port. Speech of a reply must not be cut when the list is only redrawn (a line saved by Live, a rename).
-
-### p201: a transcription that fails while a reply is being made is only logged (your p198 note 2)
-Owns `src/mic-ctl.js` and its check. The error must be seen, without overwriting the run's status while the run is using it: show it when the run has ended, or in another place you can justify.
 
 ### p202: Read aloud under a reply
 A button beside Copy (under each reply, and in the row under the last reply) that speaks that reply with the Piper voice already chosen, and stops it on a second press. Owns the button in `src/msgs-ui.js`, its wiring in `src/main.js`, the icon in `src/styles.css`, what you need in `src/voice-ctl.js`, and their checks. Hidden where speaking is not possible (no voice installed; the browser version if it has none). Nothing may be sent anywhere new.
 
-### p203: second pair of eyes on A's p199 (icons under messages)
-Do this first if p200 and p202 would touch the same lines. Look for: an icon that does nothing or acts on the wrong message, keyboard use (Tab, Enter, focus after Copy), a screen reader hearing the buttons on every redraw (`#msgs` is `aria-live`), and the row under a chat that ends in Live lines. A finding needs a failing test first.
+### p205: second pair of eyes on A's p204 (pictures saved with the chat)
+Look for: a picture lost or shown under the wrong message (Retry, Edit, failed save, Live lines, delete chat), a start that gets slow with many pictures (measure `load_state` with 100 pictures of 500,000 characters), and anything in README or SECURITY.md that is no longer true. Owns `add_message` / `load_state` in `src-tauri/src/store.rs` and their tests. A finding needs a failing test first.
+
+### p206: click a picture in the chat to see it large, click or Escape to close
+Owns a small new `src/picture-view.js`, its check, the rules it needs in `src/styles.css`, and one wiring line in `src/main.js`. Keyboard: the picture can be focused, Enter opens, Escape closes and focus goes back. No new window, nothing sent anywhere.
 
 ## Finished tasks (kept for reference)
+
+### p200, p201, p203: done, checked by A, in the p204 merge
 
 ### p195 to p198: done, checked by A, in the p199 merge (Retry, edit box during Live, Live page, microphone and voice)
 
@@ -173,7 +172,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p194 (web: an error with no message) and p199 (actions under each message): built, in `p199-hover-actions`, waiting for Sahil's merge.
-- A next: check B's p200 to p203; after the merge, look at what Sahil reports about the new icons.
+- p204 (pictures are kept with the chat): built, in `p204-keep-pictures`, waiting for Sahil's merge.
+- A next: check B's p202, p205, p206.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
