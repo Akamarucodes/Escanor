@@ -310,6 +310,11 @@ await check('when a sent message has its answer, Retry and Edit are offered unde
   return s.log.includes('addActions') && s.seen.actionsOn === s.msgs.children[0];
 });
 
+await check('P203: a reply saved with no text (stopped after a step) gets no Copy', () => {
+  const s = setup(); s.send('x'); s.seen.run.save({ r: 'b', t: '', steps: ['run_tests'], ev: { cut: 'stopped' } }); s.seen.run.release();
+  return s.log.includes('addActions') && s.seen.saved === false;
+});
+
 // ---- P189: a suggestion chip sends its own text, not the message box, so a draft in the box stays
 await check('send(text, { keepDraft: true }) does not empty the message box, and does everything else as a normal send', () => {
   const s = setup(); s.send('chip words', { keepDraft: true });

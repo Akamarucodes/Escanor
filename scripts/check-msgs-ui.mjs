@@ -23,7 +23,9 @@ function node(tag) {
     get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
     set textContent(v) { n.children = []; n._text = String(v); },
     appendChild(c) { n.children.push(c); return c; },
-    removed: [],
+    removed: [], attrs: {},
+    setAttribute(k, v) { n.attrs[k] = String(v); },
+    getAttribute(k) { return k in n.attrs ? n.attrs[k] : null; },
     removeChild(c) { n.removed.push(c); n.children = n.children.filter((x) => x !== c); return c; },
     insertBefore(c, at) { const i = n.children.indexOf(at); if (i < 0) n.children.push(c); else n.children.splice(i, 0, c); return c; },
   };
@@ -292,6 +294,18 @@ const copyState = async (ok) => {
 };
 const copied = await copyState(true), refused = await copyState(false);
 check('P199: Copy shows that it copied, and does not when the clipboard refused', () => copied === 't-copy done' && refused === 't-copy');
+
+// ---- P203: a reply that was stopped before any text, and the live region the rows sit in
+const stopped = () => ({ r: 'b', t: '', steps: ['run_tests'], ev: { cut: 'stopped' } });
+check('P203: the row under a reply with no text offers no Copy (it would empty the clipboard)', () => {
+  const r = drawTools([q('one'), stopped()], { actions: acts });
+  return labels(r.box.children[r.box.children.length - 1]) === 'Retry,Edit message';
+});
+check('P203: the rows of buttons are not read out each time the live message list is drawn', () => {
+  const r = drawTools([q('one'), a('two'), q('three'), a('four')], { actions: acts });
+  const rows = r.box.children.filter((c) => /^msg-(tools|actions)/.test(c.className));
+  return rows.length === 4 && rows.every((row) => row.getAttribute && row.getAttribute('aria-live') === 'off');
+});
 
 const css = (await import('node:fs')).readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 check('P199: the rows are hidden until the mouse or the keyboard is on the message, and always shown where there is no mouse', () =>
