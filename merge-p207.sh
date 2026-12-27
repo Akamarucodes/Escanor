@@ -18,7 +18,7 @@ js-red|9b770790ccc65894550b4c9dda5389fb81c8f226|check-speech-stream.mjs|1 check(
 js-red|9b770790ccc65894550b4c9dda5389fb81c8f226|check-voice-ctl.mjs|1 check(s) failed
 js-pass|8429e46a1cab84dd2deb51b4ee961eaab5d7dce6|check-speech-stream.mjs|all 23 checks passed
 js-pass|8429e46a1cab84dd2deb51b4ee961eaab5d7dce6|check-voice-ctl.mjs|all 54 checks passed"
-BRANCHES="p207-train:6ba37400f1b96515b7d027deb69f4a1d9a522004 p207-read-whole-reply:8429e46a1cab84dd2deb51b4ee961eaab5d7dce6 p202-read-aloud:b884a9bbe5642105e2f2bef67f38a1645bf7d1c8"
+BRANCHES="p207-train:6ba37400f1b96515b7d027deb69f4a1d9a522004 p207-read-whole-reply:6ba37400f1b96515b7d027deb69f4a1d9a522004 p202-read-aloud:b884a9bbe5642105e2f2bef67f38a1645bf7d1c8"
 # merge-train.sh: the part that is the same for every merge. The block above it (the conf) says what this train carries.
 # It proves the train, fast-forwards main over it, pushes, rebuilds the web page and deletes the merged branches. It does not touch the installed app.
 # Overrides for a dry run only: ESCANOR_REPO, GATE_CMD, GATE_STEPS, CARGO_PASSED, RUST_CMD.
