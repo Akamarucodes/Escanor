@@ -36,6 +36,9 @@ const checks = [
   ['main.js: the New chat button makes a chat through the controller and then closes the sidebar', /\$\("newChat"\)\.addEventListener\("click", function \(\) \{ chatsCtl\.newChat\(\); \$\("app"\)\.classList\.remove\("open"\); \}\);/.test(main)],
   ['main.js: the saved chats are loaded once, by chatsCtl.load()', (main.match(/chatsCtl\.load\(\)/g) || []).length === 1],
   ['main.js: right after the saved chats are loaded, and nowhere else, chatsCtl.startFresh() opens the new chat the app starts in (P63)', /chatsCtl\.load\(\)\s*\.then\(function \(\) \{ return chatsCtl\.startFresh\(\); \}\)/.test(main) && (main.match(/chatsCtl\.startFresh\(\)/g) || []).length === 1],
+  ['P214: main.js hands the controller the search box, and the page has it above the history list',
+    /search: \$\("histSearch"\)/.test(block) && /<input[^>]*id="histSearch"[^>]*type="search"[^>]*aria-label="Search chats"[\s\S]{0,200}<ul class="history" id="history">/.test(readFileSync('src/index.html', 'utf8'))],
+  ['P214: the search box is hidden with the history list when the sidebar is shrunk', /\.app\.rail-collapsed \.hist-search[^{]*\{[^}]*visibility: hidden/.test(readFileSync('src/styles.css', 'utf8'))],
   ['package.json lists check:chats-ctl and check:chats-wiring', pkg.scripts['check:chats-ctl'] === 'node scripts/check-chats-ctl.mjs' && pkg.scripts['check:chats-wiring'] === 'node scripts/check-chats-wiring.mjs'],
 ];
 

@@ -70,8 +70,10 @@ function setup(opts = {}) {
     if (cmd === 'delete_chat') return Promise.resolve(true);
     return Promise.resolve(null);
   };
+  const search = node('input', focusLog); search.value = '';
   let ctl = null;
   ctl = createChats({
+    search,
     invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; }, body }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
@@ -102,7 +104,7 @@ function setup(opts = {}) {
   const callsOf = (c) => calls.filter((x) => x[0] === c);
   const lastTabs = () => { const t = callsOf('set_tabs'); return t.length ? t[t.length - 1][1] : null; };
   const loaded = async (state) => { opts.state = state || opts.state || threeChats(); const p = ctl.load(); await settle(); await p; ui.stops = 0; calls.length = 0; effects.length = 0; status.length = 0; logs.length = 0; };
-  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, body, loaded, opts, nextIdNow: () => nextId };
+  return { ctl, ui, calls, effects, status, logs, history, tabbar, railToggle, held, fail, hold, rows, titles, tabs, tabTitles, tabEl, plusEl, rowEl, clickRow, clickDel, confirmBtn, clickX, clickTab, keyOnTab, callsOf, lastTabs, focusLog, focused, body, loaded, opts, search, nextIdNow: () => nextId };
 }
 
 // ---------------------------------------------------------------- start
@@ -687,6 +689,61 @@ await check('P200: redrawing the list and the tabs, or a chat getting its name, 
   const t = await spoken({ state: { chats: [chat(1, 'New chat')], open: [1], active: 1 } });
   t.ctl.autoTitle(t.ctl.current(), 'hello there'); t.ctl.renderRail(); t.ctl.renderTabs(); await settle();
   return t.ui.stops === 0;
+});
+
+// ---- P214: search the chats in the history list
+const found = () => ({ chats: [
+  chat(3, 'Holiday plans', [{ r: 'u', t: 'where should we go' }, { r: 'b', t: 'Try the Western Ghats.' }]),
+  chat(2, 'Rust borrow error', [{ r: 'u', t: 'why does this MOVE fail\n\n[Attached image "shot.png"]' }]),
+  chat(1, 'Notes', [{ r: 'u', t: 'read this\n\n[Attached file "a.txt" (11 characters)]\nSECRETWORDS\n[End of attached file "a.txt"]' }]),
+], open: [3], active: 3 });
+const ALL = ['Holiday plans', 'Rust borrow error', 'Notes'];
+async function searching(q) {
+  const t = setup(); await t.loaded(found()); t.search.value = q; fire(t.search, 'input'); return t;
+}
+await check('P214: typing shows only the chats whose title holds the words, in any case', async () => {
+  const t = await searching('HOLIDAY'); return same(t.titles(), ['Holiday plans']);
+});
+await check('P214: what was said counts too, in your message and in the reply', async () => {
+  const mine = await searching('move fail'), theirs = await searching('western ghats');
+  return same(mine.titles(), ['Rust borrow error']) && same(theirs.titles(), ['Holiday plans']);
+});
+await check('P214: the text inside an attached file is not searched, and neither are the markers around it', async () => {
+  const inside = await searching('secretwords'), marker = await searching('attached'), typed = await searching('read this');
+  return inside.titles().every((x) => !ALL.includes(x)) && marker.titles().every((x) => !ALL.includes(x)) && same(typed.titles(), ['Notes']);
+});
+await check('P214: nothing found says so, and emptying the box shows every chat again', async () => {
+  const t = await searching('zebra');
+  const none = t.history.children.length === 1 && t.history.children[0].textContent === 'No chats match' && t.history.children[0].children.length === 0;
+  t.search.value = '  '; fire(t.search, 'input');
+  return none && same(t.titles(), ALL);
+});
+await check('P214: Escape empties the box, shows every chat and goes no further; with an empty box it is left alone', async () => {
+  const t = await searching('notes');
+  const first = fire(t.search, 'keydown', { key: 'Escape' });
+  const cleared = t.search.value === '' && same(t.titles(), ALL);
+  const second = fire(t.search, 'keydown', { key: 'Escape' });
+  return cleared && first.stopped && first.defaultPrevented && !second.stopped && !second.defaultPrevented;
+});
+await check('P214: the Escape that drops a half typed word of an input method keeps the search', async () => {
+  const t = await searching('notes'); const ev = fire(t.search, 'keydown', { key: 'Escape', isComposing: true });
+  return t.search.value === 'notes' && same(t.titles(), ['Notes']) && !ev.defaultPrevented;
+});
+await check('P214: deleting a chat that the search found deletes that one, and the search stays', async () => {
+  const t = await searching('notes'); t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.callsOf('delete_chat'), [['delete_chat', { id: 1 }]]) && t.search.value === 'notes' && t.history.children[0].textContent === 'No chats match';
+});
+await check('P214: Cancel on a found chat puts the keyboard cursor back on its row', async () => {
+  const t = await searching('notes'); t.clickDel(0); fire(t.confirmBtn('no'), 'click');
+  return t.focused() === t.rowEl(0).children[1];
+});
+await check('P214: a changed search drops the "Delete this chat?" question', async () => {
+  const t = await searching('notes'); t.clickDel(0); t.search.value = 'note'; fire(t.search, 'input');
+  return t.ctl.isConfirming() === false && same(t.titles(), ['Notes']);
+});
+await check('P214: a new chat empties the search, so that the new chat is in the list', async () => {
+  const t = await searching('notes'); await t.ctl.newChat(); await settle();
+  return t.search.value === '' && same(t.titles(), ['New chat'].concat(ALL));
 });
 
 let failed = 0;
