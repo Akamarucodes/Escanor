@@ -2774,3 +2774,69 @@ mod echoed_key_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod old_picture_tests {
+    use super::*;
+    use serde_json::json;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    /// A server that keeps the one request it gets and answers it with a finished reply.
+    fn recording_server(seen: Arc<Mutex<String>>) -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { continue };
+                let mut data = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    data.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&data).to_lowercase();
+                    let whole = text.find("\r\n\r\n").is_some_and(|head| {
+                        let length: usize = text.split("content-length:").nth(1).and_then(|v| v.split("\r\n").next()).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                        data.len() >= head + 4 + length
+                    });
+                    if n == 0 || whole {
+                        break;
+                    }
+                }
+                *seen.lock().unwrap() = String::from_utf8_lossy(&data).into_owned();
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        url
+    }
+
+    /// Asks a provider that has no picture model; answers what it said and the request it was sent ("" when nothing was sent).
+    fn ask(messages: &[Value]) -> (Result<Vec<Value>, String>, String) {
+        let seen = Arc::new(Mutex::new(String::new()));
+        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: recording_server(seen.clone()), account: "test-account", models: &["model-a"], smart_model: None, image_model: None, key_hint: "" }));
+        let waits = Waits { connect: Duration::from_secs(2), read: Duration::from_secs(5) };
+        let result = tauri::async_runtime::block_on(complete_with_waits(provider, "secret-key-123", &[], messages, &[], &mut |_: &str| {}, waits));
+        let sent = seen.lock().unwrap().clone();
+        (result, sent)
+    }
+
+    fn with_picture(text: &str) -> Value {
+        json!({"role": "user", "content": [{"type": "text", "text": text}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,OLDPICTURE"}}]})
+    }
+
+    #[test]
+    fn a_picture_on_an_earlier_question_does_not_block_a_provider_that_cannot_read_pictures() {
+        let (result, sent) = ask(&[with_picture("what is this"), json!({"role": "assistant", "content": "A cat."}), json!({"role": "user", "content": "and now?"})]);
+        assert_eq!(result, Ok(Vec::new()));
+        assert!(!sent.contains("OLDPICTURE") && !sent.contains("image_url"), "the picture was sent: {sent}");
+        assert!(sent.contains("what is this") && sent.contains("cannot read pictures"), "the earlier text stays and says a picture was left out: {sent}");
+    }
+
+    #[test]
+    fn a_picture_on_the_newest_question_is_still_refused_and_nothing_is_sent() {
+        let (result, sent) = ask(&[json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "Hello."}), with_picture("what is this")]);
+        assert!(result.expect_err("refused").contains("no model that can read pictures"));
+        assert_eq!(sent, "");
+    }
+}

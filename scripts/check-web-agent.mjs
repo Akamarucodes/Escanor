@@ -170,6 +170,12 @@ check('a message with a picture is refused with the picture sentence and nothing
   const r = await run([okResponse([gText('x'), gEnd])], { messages: [{ role: 'user', content: [{ type: 'text', text: 'see' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }] }] });
   return r.error === PICTURES_REFUSAL && r.calls.length === 0 && r.events.length === 0;
 });
+check('P211: a picture on an earlier question does not block the next one: it is left out with a note', async () => {
+  const picture = { role: 'user', content: [{ type: 'text', text: 'see this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,OLDPICTURE' } }] };
+  const r = await run([okResponse([gText('x'), gEnd])], { messages: [picture, a('A cat.'), u('and now?')] });
+  const sent = r.calls.length ? JSON.stringify(r.calls[0]) : '';
+  return !r.error && r.calls.length === 1 && !sent.includes('OLDPICTURE') && !sent.includes('image_url') && sent.includes('see this') && sent.includes('cannot read pictures');
+});
 check('no key (blank or with a space in it): the missing-key sentence with the real reason, nothing is sent, and the key is not repeated', async () => {
   const blank = await run([okResponse([gEnd])], { key: '' });
   const spaced = await run([okResponse([gEnd])], { key: 'SEC RET' });
