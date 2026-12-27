@@ -23,6 +23,9 @@ function node(tag) {
     get textContent() { return n._text + n.children.map((c) => c.textContent).join(''); },
     set textContent(v) { n.children = []; n._text = String(v); },
     appendChild(c) { n.children.push(c); return c; },
+    removed: [],
+    removeChild(c) { n.removed.push(c); n.children = n.children.filter((x) => x !== c); return c; },
+    insertBefore(c, at) { const i = n.children.indexOf(at); if (i < 0) n.children.push(c); else n.children.splice(i, 0, c); return c; },
   };
   return n;
 }
@@ -210,6 +213,35 @@ check('Escape that only drops a half typed word of an input method keeps the edi
   press({ isComposing: true }); press({ keyCode: 229 });
   const kept = g.cancelled; press({});
   return kept === 0 && g.cancelled === 1;
+});
+
+// ---- P196: a line saved by Live redraws the list while the edit box is open
+const chatNow = () => [{ r: 'u', t: 'q1' }, { r: 'b', t: 'a1', steps: [] }, { r: 'u', t: 'q2' }, { r: 'b', t: 'a2', steps: [] }];
+function editing() {
+  const msgs = chatNow(), box = drawLive(msgs, null), got = { sent: [], stale: 0, msgs, box };
+  m.openEditor({ doc: liveDoc, box, msgs, isSendKey: (ev) => ev.key === 'Enter' && !ev.shiftKey, send: (t) => got.sent.push(t), cancel() {}, stale: () => { got.stale++; } });
+  got.bubble = box.children[2]; got.input = all(got.bubble).find((x) => x.tag === 'textarea'); got.input.value = 'half typed';
+  got.redraw = (over) => m.drawMessages({ doc: liveDoc, box, msgs, chipEl: () => node('div'), testResultEl: () => node('div'), evidenceEl: () => node('div'), renderMarkdown: (p, t) => { p.textContent = t; }, actions: null, ...over });
+  return got;
+}
+check('P196: redrawn with keepEditor, the edit box stays where it is, with its text, and is never taken off the page', () => {
+  const g = editing(); g.msgs.push({ r: 'u', t: 'said' }, { r: 'b', t: 'heard', steps: [] }); g.redraw({ keepEditor: true }); g.redraw({ keepEditor: true });
+  return g.box.children.length === 6 && g.box.children[2] === g.bubble && g.input.value === 'half typed' && !g.box.removed.includes(g.bubble)
+    && [0, 1, 3, 4, 5].map((i) => g.box.children[i].textContent).join('|') === 'q1|a1|a2|said|heard';
+});
+check('P196: any other redraw closes the box, and so does a redraw after its question was replaced', () => {
+  const a = editing(); a.redraw({}); const b = editing(); b.msgs.splice(2, 2, { r: 'u', t: 'new q' }); b.redraw({ keepEditor: true });
+  return !a.box.children.includes(a.bubble) && !b.box.children.includes(b.bubble) && a.box.children.length === 4 && b.box.children.length === 3;
+});
+check('P196: once a newer question is in the chat, Send and Enter do not send and say why; the text stays', () => {
+  const g = editing(); g.msgs.push({ r: 'u', t: 'said in Live' }); g.redraw({ keepEditor: true });
+  labelled(g.bubble, 'Send').listeners.click(); g.input.listeners.keydown({ key: 'Enter', preventDefault() {} });
+  return g.sent.length === 0 && g.stale === 2 && g.input.value === 'half typed';
+});
+check('P196: a reply added by Live leaves the question the same, so the edit is sent', () => {
+  const g = editing(); g.msgs.push({ r: 'b', t: 'more', steps: [] }); g.redraw({ keepEditor: true });
+  labelled(g.bubble, 'Send').listeners.click();
+  return g.sent.join() === 'half typed' && g.stale === 0;
 });
 
 let failed = 0;
