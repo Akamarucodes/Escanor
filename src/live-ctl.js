@@ -52,12 +52,14 @@ export function createLive(o) {
     var r = run;
     if (!r) return;
     run = null; state = "off";
-    flush(r);
+    /* the microphone, the voice and the connection go first: an error while saving must not leave them on (P197) */
     if (r.player) r.player.clear();
     if (r.audio) r.audio.close();
     if (tellApp) { try { Promise.resolve(o.invoke("live_stop")).catch(function (e) { o.log("live_stop failed", e); }); } catch (e) { o.log("live_stop failed", e); } }
+    var notSaved = "";
+    try { flush(r); } catch (e) { o.log("saving the last turn failed", e); notSaved = "COULD NOT SAVE WHAT WAS SAID: " + reason(e); }
     o.lock(false); o.button.setPressed(false); o.world.mode = "idle";
-    o.setStatus(text || "");
+    o.setStatus(text || notSaved);
   }
 
   function sendBlock(r, block) {
