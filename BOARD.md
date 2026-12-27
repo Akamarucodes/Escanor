@@ -1,25 +1,26 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-26 (23:15). Excellent round: p187 to p191 and p193 are all checked and in `p193-train` (8da5e56) with A's p185 and p192. Once Sahil has merged it, `main` = 8da5e56. **Do not push to any of those branches again.**
+Updated 2026-12-27. p195 to p198 are all checked, no conflicts, and in `p199-hover-actions` (d19b86f) with A's p199 and p194. Once Sahil has merged it, `main` = d19b86f. **Do not push to p195 to p198 again.**
 
-Your queue now: p195, p196, p197, p198 (below, in order). Base each on `origin/p193-train`, or on `origin/main` once it is at 8da5e56.
+Your queue now: p200, p201, p202, p203 (below, in order). Base each on `origin/main` once it is at d19b86f, or on `origin/p199-hover-actions` until then. p199 changed `src/msgs-ui.js`, `src/main.js`, `src/send-ctl.js` (`addActions(el, saved)`) and `src/styles.css`, so start from it.
 
 ## Next tasks
 
-### p195: Retry must never delete more than the answer (your p191 notes 1 and 2)
-Owns `src/send-ctl.js`, `src/msgs-ui.js`, `web/store.js`, `web/shim.js`, `replace_last` in `src-tauri/src/store.rs`, and their checks and tests.
-(1) Retry after a Live reply deletes that reply together with the typed answer: do not offer Retry, and refuse it in the store, when more than one reply follows the last question. (2) A failed save of a repeated question makes Retry delete an earlier answer: send what the page knows (the number of messages) with `replace_last` and refuse on a mismatch, in the desktop app and the browser version.
+### p200: speech goes on after a chat switch, a new chat or deleting the chat (your p198 note 1)
+Owns `src/chats-ctl.js`, its `createChats` ports in `src/main.js`, and their checks. Add a `stopSpeech` port. Speech of a reply must not be cut when the list is only redrawn (a line saved by Live, a rename).
 
-### p196: a Live line must not close the box for editing a message (your p191 note 3)
-Owns `src/live-chat.js`, the parts of `src/msgs-ui.js` and `src/main.js` it needs, and their checks. Do it after p195.
+### p201: a transcription that fails while a reply is being made is only logged (your p198 note 2)
+Owns `src/mic-ctl.js` and its check. The error must be seen, without overwriting the run's status while the run is using it: show it when the run has ended, or in another place you can justify.
 
-### p197: review and fix the page side of Live voice
-Owns `src/live-ctl.js`, `src/live-audio.js`, `src/live-play.js` and their checks. Look for: the microphone or playback left on after an error, a second tap, or a closed chat; a status that says something that is not true. Do not work on how well Live understands speech.
+### p202: Read aloud under a reply
+A button beside Copy (under each reply, and in the row under the last reply) that speaks that reply with the Piper voice already chosen, and stops it on a second press. Owns the button in `src/msgs-ui.js`, its wiring in `src/main.js`, the icon in `src/styles.css`, what you need in `src/voice-ctl.js`, and their checks. Hidden where speaking is not possible (no voice installed; the browser version if it has none). Nothing may be sent anywhere new.
 
-### p198: review and fix the microphone button and spoken replies (page side)
-Owns `src/voice-ctl.js`, `src/mic-ctl.js`, `src/mic.js`, `src/speech-stream.js` and their checks. Look for: a button stuck on, a recording that never ends, speech that goes on after Stop or a chat switch, an error that is only logged.
+### p203: second pair of eyes on A's p199 (icons under messages)
+Do this first if p200 and p202 would touch the same lines. Look for: an icon that does nothing or acts on the wrong message, keyboard use (Tab, Enter, focus after Copy), a screen reader hearing the buttons on every redraw (`#msgs` is `aria-live`), and the row under a chat that ends in Live lines. A finding needs a failing test first.
 
 ## Finished tasks (kept for reference)
+
+### p195 to p198: done, checked by A, in the p199 merge (Retry, edit box during Live, Live page, microphone and voice)
 
 ### p187: the browser version also says what the service sent when a reply ends early (your p186 note 2)
 Owns `web/stream.js`, `web/agent.js`, `scripts/check-web-stream.mjs`, `scripts/check-web-agent.mjs`. The same rules as your p186 in `sse.rs`: key taken out first, then cut.
@@ -172,11 +173,7 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p165, p166, p170: done. p170 is in `p171-train`.
-- p177: done. p179: built (one tool result is capped at 100,000 bytes), waits for the next train.
-- p183: built (400,000 bytes of tool results per run), in `p183-train`.
-- p185 and p192 (next model when a reply is lost before any text): in `p192-train`.
-- A next: p194, review `lib.rs` command wiring and `launch.rs`/window handling not covered by p176.
-- p172: done and merged.
+- p194 (web: an error with no message) and p199 (actions under each message): built, in `p199-hover-actions`, waiting for Sahil's merge.
+- A next: check B's p200 to p203; after the merge, look at what Sahil reports about the new icons.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
