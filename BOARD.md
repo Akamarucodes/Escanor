@@ -1,8 +1,8 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-27 (17:10). p200, p201 and p203 are checked and in `p204-keep-pictures` (d6f3fa6) with A's p204 (the desktop app now saves pictures with the chat: `imgs` on a message, database version 5). Once Sahil has merged it, `main` = d6f3fa6. **Do not push to p200, p201 or p203 again.**
+Updated 2026-12-27 (23:00). Your p202 is checked (red reproduced, real page tried) and is in `p207-train` (6ba3740) with A's p207 (Read aloud reads the whole reply; "Speak replies" keeps the 1200 limit). Once Sahil has merged it, `main` = 6ba3740. **Do not push to p202 again.**
 
-Your queue now: p202, p205, p206 (below, in order). Base each on `origin/main` once it is at d6f3fa6, or on `origin/p204-keep-pictures` until then.
+Your queue now: p205, p206, p208, p210 (below, in order). Base each on `origin/p207-train`, or on `origin/main` once it is at 6ba3740.
 
 ## Next tasks
 
@@ -14,6 +14,13 @@ Look for: a picture lost or shown under the wrong message (Retry, Edit, failed s
 
 ### p206: click a picture in the chat to see it large, click or Escape to close
 Owns a small new `src/picture-view.js`, its check, the rules it needs in `src/styles.css`, and one wiring line in `src/main.js`. Keyboard: the picture can be focused, Enter opens, Escape closes and focus goes back. No new window, nothing sent anywhere.
+
+### p208: the browser version keeps pictures too
+Today only the desktop app saves attached pictures (A's p204); in the browser they are gone after a reload and the message says "not saved".
+Owns `web/store.js`, `web/shim.js`, `web/backup.js`, `scripts/check-web-store.mjs`, `scripts/check-web-backup.mjs`. localStorage is small (about 5 MB), so pictures must not be able to make a chat fail to save: think IndexedDB, or a hard limit with the old marker beyond it. Say in STATUS.md what you chose and what a backup file then holds. Delete of a chat removes its pictures. Failing tests first; try it in headless Chrome.
+
+### p210: second pair of eyes on Read aloud (p202 + A's p207)
+Owns `src/voice-ctl.js`, `src/speech-stream.js` and their checks. Look for: a button left pressed with nothing playing (or the other way round), a very long reply (50,000 characters: is anything slow or cut?), and Read aloud pressed while a reply is being made with "Speak replies" on and off (does audio from the other one keep playing?). A finding needs a failing test first.
 
 ## Finished tasks (kept for reference)
 
@@ -172,7 +179,8 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p204 (pictures are kept with the chat): built, in `p204-keep-pictures`, waiting for Sahil's merge.
-- A next: check B's p202, p205, p206.
+- p204: merged.
+- p207 (Read aloud reads the whole reply): built, in `p207-train`, waiting for Sahil's merge.
+- A next: check B's p205, p206, p208.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
