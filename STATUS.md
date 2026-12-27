@@ -553,3 +553,16 @@ also fixed: with the box left open, Send would have replaced the newer Live ques
 changed existing checks: the source patterns for renderMsgs, drawMessages, openEditor and the Live render line (one of them, check-markdown-wiring,
   in the GREEN commit).
 not verified: the stand-in page only; cursor and input method behaviour during a real Live conversation not tried.
+
+## p197 READY
+branch: p197-live-page   tip: cdbc6edb8f288edabad7fab89eb15ce6da8c50dd   (on p193-train / main 8da5e56; live-ctl.js and its check only; not stacked)
+red: c4a56bf309cdb331eba99ed52797f3107c64c43e    green: cdbc6edb8f288edabad7fab89eb15ce6da8c50dd
+at red:   check-live-ctl -> 2 check(s) failed
+at green: check-live-ctl all 45 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: If saving the last Live turn fails, Live still lets go of the microphone, the voice and the connection, and the chat is not left locked.
+honest size: found by reading and shown with a stand-in save that throws; I know of no way the real save or redraw throws today.
+read, nothing changed: second tap while connecting, a slow earlier start, a lost microphone, a late close reason, chat open/close/delete
+  and the mic button while Live is on (all blocked by the shared lock) behaved as written.
+seen, not proven (needs a real webview): openLiveAudio waits for AudioContext.resume(); if that never settled, ending Live could not close
+  the microphone. Nothing watches the context being suspended in mid-conversation either, and the status would still say to talk.
