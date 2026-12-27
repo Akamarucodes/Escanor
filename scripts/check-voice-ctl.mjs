@@ -103,6 +103,10 @@ await check('a refused choice is logged and the list is still reloaded', async (
   const t = setup({ ...base, set_voice_choice: new Error('no such voice') }); t.ctl.choose('x'); await settle();
   return t.logs.some((l) => l[0] === 'set_voice_choice failed') && t.names().join() === 'set_voice_choice,list_voices';
 });
+await check('P198: a refused choice is shown to the person, not only logged', async () => {
+  const t = setup({ ...base, set_voice_choice: new Error('no such voice') }); t.ctl.choose('x'); await settle();
+  return t.speakErrors.join() === 'no such voice';
+});
 await check('Preview speaks a plain hello with the selected voice name when master is off', async () => {
   const t = setup(base, { master: false }); await t.ctl.load(); t.ctl.preview(); await settle();
   const sp = t.calls.filter((c) => c[0] === 'speak');

@@ -325,6 +325,27 @@ await check('words found in a take the recorder heard no speech in are still put
   return t.composer.puts.length === 1 && t.composer.puts[0] === 'hello world' && t.ctl.state() === 'idle';
 });
 
+/* P198: a lost microphone ends the take and says so */
+async function lostTake(samples, opts) {
+  const t = setup(opts); t.ctl.click(); t.rec.startD.resolve(); await settle();
+  t.end('lost'); if (t.rec.stopD) t.rec.stopD.resolve(samples); await settle();
+  return t;
+}
+await check('P198: a lost microphone ends the take, puts what was heard in the composer and says the microphone stopped', async () => {
+  const t = await lostTake(goodTake());
+  return t.rec.stops === 1 && t.composer.puts[0] === 'hello world' && /MICROPHONE STOPPED/.test(t.lastStatus()) && t.button.pressed === false && t.ctl.state() === 'idle';
+});
+await check('P198: with nothing usable heard it says the microphone stopped, not "too short" or "no speech"', async () => {
+  const short = await lostTake(new Float32Array(100));
+  const none = await lostTake(goodTake(), { invoke: () => Promise.resolve('') });
+  return /MICROPHONE STOPPED/.test(short.lastStatus()) && /MICROPHONE STOPPED/.test(none.lastStatus()) && short.invokes.length === 0;
+});
+await check('P198: the next take after a lost microphone says nothing about it', async () => {
+  const t = await lostTake(goodTake());
+  t.ctl.click(); t.rec.startD.resolve(); await settle(); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.composer.puts.length === 2 && t.lastStatus() === '';
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

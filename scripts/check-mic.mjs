@@ -31,10 +31,12 @@ function makeEnv(opts) {
     createGain() { return { gain: { value: 1 }, connect() {}, disconnect() { log.disconnected++; } }; }
     close() { log.closed++; return Promise.resolve(); }
   }
-  const stream = { getTracks() { return [{ stop() { log.tracksStopped++; } }]; } };
-  const getUserMedia = (c) => { log.constraints = c; return o.deny ? Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })) : Promise.resolve(stream); };
+  const tracks = []; /* one per take, so an earlier take's track can be ended late */
+  const stream = { getTracks() { if (!stream.track) { stream.track = { stop() { log.tracksStopped++; }, onended: null }; tracks.push(stream.track); } return [stream.track]; } };
+  const getUserMedia = (c) => { log.constraints = c; stream.track = null; return o.deny ? Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })) : Promise.resolve(stream); };
   const feed = (n) => proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(n).fill(0.25) } });
-  return { deps: { getUserMedia, AudioContext: FakeContext, maxSeconds: o.maxSeconds }, log, feed, proc: () => proc };
+  const lose = (i) => { const tr = tracks[i === undefined ? tracks.length - 1 : i]; if (tr.onended) tr.onended(); };
+  return { deps: { getUserMedia, AudioContext: FakeContext, maxSeconds: o.maxSeconds }, log, feed, lose, proc: () => proc };
 }
 
 const checks = [];
@@ -157,6 +159,10 @@ add('recorder: levels reports the loudest block of the take, also after cancel, 
 add('recorder: onEnd is called once with "silence" after speech then 1.4 s of quiet (48 kHz blocks of 4096)', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.002); for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); r.cancel(); return calls.length === 1 && calls[0] === 'silence'; }); }));
 add('recorder: onEnd is not called while the person is still speaking', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 100; i++) feedV(e, 4096, 0.12); r.cancel(); return calls.length === 0; }); }));
 add('recorder: a new take after the first starts with a fresh endpointer', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); return r.stop(); }).then(() => r.start()).then(() => { for (let i = 0; i < 24; i++) feedV(e, 4096, 0.12); for (let i = 0; i < 40; i++) feedV(e, 4096, 0.002); r.cancel(); return calls.length === 2; }); }));
+
+// ---- P198: the microphone stops by itself (unplugged, or the permission taken back)
+add('P198: a microphone that stops by itself during a take calls onEnd once with "lost"', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { e.feed(4096); e.lose(); r.cancel(); return calls.join() === 'lost'; }); }));
+add('P198: a microphone lost by an earlier take does nothing to the next one', t(() => { const e = makeEnv(); const calls = []; const r = m.createRecorder(e.deps, null, (why) => calls.push(why)); return r.start().then(() => { r.cancel(); return r.start(); }).then(() => { e.lose(0); const early = calls.length; e.lose(1); r.cancel(); return early === 0 && calls.join() === 'lost'; }); }));
 
 let failed = 0;
 for (const [name, ok0] of checks) {
