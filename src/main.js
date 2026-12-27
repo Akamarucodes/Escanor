@@ -127,7 +127,8 @@ import { createLiveChat } from "./live-chat.js";
     closeRail: function () { $("app").classList.remove("open"); },
     focusInput: function () { $("input").focus(); },
     setStatus: setStatus,
-    log: function (m, e) { console.error(m, e); }
+    log: function (m, e) { console.error(m, e); },
+    stopSpeech: stopSpeech
   });
   function chipEl(label, done) { return chipCard(document, label, done); }
   function testResultEl(v) { return testResultCard(document, v); }

@@ -11,6 +11,7 @@
                             (openChat and newChat rely on that redraw); renderMessages() draws the active chat's messages
      closeRail()            closes the sidebar in a narrow window once a history row has been picked
      focusInput()           puts the cursor in the message box after a new chat
+     stopSpeech()           stops a reply being read aloud: called when another chat takes the screen, or the one on it is deleted (P200)
    What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
    or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
    and state() (the live lists, for tests: read only). */
@@ -59,6 +60,7 @@ export function createChats(o) {
     var at = chats.indexOf(byId(id));
     if (o.busy()) { renderRail(); focusRow(at, "del"); return; }
     o.invoke("delete_chat", { id: id }).then(function (found) {
+      if (id === active) o.stopSpeech();
       var r = afterDelete(chats, open, active, id);
       chats = r.chats; open = r.open; active = r.active;
       if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
@@ -100,14 +102,14 @@ export function createChats(o) {
 
   function refresh() { renderRail(); renderTabs(); o.renderMessages(); }
 
-  function openChat(id) { if (o.busy()) return; if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); o.setView("chat"); o.renderMessages(); }
+  function openChat(id) { if (o.busy()) return; if (id !== active) o.stopSpeech(); if (open.indexOf(id) < 0) open.push(id); active = id; persistTabs(); o.setView("chat"); o.renderMessages(); }
 
   function closeTab(id) {
     if (o.busy()) return;
     var i = open.indexOf(id); open.splice(i, 1);
     if (!open.length) { newChat(); return; }
     var activeClosed = active === id;
-    if (activeClosed) active = open[Math.max(0, i - 1)];
+    if (activeClosed) { o.stopSpeech(); active = open[Math.max(0, i - 1)]; }
     refresh(); persistTabs();
     focusTab(activeClosed ? open.indexOf(active) : Math.min(i, open.length - 1));
   }
@@ -125,6 +127,7 @@ export function createChats(o) {
     if (o.busy()) return;
     o.setBusy(true);
     return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
+      o.stopSpeech();
       var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
       o.setBusy(false); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
