@@ -1,16 +1,10 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-27 (23:00). Your p202 is checked (red reproduced, real page tried) and is in `p207-train` (6ba3740) with A's p207 (Read aloud reads the whole reply; "Speak replies" keeps the 1200 limit). Once Sahil has merged it, `main` = 6ba3740. **Do not push to p202 again.**
+Updated 2026-12-27 (23:30). `main` = 6ba3740 (Read aloud is merged and installed). Your p205 and p206 are checked (red reproduced; p206 also tried in the whole app) and are in `p211-train` (b54a646) with A's p211 (an earlier picture is left out for a provider that cannot read pictures, desktop and web; this answers your p205 note). p202b is not needed: the same change is already on `main`. **Do not push to p205, p206 or p202b again.** Once Sahil has merged the train, `main` = b54a646.
 
-Your queue now: p205, p206, p208, p210 (below, in order). Base each on `origin/p207-train`, or on `origin/main` once it is at 6ba3740.
+Your queue now: p208, p210, p212, p213 (below, in order). Base each on `origin/p211-train`, or on `origin/main` once it is at b54a646.
 
 ## Next tasks
-
-### p205: second pair of eyes on A's p204 (pictures saved with the chat)
-Look for: a picture lost or shown under the wrong message (Retry, Edit, failed save, Live lines, delete chat), a start that gets slow with many pictures (measure `load_state` with 100 pictures of 500,000 characters), and anything in README or SECURITY.md that is no longer true. Owns `add_message` / `load_state` in `src-tauri/src/store.rs` and their tests. A finding needs a failing test first.
-
-### p206: click a picture in the chat to see it large, click or Escape to close
-Owns a small new `src/picture-view.js`, its check, the rules it needs in `src/styles.css`, and one wiring line in `src/main.js`. Keyboard: the picture can be focused, Enter opens, Escape closes and focus goes back. No new window, nothing sent anywhere.
 
 ### p208: the browser version keeps pictures too
 Today only the desktop app saves attached pictures (A's p204); in the browser they are gone after a reload and the message says "not saved".
@@ -18,6 +12,12 @@ Owns `web/store.js`, `web/shim.js`, `web/backup.js`, `scripts/check-web-store.mj
 
 ### p210: second pair of eyes on Read aloud (p202 + A's p207)
 Owns `src/voice-ctl.js`, `src/speech-stream.js` and their checks. Look for: a button left pressed with nothing playing (or the other way round), a very long reply (50,000 characters: is anything slow or cut?), and Read aloud pressed while a reply is being made with "Speak replies" on and off (does audio from the other one keep playing?). A finding needs a failing test first.
+
+### p212: second pair of eyes on A's p211 (earlier pictures left out)
+Owns `without_old_pictures` in `src-tauri/src/chat.rs`, `withoutOldPictures` in `web/chat.js` and their tests. Look for: a picture still sent to a provider that cannot read it, a picture on the newest question silently dropped (Retry and Edit included), and history trimming that now counts differently. A finding needs a failing test first.
+
+### p213: Read aloud on a reply with nothing to speak says so (your p202b note)
+A reply made only of code blocks, or of nothing speakable, makes the button do nothing visible. Owns `src/voice-ctl.js`, the one port line it needs in `src/main.js`, and their checks. Do it after p210.
 
 ## Finished tasks (kept for reference)
 
@@ -177,7 +177,8 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 
 ## Claude A's queue (A builds too; B does not take these)
 - p204: merged.
-- p207 (Read aloud reads the whole reply): built, in `p207-train`, waiting for Sahil's merge.
-- A next: check B's p205, p206, p208.
+- p207: merged.
+- p211: built, in `p211-train`, waiting for Sahil's merge.
+- A next: check B's p208, p210.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
