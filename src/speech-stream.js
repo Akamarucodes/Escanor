@@ -5,7 +5,8 @@
        number of a list item;
      - text with no such place is cut at a space at 280 characters;
      - code blocks are not spoken: one short note takes their place;
-     - at most 1200 characters are handed out for one reply.
+     - at most 1200 characters are handed out for one reply, or options.limit when one is given (P207: a reply read on
+       request is read whole).
    flush() hands out what is left. What a chunk says is cleaned up (markdown, links) by the app when the audio is made. */
 
 var FIRST_MIN = 25, NEXT_MIN = 60, MAX = 280, TOTAL = 1200;
@@ -15,7 +16,8 @@ var SHORT_WORD = /(^|[\s("'*_])(e\.g|i\.e|[Ee]tc|vs|Dr|Mr|Mrs|Ms|Prof|St|No)\.$/
 var LIST_NUMBER = /(^|\n)[ \t]*\d+\.$/;
 var SENTENCE_END = /[.!?][)\]"'*_`]*$/;
 
-export function createSpeechSplitter() {
+export function createSpeechSplitter(options) {
+  var limit = options && options.limit ? options.limit : TOTAL;
   var pending = "";           /* arrived, not looked at yet */
   var text = "";              /* looked at, not handed out yet */
   var out = [], handed = 0, full = false;
@@ -26,7 +28,7 @@ export function createSpeechSplitter() {
     var piece = text.slice(0, n).trim();
     text = text.slice(n).replace(/^\s+/, "");
     if (!piece || full) return;
-    if (handed + piece.length > TOTAL) { full = true; return; }
+    if (handed + piece.length > limit) { full = true; return; }
     handed += piece.length;
     out.push(piece);
   }

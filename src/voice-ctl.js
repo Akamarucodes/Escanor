@@ -48,7 +48,8 @@ export function createVoiceController(opts) {
   /* asked: a reading on request, spoken whatever the switch says; done() is called when it is over */
   function begin(host, asked) {
     drop();
-    var splitter = createSpeechSplitter();
+    /* asked for by the person, with a button to stop it: all of the reply, not only the first part */
+    var splitter = createSpeechSplitter(asked ? { limit: Infinity } : undefined);
     var me = { dead: false, done: asked ? asked.done : null };
     var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, failure = null;
     current = me;
