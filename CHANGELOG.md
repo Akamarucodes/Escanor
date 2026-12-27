@@ -11,6 +11,10 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- Retry no longer deletes more than one answer: it is not offered when several replies follow a question, and nothing is changed when the saved chat and the one on screen differ.
+- A line saved by Live voice no longer closes the box for editing a message; if Live has added a newer question, the edit is not sent and the box says so.
+- If saving the last Live turn fails, Live still lets go of the microphone, the voice and the connection, and the chat is not left locked.
+- If the microphone stops by itself during voice input, the take ends at once and says so; a voice choice the app refuses is now shown.
 - Right-clicking empty space no longer offers Reload, which threw away the page while an answer or a Live conversation went on unseen. Text boxes and selected text keep their menu.
 - When a reply is lost before any text is shown (it ends early, or carries an error), Escanor now asks the next model, when the provider has one, instead of stopping (desktop app and browser version).
 - Clicking a suggestion no longer erases what you had typed in the message box.
