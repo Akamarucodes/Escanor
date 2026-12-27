@@ -138,7 +138,7 @@ import { createLiveChat } from "./live-chat.js";
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
-    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true });
+    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true, tools: msgTools });
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
   }
@@ -239,6 +239,12 @@ import { createLiveChat } from "./live-chat.js";
   });
   /* Retry and Edit message (P181): the rules are in send-ctl.js, the buttons and the edit box in msgs-ui.js */
   var msgActions = { retry: function () { sender.retry(); toBox(); }, edit: editLast };
+  /* Copy under a message (P199): false when the clipboard refuses, so the button does not show that it copied */
+  function copyText(text) {
+    return new Promise(function (resolve) { resolve(navigator.clipboard.writeText(text)); }).then(function () { return true; }, function (e) { console.error("copy failed", e); setStatus("COULD NOT COPY"); return false; });
+  }
+  msgActions.copy = function () { var c = chatsCtl.current(), m = c && c.msgs[c.msgs.length - 1]; return m && m.r !== "u" ? copyText(m.t) : false; };
+  var msgTools = { copy: copyText, retry: msgActions.retry, edit: editLast };
   function toBox() { if (busy) $("input").focus(); } /* the pressed button is gone once an answer is being made */
   function editLast() {
     var c = chatsCtl.current();
@@ -282,7 +288,7 @@ import { createLiveChat } from "./live-chat.js";
     channel: function () { return new window.__TAURI__.core.Channel(); },
     chatAgent: function (a) { return window.__TAURI__.core.invoke("chat_agent", a); },
     stop: stopCtl,
-    addActions: function (el) { el.appendChild(actionRow(document, msgActions)); },
+    addActions: function (el, saved) { el.appendChild(actionRow(document, saved ? msgActions : { retry: msgActions.retry, edit: msgActions.edit })); },
     log: function (m, e) { console.error(m, e); }
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });

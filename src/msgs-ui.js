@@ -12,6 +12,10 @@
      actions                    { retry(), edit() }, or null: with them, a row of two buttons (Retry, Edit message) follows the last
                                 message of a chat that has a question (P181); Retry is left out when more than one reply follows
                                 the last question, as it would delete them all (P195)
+     tools                      { copy(text) -> promise (false when it could not), retry(), edit() }, or nothing: with them, a row
+                                of icon buttons follows each message and shows when the mouse or the keyboard is on it (P199):
+                                Copy everywhere, and Edit message and Retry under the last question. The row with actions
+                                above then has a Copy too, for the last reply, which gets no row of its own
    openEditor({ doc, box, msgs, isSendKey, send(text), cancel(), stale() }) turns the last question of the drawn list into a box holding
    its typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
    drawMessages with keepEditor: true (a line saved by Live, P196) draws the list around an open box without taking it off the page,
@@ -22,12 +26,21 @@
 import { splitMessage, chipText } from "./attach.js";
 import { messageParts } from "./tools-ui.js";
 
+/* the text Copy gives for a message: a reply as written; for your own, the typed text without the attached files */
+function copyableText(m) {
+  if (m.r !== "u") return m.t;
+  var parts = splitMessage(m.t);
+  return parts.files.length || parts.images.length ? parts.text : m.t;
+}
+
 export function drawMessages(o) {
   var doc = o.doc, box = o.box, kept = null, passed = false;
   if (o.keepEditor) Array.prototype.forEach.call(box.children, function (c) { if (c.editing && o.msgs.indexOf(c.editing) >= 0) kept = c; });
   if (!kept) box.textContent = "";
   else Array.prototype.slice.call(box.children).forEach(function (c) { if (c !== kept) box.removeChild(c); });
-  o.msgs.forEach(function (m) {
+  var actions = o.actions && o.msgs.some(function (m) { return m.r === "u"; }) ? o.actions : null;
+  function place(el) { if (kept && !passed) box.insertBefore(el, kept); else box.appendChild(el); }
+  o.msgs.forEach(function (m, i) {
     if (kept && m === kept.editing) { passed = true; return; }
     var el = doc.createElement("div");
     if (m.r === "u") {
@@ -51,14 +64,47 @@ export function drawMessages(o) {
       if (bits.evidence) el.appendChild(o.evidenceEl(bits.evidence));
       if (bits.note) { var cn = doc.createElement("div"); cn.className = "cut-note"; cn.textContent = bits.note; el.appendChild(cn); }
     }
-    if (kept && !passed) box.insertBefore(el, kept); else box.appendChild(el);
+    place(el);
+    /* the last reply has its actions in the row below, which is always shown */
+    if (!o.tools || (actions && m.r !== "u" && i === o.msgs.length - 1)) return;
+    var tools = toolsRow(doc, o.tools, o.msgs, i);
+    if (tools) place(tools);
   });
-  if (o.actions && o.msgs.some(function (m) { return m.r === "u"; })) box.appendChild(actionRow(doc, o.actions, o.msgs));
+  if (actions) box.appendChild(actionRow(doc, actions, o.msgs));
 }
+
+/* the buttons that are drawn as icons; the label stays their name, for the screen reader and the tooltip */
+var ICONS = { "Retry": "t-retry", "Edit message": "t-edit", "Copy": "t-copy" };
 
 function button(doc, label, onClick) {
   var b = doc.createElement("button"); b.type = "button"; b.textContent = label; b.addEventListener("click", onClick);
+  if (ICONS[label]) { b.className = ICONS[label]; b.title = label; }
   return b;
+}
+
+/* copy() answers false when nothing was copied; otherwise the button shows a tick for a moment */
+function copyButton(doc, copy) {
+  var b = button(doc, "Copy", function () {
+    Promise.resolve(copy()).then(function (ok) {
+      if (ok === false) return;
+      b.className = "t-copy done"; b.title = "Copied";
+      setTimeout(function () { b.className = "t-copy"; b.title = "Copy"; }, 1500);
+    });
+  });
+  return b;
+}
+
+/* the row under message i; null when there is nothing to offer. Retry and Edit message act on the last question, so only
+   its row has them. */
+function toolsRow(doc, tools, msgs, i) {
+  var m = msgs[i], mine = m.r === "u", text = copyableText(m);
+  var row = doc.createElement("div"); row.className = mine ? "msg-tools mine" : "msg-tools";
+  if (mine && i === lastQuestion(msgs)) {
+    if (oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { tools.retry(); }));
+    row.appendChild(button(doc, "Edit message", function () { tools.edit(); }));
+  }
+  if (text) row.appendChild(copyButton(doc, function () { return tools.copy(text); }));
+  return row.children.length ? row : null;
 }
 
 /* whether a new answer would take the place of one reply at most */
@@ -71,9 +117,11 @@ function lastQuestion(msgs) {
   return i;
 }
 
-/* msgs: the chat the row is for; without it both buttons are there (a reply that has just been made is the only one) */
+/* msgs: the chat the row is for; without it Retry and Edit message are both there (a reply that has just been made is the only
+   one). Copy is there when actions can copy and the chat ends with a reply. */
 export function actionRow(doc, actions, msgs) {
   var row = doc.createElement("div"); row.className = "msg-actions";
+  if (actions.copy && (!msgs || msgs[msgs.length - 1].r !== "u")) row.appendChild(copyButton(doc, function () { return actions.copy(); }));
   if (!msgs || oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
   row.appendChild(button(doc, "Edit message", function () { actions.edit(); }));
   return row;

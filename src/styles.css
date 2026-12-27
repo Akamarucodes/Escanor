@@ -121,8 +121,32 @@ button { cursor: pointer; }
 .msg.bot { align-self: stretch; overflow-wrap: anywhere; }
 .msg-actions, .edit-row { display: flex; gap: 6px; margin-top: 6px; }
 .edit-row { justify-content: flex-end; }
-.msg-actions button, .edit-row button { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-dim); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
-.msg-actions button:hover, .edit-row button:hover { color: var(--ink); background: var(--panel-2); }
+.edit-row button { background: none; border: 1px solid var(--line); border-radius: 8px; color: var(--ink-dim); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; }
+.edit-row button:hover { color: var(--ink); background: var(--panel-2); }
+/* Actions under a message (P199). The buttons are icons; their text stays as their name (font-size: 0 hides it from sight only). */
+.msg-actions, .msg-tools { gap: 2px; margin-left: -6px; } /* the icons line up with the text above them */
+.msg-actions { margin-top: 0; }
+.msgs > .msg-actions { margin-top: -10px; }
+.msg-actions button, .msg-tools button { width: 28px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; background: none; border: 0; border-radius: 7px; color: var(--ink-dim); font-size: 0; cursor: pointer; }
+.msg-actions button:hover, .msg-tools button:hover { color: var(--ink); background: var(--panel-2); }
+.msg-actions button::before, .msg-tools button::before { content: ""; width: 15px; height: 15px; background: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }
+.t-copy { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='11' height='11' rx='2'/%3E%3Cpath d='M5 15V6a2 2 0 0 1 2-2h8'/%3E%3C/svg%3E"); }
+.t-edit { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l1-4L16 5l3 3L8 19z'/%3E%3Cpath d='M14 7l3 3'/%3E%3C/svg%3E"); }
+.t-retry { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12a8 8 0 1 1-2.5-5.8'/%3E%3Cpath d='M20 3v5h-5'/%3E%3C/svg%3E"); }
+.t-copy.done { --icon: url("data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13l4 4L19 7'/%3E%3C/svg%3E"); }
+/* The row under a message is out of sight until the mouse or the keyboard is on the message or the row. The delay before it
+   goes lets the mouse cross the small gap between the two. It sits in the space between the messages. */
+.msg-tools { display: flex; align-self: flex-start; margin: -14px 0 -12px; opacity: 0; transition: opacity 0.12s ease 0.2s; }
+.msg-tools.mine { align-self: flex-end; margin-right: -6px; }
+.msg:hover + .msg-tools, .msg-tools:hover, .msg-tools:focus-within { opacity: 1; transition-delay: 0s; }
+@media (hover: none) { .msg-tools { opacity: 1; } }
+/* Edit message is under your message, so the row under the reply leaves it out */
+.msg-actions .t-edit { display: none; }
+/* nothing to retry or edit while an answer is being made (Stop is shown) or Live is on; nothing to copy under an open editor */
+body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden])) .msg-tools .t-edit, body:has(#live[aria-pressed="true"]) .msg-tools .t-retry, body:has(#live[aria-pressed="true"]) .msg-tools .t-edit { display: none; }
+.msg.user:has(.edit-box) + .msg-tools { display: none; }
+/* the last reply's own row is not shown a second time under the row that is always in sight */
+.msg.bot + .msg-tools:has(+ .msg-actions) { display: none; }
 .edit-box { display: block; width: min(60ch, 60vw); max-width: 100%; background: transparent; border: 0; color: var(--ink); font: inherit; resize: vertical; }
 .edit-note { font-size: 12px; color: var(--ink-dim); margin-top: 4px; }
 .md { min-width: 0; }

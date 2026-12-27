@@ -28,7 +28,8 @@
    or only half of one in the place of a whole one, the earlier answer is put back. Retry is refused when more than one reply
    follows the question (Live can leave several), so it never deletes more than one answer; replace_last is told how many
    messages the page knows of, and changes nothing when the saved chat holds another number (P195).
-     addActions(el)            puts Retry and Edit message under a finished reply
+     addActions(el, saved)     puts Retry and Edit message under a finished reply; saved: there is a reply in the chat to copy
+                               (an error shown in the place of an answer is not one, so it gets no Copy, P199)
    send empties the message box; send(text, { keepDraft: true }) leaves it as it is, for text that did not come from the box
    (a suggestion chip, P189).
    If something inside a send throws, the chat is given back and the status line says COULD NOT SEND with the reason (before, the
@@ -64,7 +65,7 @@ export function createSender(o) {
         c.msgs.push.apply(c.msgs, job.old);
         o.renderMessages();
         o.setStatus("NO NEW ANSWER, THE EARLIER ONE IS KEPT" + (job.reason ? ": " + job.reason.slice(0, STATUS_REASON_MAX) : ""));
-      } else if (job.el) o.addActions(job.el);
+      } else if (job.el) o.addActions(job.el, job.saved);
       o.stop.hide();
     };
     return job;
