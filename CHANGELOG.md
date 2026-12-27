@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- **Read aloud** beside Copy under a reply speaks that reply with your chosen voice, to its end; press it again to stop. It is shown when the voice is installed (not in the browser version).
 - Pictures you attach stay in the chat: the desktop app now saves them on your Mac and shows them when you open the chat again. Pictures attached before this were never saved, and their message now says so.
 - Actions under each message, shown when the mouse is on it: **Copy** under every message, and **Edit message** and **Retry** under your last question. The row under the last reply stays in sight.
 - **Retry** and **Edit message** under the end of a chat. Retry asks your last question again; the earlier answer is replaced only when a new one arrives. Edit message changes the text of your last question (its pictures and files stay) and asks it again.
