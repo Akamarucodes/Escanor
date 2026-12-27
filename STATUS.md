@@ -524,3 +524,18 @@ not verified: no real provider and no real browser.
 
 ## test merge
 On origin/p192-train, p193, p188, p189, p190 and p191 merged in that order with no conflict (local, not pushed); check-all --js-only passed.
+
+## p195 READY
+branch: p195-retry-only-the-answer   tip: d4d306e8d0fe15d41cccfcbeece4cab106ea85e4   (from origin/p193-train 8da5e56; store.rs, send-ctl.js, msgs-ui.js, web/store.js, web/shim.js, the lock line in main.js, checks)
+red: 3fe91647bb544aac36f7c793e1be82104b750bd0    green: d4d306e8d0fe15d41cccfcbeece4cab106ea85e4
+at red:   check-send-ctl -> 3 check(s) failed; check-web-store -> 2; check-web-shim -> 1 of 40; check-msgs-ui -> 1; check-live-wiring -> 1
+          Rust: store::tests::a_retry_is_refused_when_more_than_one_reply_follows_the_question,
+          store::tests::nothing_changes_when_the_page_knows_another_number_of_messages (FAILED. 150 passed; 2 failed)
+at green: check-send-ctl all 45, check-web-store all 68, check-web-shim all 40, check-msgs-ui all 27, check-live-wiring all 21 passed
+gate: GATE PASSED: 121 steps (full, Linux), test result: ok. 1200 passed; 0 failed; 7 ignored   macOS CI: run 51985520251, result recorded below
+changelog: Retry no longer deletes more than one answer: it is not offered when several replies follow a question, and nothing is changed when the
+  saved chat and the one on screen differ.
+changed existing checks: the two send-ctl ones that list the replace_last arguments now include count; the Rust replace_last calls pass a count.
+note: the replace_last command now needs `count`. main.js passes the messages to actionRow in the lock line (yours to know).
+behaviour: after a failed save anywhere in a chat, Retry and Edit in it are refused until the chats are loaded again.
+not verified: nothing tried in the app; macOS only by CI.
