@@ -136,9 +136,9 @@ import { createLiveChat } from "./live-chat.js";
   }
   function evidenceEl(ev) { return evidenceCard(document, ev); }
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
-  function renderMsgs() {
+  function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
-    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions });
+    drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true });
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
   }
@@ -243,7 +243,7 @@ import { createLiveChat } from "./live-chat.js";
   function editLast() {
     var c = chatsCtl.current();
     if (!c || busy) return;
-    openEditor({ doc: document, box: $("msgs"), msgs: c.msgs, isSendKey: isSendKey, send: function (t) { sender.edit(t); toBox(); }, cancel: closeEditor });
+    openEditor({ doc: document, box: $("msgs"), msgs: c.msgs, isSendKey: isSendKey, send: function (t) { if (busy) { setStatus("END LIVE FIRST, THEN SEND THE EDIT"); return; } sender.edit(t); toBox(); }, cancel: closeEditor, stale: function () { setStatus("NOT SENT: A NEWER QUESTION IS IN THE CHAT. COPY YOUR TEXT, THEN CANCEL"); } });
   }
   function closeEditor() { renderMsgs(); $("input").focus(); } /* the keyboard cursor goes back to the message box, not to the page */
   var sender = createSender({
@@ -289,7 +289,7 @@ import { createLiveChat } from "./live-chat.js";
   $("input").addEventListener("keydown", function (e) { if (isSendKey(e)) { e.preventDefault(); send($("input").value); } });
   $("input").addEventListener("input", function () { this.style.height = "auto"; this.style.height = Math.min(this.scrollHeight, 140) + "px"; });
   /* Live voice (P123): talk with Google's Live API like a phone call; the microphone goes to Google while it is on, and what was said is saved into the chat. The logic is in live-ctl.js, the sound in live-audio.js and live-play.js, the connection and the key in live_cmd.rs. */
-  var liveChat = createLiveChat({ chats: chatsCtl, invoke: function (c, a) { return T.invoke(c, a); }, render: function () { renderMsgs(); }, setStatus: setStatus, log: function (m, e) { console.error(m, e); } });
+  var liveChat = createLiveChat({ chats: chatsCtl, invoke: function (c, a) { return T.invoke(c, a); }, render: function () { renderMsgs(true); }, setStatus: setStatus, log: function (m, e) { console.error(m, e); } });
   var liveCtl = createLive({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     channel: function () { return new window.__TAURI__.core.Channel(); },

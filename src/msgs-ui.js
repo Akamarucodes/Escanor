@@ -12,17 +12,23 @@
      actions                    { retry(), edit() }, or null: with them, a row of two buttons (Retry, Edit message) follows the last
                                 message of a chat that has a question (P181); Retry is left out when more than one reply follows
                                 the last question, as it would delete them all (P195)
-   openEditor({ doc, box, msgs, isSendKey, send(text), cancel() }) turns the last question of the drawn list into a box holding its
-   typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
+   openEditor({ doc, box, msgs, isSendKey, send(text), cancel(), stale() }) turns the last question of the drawn list into a box holding
+   its typed text, with Send and Cancel; Enter sends and Escape cancels. Attached files and pictures are not in the box; they are kept.
+   drawMessages with keepEditor: true (a line saved by Live, P196) draws the list around an open box without taking it off the page,
+   so its text and the cursor stay; if a newer question has come by then, Send calls stale() instead of send(), as an edit always
+   changes the last question.
    Scrolling and the "chatting" class stay with the caller. */
 
 import { splitMessage, chipText } from "./attach.js";
 import { messageParts } from "./tools-ui.js";
 
 export function drawMessages(o) {
-  var doc = o.doc, box = o.box;
-  box.textContent = "";
+  var doc = o.doc, box = o.box, kept = null, passed = false;
+  if (o.keepEditor) Array.prototype.forEach.call(box.children, function (c) { if (c.editing && o.msgs.indexOf(c.editing) >= 0) kept = c; });
+  if (!kept) box.textContent = "";
+  else Array.prototype.slice.call(box.children).forEach(function (c) { if (c !== kept) box.removeChild(c); });
   o.msgs.forEach(function (m) {
+    if (kept && m === kept.editing) { passed = true; return; }
     var el = doc.createElement("div");
     if (m.r === "u") {
       el.className = "msg user";
@@ -45,7 +51,7 @@ export function drawMessages(o) {
       if (bits.evidence) el.appendChild(o.evidenceEl(bits.evidence));
       if (bits.note) { var cn = doc.createElement("div"); cn.className = "cut-note"; cn.textContent = bits.note; el.appendChild(cn); }
     }
-    box.appendChild(el);
+    if (kept && !passed) box.insertBefore(el, kept); else box.appendChild(el);
   });
   if (o.actions && o.msgs.some(function (m) { return m.r === "u"; })) box.appendChild(actionRow(doc, o.actions, o.msgs));
 }
@@ -56,10 +62,13 @@ function button(doc, label, onClick) {
 }
 
 /* whether a new answer would take the place of one reply at most */
-function oneReplyAtMost(msgs) {
+function oneReplyAtMost(msgs) { return msgs.length - lastQuestion(msgs) <= 2; }
+
+/* where the last question is, -1 when there is none */
+function lastQuestion(msgs) {
   var i = msgs.length - 1;
   while (i >= 0 && msgs[i].r !== "u") i--;
-  return msgs.length - i <= 2;
+  return i;
 }
 
 /* msgs: the chat the row is for; without it both buttons are there (a reply that has just been made is the only one) */
@@ -71,21 +80,25 @@ export function actionRow(doc, actions, msgs) {
 }
 
 export function openEditor(o) {
-  var doc = o.doc, question = null, bubble = null, i;
-  for (i = o.msgs.length - 1; i >= 0 && !question; i--) if (o.msgs[i].r === "u") question = o.msgs[i];
+  var doc = o.doc, question = o.msgs[lastQuestion(o.msgs)], bubble = null, i;
   for (i = o.box.children.length - 1; i >= 0 && !bubble; i--) if (o.box.children[i].className === "msg user") bubble = o.box.children[i];
   if (!question || !bubble) return;
   var parts = splitMessage(question.t), attached = parts.files.length + parts.images.length > 0;
   var input = doc.createElement("textarea"); input.className = "edit-box"; input.value = attached ? parts.text : question.t;
   input.rows = Math.min(8, input.value.split("\n").length + 1);
+  function send() {
+    if (o.msgs[lastQuestion(o.msgs)] !== question) { o.stale(); return; }
+    o.send(input.value);
+  }
   input.addEventListener("keydown", function (ev) {
     /* an Escape that only drops a half typed word of an input method (Hindi, Japanese, Chinese) keeps the editor and its text */
     if (ev.key === "Escape") { if (!ev.isComposing && ev.keyCode !== 229) o.cancel(); }
-    else if (o.isSendKey(ev)) { ev.preventDefault(); o.send(input.value); }
+    else if (o.isSendKey(ev)) { ev.preventDefault(); send(); }
   });
   var row = doc.createElement("div"); row.className = "edit-row";
   row.appendChild(button(doc, "Cancel", function () { o.cancel(); }));
-  row.appendChild(button(doc, "Send", function () { o.send(input.value); }));
+  row.appendChild(button(doc, "Send", send));
+  bubble.editing = question;
   bubble.textContent = "";
   bubble.appendChild(input);
   if (attached) { var note = doc.createElement("div"); note.className = "edit-note"; note.textContent = "Attached files and pictures are kept."; bubble.appendChild(note); }
