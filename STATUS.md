@@ -597,3 +597,15 @@ gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust 
 changelog: A reply being read aloud stops when you open another chat, start a new one, close its tab or delete it.
 kept: picking the chat already on screen, going to the Skills map and back, a redraw or a new title do not cut speech.
 not verified: not heard in the running app.
+
+## p201 READY
+branch: p201-late-transcription-error   tip: 866bf9ede77e56ae0ac1b096e6dbc5904d908b8d   (on main d19b86f; mic-ctl.js, ONE port line in main.js, check-mic-ctl, check-mic-wiring; not stacked)
+red: eb37c8cf04ad8e6fc51cb8c7b523b94219281734    green: 866bf9ede77e56ae0ac1b096e6dbc5904d908b8d
+at red:   check-mic-ctl -> 1 check(s) failed; check-mic-wiring -> 1
+at green: check-mic-ctl all 62, check-mic-wiring all 23 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: If voice input fails to transcribe while a reply is being made, the error now appears when the reply has ended.
+outside the owned file: main.js gives mic-ctl a later(fn) port (500 ms). mic-ctl may not use timers itself (check-mic-wiring), and nothing
+  else tells it that a run has ended.
+limit: if the ending run leaves its own line (for example NO NEW ANSWER, THE EARLIER ONE IS KEPT), the mic error replaces it within 500 ms.
+not verified: not seen in the running app.
