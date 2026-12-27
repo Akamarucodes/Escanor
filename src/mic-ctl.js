@@ -21,6 +21,7 @@ export function createMicController(o) {
   var world = o.world;
   var state = "idle"; /* idle | starting | recording | transcribing */
   var dropStart = false; /* cancel() came while the microphone was still opening: the take is thrown away when it is ready (every new take starts with it false) */
+  var lost = false; /* the microphone stopped by itself during this take */
   var recorder = o.makeRecorder(onLimit, onEnd);
 
   /* the status line belongs to a reply while one is being made */
@@ -36,14 +37,15 @@ export function createMicController(o) {
   function onLimit() { if (state === "recording") endTake(); }
   /* ended by itself (a pause after speech, or no speech found): transcribed like a click, since Whisper's voice filter
      decides if words are in it and a misjudged quiet take must not be thrown away unheard */
-  function onEnd() {
+  function onEnd(why) {
     if (state !== "recording") return;
+    if (why === "lost") lost = true;
     endTake();
   }
 
   function startTake() {
     o.clearActivity(); o.stopSpeech();
-    dropStart = false;
+    dropStart = false; lost = false;
     setState("starting"); say("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
       if (dropStart) { recorder.cancel(); setState("idle"); return; }
@@ -62,12 +64,13 @@ export function createMicController(o) {
     if (!o.busy()) world.mode = "processing";
     recorder.stop().then(function (samples) {
       var verdict = judgeTake(samples);
-      if (!verdict.ok) { say(verdict.message); return null; }
+      var stopped = lost ? "THE MICROPHONE STOPPED" : "";
+      if (!verdict.ok) { say(stopped || verdict.message); return null; }
       return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
-        if (!said) { say("NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
+        if (!said) { say(stopped || "NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
         o.composer.put(joinTranscript(o.composer.read(), said));
-        say("");
+        say(stopped && stopped + ". CHECK THE TEXT");
       });
     }).catch(function (err) {
       o.log("transcribe failed", err);

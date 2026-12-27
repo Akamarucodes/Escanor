@@ -108,7 +108,11 @@ export function createVoiceController(opts) {
     });
   }
   function choose(id) {
-    return invoke("set_voice_choice", { id: id }).then(function () { return load(); }).catch(function (e) { opts.log("set_voice_choice failed", e); return load(); });
+    return invoke("set_voice_choice", { id: id }).then(function () { return load(); }).catch(function (e) {
+      opts.log("set_voice_choice failed", e);
+      opts.onSpeakError(String(e).slice(0, 80));
+      return load();
+    });
   }
   function setAuto(checked) {
     speakOn = checked === true;

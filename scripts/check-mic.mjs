@@ -31,9 +31,15 @@ function makeEnv(opts) {
     createGain() { return { gain: { value: 1 }, connect() {}, disconnect() { log.disconnected++; } }; }
     close() { log.closed++; return Promise.resolve(); }
   }
-  const tracks = []; /* one per take, so an earlier take's track can be ended late */
-  const stream = { getTracks() { if (!stream.track) { stream.track = { stop() { log.tracksStopped++; }, onended: null }; tracks.push(stream.track); } return [stream.track]; } };
-  const getUserMedia = (c) => { log.constraints = c; stream.track = null; return o.deny ? Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' })) : Promise.resolve(stream); };
+  const tracks = [];
+  /* a real getUserMedia gives a new stream with its own track every time */
+  const getUserMedia = (c) => {
+    log.constraints = c;
+    if (o.deny) return Promise.reject(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
+    const track = { stop() { log.tracksStopped++; }, onended: null };
+    tracks.push(track);
+    return Promise.resolve({ getTracks: () => [track] });
+  };
   const feed = (n) => proc.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(n).fill(0.25) } });
   const lose = (i) => { const tr = tracks[i === undefined ? tracks.length - 1 : i]; if (tr.onended) tr.onended(); };
   return { deps: { getUserMedia, AudioContext: FakeContext, maxSeconds: o.maxSeconds }, log, feed, lose, proc: () => proc };

@@ -176,7 +176,8 @@ export function joinTranscript(existing, text) {
 
 /* The recorder. `deps` brings the browser pieces: getUserMedia(constraints), the AudioContext constructor and an
    optional maxSeconds. `onLimit` is called once when a take reaches the limit; the caller decides what to do then.
-   `onEnd(why)` is called once per take when the take ended by itself: "silence" (speech, then a pause) or "no-speech". */
+   `onEnd(why)` is called when the take ended by itself: "silence" (speech, then a pause), "no-speech" or "lost" (the
+   microphone stopped). */
 export function createRecorder(deps, onLimit, onEnd) {
   var maxSeconds = deps && deps.maxSeconds ? deps.maxSeconds : MAX_SECONDS;
   var endpointer = createEndpointer();
@@ -203,6 +204,8 @@ export function createRecorder(deps, onLimit, onEnd) {
       return Promise.resolve(deps.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }))
         .then(function (s) {
           stream = s;
+          /* unplugged, or the permission taken back: the take ends at once (closing it here does not fire this) */
+          s.getTracks().forEach(function (tr) { tr.onended = function () { if (recording && stream === s && onEnd) onEnd("lost"); }; });
           ctx = new deps.AudioContext();
           return ctx.state === "suspended" ? ctx.resume() : null;
         })
