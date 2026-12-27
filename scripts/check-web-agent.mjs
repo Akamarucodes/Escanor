@@ -174,7 +174,7 @@ check('P211: a picture on an earlier question does not block the next one: it is
   const picture = { role: 'user', content: [{ type: 'text', text: 'see this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,OLDPICTURE' } }] };
   const r = await run([okResponse([gText('x'), gEnd])], { messages: [picture, a('A cat.'), u('and now?')] });
   const sent = r.calls.length ? JSON.stringify(r.calls[0]) : '';
-  return !r.error && r.calls.length === 1 && !sent.includes('OLDPICTURE') && !sent.includes('image_url') && sent.includes('see this') && sent.includes('cannot read pictures');
+  return !r.error && r.calls.length === 1 && !sent.includes('OLDPICTURE') && !sent.includes('image_url') && sent.includes('see this') && sent.includes('cannot send pictures');
 });
 check('no key (blank or with a space in it): the missing-key sentence with the real reason, nothing is sent, and the key is not repeated', async () => {
   const blank = await run([okResponse([gEnd])], { key: '' });

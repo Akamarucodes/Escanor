@@ -126,6 +126,30 @@ pub fn has_image(messages: &[serde_json::Value]) -> bool {
     })
 }
 
+/// What takes the place of an earlier picture in a request to a provider that cannot read pictures.
+pub const PICTURE_LEFT_OUT: &str = "(A picture was attached here. It is not sent: this model cannot read pictures.)";
+
+/// The messages as `provider` can take them. A provider with no picture model would refuse every later message of a
+/// chat that holds a picture, so pictures on earlier questions are left out, with a note in their place. A picture on
+/// the newest question is kept, so that the request is refused (`no_model_error`) and not answered without it.
+pub fn without_old_pictures(provider: &Provider, messages: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    let newest = messages.iter().rposition(|m| m["role"] == "user");
+    if provider.image_model.is_some() || newest.is_some_and(|i| has_image(&messages[i..=i])) {
+        return messages.to_vec();
+    }
+    messages
+        .iter()
+        .map(|m| {
+            let mut m = m.clone();
+            if has_image(std::slice::from_ref(&m)) {
+                let texts: Vec<&str> = m["content"].as_array().into_iter().flatten().filter_map(|p| p["text"].as_str()).collect();
+                m["content"] = serde_json::json!(format!("{}\n\n{PICTURE_LEFT_OUT}", texts.join("\n")));
+            }
+            m
+        })
+        .collect()
+}
+
 /// The models of `provider` to try, in order: a request that carries an image uses only the provider's image model
 /// (none at all when it has none, see `no_model_error`); a hard task starts with the provider's smart model, if it has
 /// one, then the ordinary models.

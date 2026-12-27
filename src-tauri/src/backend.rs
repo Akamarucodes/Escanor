@@ -4,7 +4,7 @@ use crate::grants::{folder_key, offers_always, offers_chat, ChatGrants};
 use crate::agent::{ui_event, ActionRecorder, AgentEvent, AnalysisRecorder, Replaces};
 use crate::store::{save_action, save_analysis, Store};
 use std::sync::Mutex;
-use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, KEYCHAIN_SERVICE};
+use crate::chat::{build_agent_body, describe_failure, models_for, no_model_error, should_try_next_model, without_old_pictures, KEYCHAIN_SERVICE};
 use crate::provider::{default_provider, Provider};
 use crate::rea::{evidence_path, rea_tool_definition, run_analysis, Progress};
 use crate::reader::{describe_test_run, evidence_page, evidence_size, existing_for_write, read_file_page, Existing, READ_PAGE_BYTES};
@@ -527,6 +527,7 @@ async fn complete_with_waits(
         .build()
         .map_err(|e| e.to_string())?;
     let mut last_error = String::from("no model was tried");
+    let messages = &without_old_pictures(provider, messages)[..];
     let models = models_for(provider, messages);
     if models.is_empty() {
         return Err(no_model_error(provider));

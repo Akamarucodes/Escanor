@@ -14,7 +14,7 @@
    browser: scripts/check-web-agent.mjs uses a pretend fetch. */
 
 import { cleanKey, missingKeyMessage } from "./providers.js";
-import { buildRequest, modelsFor, trimHistory, hasImage, promptForPersona, WEB_SYSTEM_PROMPT, PICTURES_REFUSAL, HISTORY_BUDGET_BYTES, shouldTryNextModel, describeFailure } from "./chat.js";
+import { buildRequest, modelsFor, trimHistory, hasImage, withoutOldPictures, promptForPersona, WEB_SYSTEM_PROMPT, PICTURES_REFUSAL, HISTORY_BUDGET_BYTES, shouldTryNextModel, describeFailure } from "./chat.js";
 import { createStreamReader } from "./stream.js";
 
 function isAbort(e) { return !!e && e.name === "AbortError"; }
@@ -45,12 +45,13 @@ export async function chatAgent(o) {
   function stopped() { o.onEvent({ type: "stopped" }); return true; }
   function wasStopped() { return !!signal && signal.aborted === true; }
 
-  if (hasImage(o.messages)) throw new Error(PICTURES_REFUSAL);
+  var messages = withoutOldPictures(o.messages);
+  if (hasImage(messages)) throw new Error(PICTURES_REFUSAL);
   var key;
   try { key = cleanKey(o.key); } catch (e) { throw new Error(missingKeyMessage(label, e.message)); }
   if (wasStopped()) return stopped();
 
-  var history = trimHistory(o.messages, HISTORY_BUDGET_BYTES);
+  var history = trimHistory(messages, HISTORY_BUDGET_BYTES);
   var prompt = promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true);
   var models = modelsFor(o.provider, history);
 

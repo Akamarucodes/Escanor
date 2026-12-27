@@ -81,6 +81,21 @@ export function hasImage(messages) {
 /* What the person is told when a message carries a picture: the browser version does not send pictures yet. */
 export const PICTURES_REFUSAL = "The browser version of Escanor cannot send pictures yet. Remove the picture from your message, or use the Escanor desktop app.";
 
+/* What takes the place of an earlier picture in a request: the browser version sends none. */
+export const PICTURE_LEFT_OUT = "(A picture was attached here. It is not sent: the browser version cannot send pictures.)";
+
+/* The messages with pictures on earlier questions left out, so that one picture does not block the rest of the chat. A picture on the newest question is
+   kept, so that the send is refused and not answered without it. Returns a new array. */
+export function withoutOldPictures(messages) {
+  var newest = messages.map(function (m) { return m.role; }).lastIndexOf("user");
+  if (newest >= 0 && hasImage([messages[newest]])) return messages.slice();
+  return messages.map(function (m) {
+    if (!hasImage([m])) return m;
+    var text = m.content.filter(function (p) { return p && typeof p.text === "string"; }).map(function (p) { return p.text; }).join("\n");
+    return { role: m.role, content: text + "\n\n" + PICTURE_LEFT_OUT };
+  });
+}
+
 /* The models of `provider` to try, in order: a hard task starts with the provider's smart model, then the ordinary models. A new array every time.
    (A message with a picture is refused before this is asked, see PICTURES_REFUSAL.) */
 export function modelsFor(provider, messages) {
