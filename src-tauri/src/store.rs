@@ -155,6 +155,7 @@ impl Store {
         }
         conn.execute_batch(
             "PRAGMA foreign_keys = ON;
+             PRAGMA secure_delete = ON;
              CREATE TABLE IF NOT EXISTS chats (
                  id INTEGER PRIMARY KEY AUTOINCREMENT,
                  title TEXT NOT NULL
