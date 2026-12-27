@@ -32,6 +32,7 @@ const checks = [
   ['main.js: the controller calls the app through the Tauri invoke', /invoke: function \(c, a\) \{ return a === undefined \? T\.invoke\(c\) : T\.invoke\(c, a\); \}/.test(mic)],
   ['main.js: the mic button is pressed while recording (aria-pressed) and disabled while transcribing', /setPressed: function \(on\) \{ \$\("mic"\)\.setAttribute\("aria-pressed", on \? "true" : "false"\); \}/.test(mic) && /setDisabled: function \(off\) \{ \$\("mic"\)\.disabled = off; \}/.test(mic)],
   ['main.js: the transcript is put in the composer, the composer is resized (input event) and focused, in that order', /put: function \(text\) \{ \$\("input"\)\.value = text; \$\("input"\)\.dispatchEvent\(new Event\("input"\)\); \$\("input"\)\.focus\(\); \}/.test(mic) && /read: function \(\) \{ return \$\("input"\)\.value; \}/.test(mic)],
+  ['main.js: the controller can ask to be called a little later, to show an error once a reply has ended (P201)', /later: function \(fn\) \{ setTimeout\(fn, 500\); \}/.test(mic)],
   ['main.js: a click on the mic goes to the controller', /\$\("mic"\)\.addEventListener\("click", function \(\) \{ micCtl\.click\(\); \}\);/.test(mic)],
   ['main.js: the mic code never sends the message (no send( in the mic section)', !/\bsend\(/.test(mic)],
   ['mic-ctl.js does not touch the page: no document, window, navigator, performance, localStorage, $( or timers of its own', ctl.length > 0 && !/\b(document|window|navigator|performance|localStorage)\b/.test(ctl) && !/\$\(/.test(ctl) && !/\b(setTimeout|setInterval)\(/.test(ctl)],

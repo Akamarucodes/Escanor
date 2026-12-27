@@ -26,6 +26,7 @@ function setup(opts = {}) {
   const composer = { text: opts.composerText === undefined ? '' : opts.composerText, puts: [] };
   const rec = { starts: 0, stops: 0, cancels: 0, madeBy: 0, levels: opts.levels || { loudest: 0.05, floor: 0.004, threshold: 0.012 }, startD: null, stopD: null };
   let onLimit = null, onEnd = null;
+  const timers = []; /* what the controller asked to be called later */
   const makeRecorder = (limit, end) => {
     rec.madeBy++; onLimit = limit; onEnd = end;
     return {
@@ -49,6 +50,7 @@ function setup(opts = {}) {
     },
     composer: { read: () => composer.text, put: (t) => { composer.puts.push(t); composer.text = t; events.push('composer.put'); } },
     log: (...a) => logs.push(a),
+    later: (fn) => timers.push(fn),
   });
   const lastStatus = () => status[status.length - 1];
   // Click, let the recorder start, click again, give the recorder's samples, wait for everything to finish.
@@ -56,7 +58,7 @@ function setup(opts = {}) {
     ctl.click(); rec.startD.resolve(); await settle();
     ctl.click(); rec.stopD.resolve(samples); await settle();
   };
-  return { ctl, world, state, button, composer, rec, events, status, logs, invokes, lastStatus, fullTake, limit: () => onLimit(), end: (why) => onEnd(why) };
+  return { ctl, world, state, button, composer, rec, events, status, logs, invokes, lastStatus, fullTake, limit: () => onLimit(), end: (why) => onEnd(why), timers, tick: () => timers.splice(0).forEach((fn) => fn()) };
 }
 const goodTake = () => tone(1, 0.1);
 
@@ -344,6 +346,29 @@ await check('P198: the next take after a lost microphone says nothing about it',
   const t = await lostTake(goodTake());
   t.ctl.click(); t.rec.startD.resolve(); await settle(); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
   return t.composer.puts.length === 2 && t.lastStatus() === '';
+});
+
+/* P201: a transcription that fails while a reply is being made is shown when the reply has ended */
+async function failedDuringReply() {
+  const t = setup({ invoke: () => Promise.reject(new Error('boom')) }); await ending(t); const n = replyStarts(t);
+  t.rec.stopD.resolve(goodTake()); await settle();
+  return { t, n };
+}
+await check('P201: a failed transcription during a reply is shown once the reply has ended, and not before', async () => {
+  const { t, n } = await failedDuringReply();
+  const atOnce = t.status.length === n;
+  t.tick(); t.tick(); const during = t.status.length === n && t.timers.length === 1;
+  t.state.busy = false; t.tick();
+  return atOnce && during && t.status.length === n + 1 && t.lastStatus() === 'VOICE INPUT ERROR: boom' && t.timers.length === 0;
+});
+await check('P201: with no reply being made the error is shown at once and nothing is left waiting', async () => {
+  const t = setup({ invoke: () => Promise.reject(new Error('boom')) }); await ending(t); t.rec.stopD.resolve(goodTake()); await settle();
+  return t.lastStatus() === 'VOICE INPUT ERROR: boom' && t.timers.length === 0;
+});
+await check('P201: a new take started before it was shown drops it: it does not land on top of the new take', async () => {
+  const { t } = await failedDuringReply();
+  t.state.busy = false; t.ctl.click(); const n = t.status.length; t.tick();
+  return t.status.length === n && t.timers.length === 0;
 });
 
 let failed = 0;
