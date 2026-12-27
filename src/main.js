@@ -24,6 +24,7 @@ import { createMapView } from "./map-engine.js";
 import { createStopButton } from "./stop-ctl.js";
 import { isSendKey } from "./composer.js";
 import { createModal } from "./modal.js";
+import { createPictureView } from "./picture-view.js";
 import { createFocusKeeper } from "./keep-focus.js";
 import { createMap } from "./map-ctl.js";
 import { actionRows, renderActions } from "./actions-ui.js";
@@ -170,6 +171,7 @@ import { createLiveChat } from "./live-chat.js";
     clipboard: navigator.clipboard,
     setTimeout: function (fn, ms) { return setTimeout(fn, ms); }, clearTimeout: function (id) { clearTimeout(id); }
   });
+  createPictureView({ doc: document, box: $("msgs"), background: $("app"), fallback: $("input"), Observer: window.MutationObserver });
   $("msgs").addEventListener("click", function (e) {
     var a = e.target && e.target.closest ? e.target.closest("a") : null;
     if (a) e.preventDefault();
