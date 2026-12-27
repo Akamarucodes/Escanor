@@ -67,7 +67,7 @@ export function createSender(o) {
         c.msgs.push.apply(c.msgs, job.old);
         o.renderMessages();
         o.setStatus("NO NEW ANSWER, THE EARLIER ONE IS KEPT" + (job.reason ? ": " + job.reason.slice(0, STATUS_REASON_MAX) : ""));
-      } else if (job.el) o.addActions(job.el, job.saved);
+      } else if (job.el) o.addActions(job.el, job.saved && job.copyable);
       o.stop.hide();
     };
     return job;
@@ -104,6 +104,7 @@ export function createSender(o) {
         /* half an answer does not take the place of a whole one */
         if (job.old.length && cut(msg) && !cut(job.old[job.old.length - 1])) return;
         job.saved = true;
+        job.copyable = !!msg.t; /* stopped after a step, a reply is kept with no text (P203) */
         c.msgs.push(msg);
         var args = { chatId: c.id, msg: stored({ r: "b", t: msg.t, steps: msg.steps, ev: msg.ev }) };
         if (job.old.length) keep("replace_last", { chatId: c.id, question: question, msg: args.msg, count: job.count }, function () { return el; }, "this reply");

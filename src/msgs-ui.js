@@ -73,6 +73,12 @@ export function drawMessages(o) {
   if (actions) box.appendChild(actionRow(doc, actions, o.msgs));
 }
 
+/* a row of buttons; #msgs is a live region, and the buttons are not news when the chat is drawn (P203) */
+function buttonRow(doc, className) {
+  var row = doc.createElement("div"); row.className = className; row.setAttribute("aria-live", "off");
+  return row;
+}
+
 /* the buttons that are drawn as icons; the label stays their name, for the screen reader and the tooltip */
 var ICONS = { "Retry": "t-retry", "Edit message": "t-edit", "Copy": "t-copy" };
 
@@ -98,7 +104,7 @@ function copyButton(doc, copy) {
    its row has them. */
 function toolsRow(doc, tools, msgs, i) {
   var m = msgs[i], mine = m.r === "u", text = copyableText(m);
-  var row = doc.createElement("div"); row.className = mine ? "msg-tools mine" : "msg-tools";
+  var row = buttonRow(doc, mine ? "msg-tools mine" : "msg-tools");
   if (mine && i === lastQuestion(msgs)) {
     if (oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { tools.retry(); }));
     row.appendChild(button(doc, "Edit message", function () { tools.edit(); }));
@@ -118,10 +124,11 @@ function lastQuestion(msgs) {
 }
 
 /* msgs: the chat the row is for; without it Retry and Edit message are both there (a reply that has just been made is the only
-   one). Copy is there when actions can copy and the chat ends with a reply. */
+   one). Copy is there when actions can copy and the chat ends with a reply that has text. */
 export function actionRow(doc, actions, msgs) {
-  var row = doc.createElement("div"); row.className = "msg-actions";
-  if (actions.copy && (!msgs || msgs[msgs.length - 1].r !== "u")) row.appendChild(copyButton(doc, function () { return actions.copy(); }));
+  var row = buttonRow(doc, "msg-actions"), last = msgs && msgs[msgs.length - 1];
+  /* a reply that was stopped before any text has nothing to copy: copying it would empty the clipboard (P203) */
+  if (actions.copy && (!msgs || (last.r !== "u" && last.t))) row.appendChild(copyButton(doc, function () { return actions.copy(); }));
   if (!msgs || oneReplyAtMost(msgs)) row.appendChild(button(doc, "Retry", function () { actions.retry(); }));
   row.appendChild(button(doc, "Edit message", function () { actions.edit(); }));
   return row;
