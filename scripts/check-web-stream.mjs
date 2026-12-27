@@ -135,6 +135,19 @@ check('a finished, cut-off or blocked answer is not turned into a failure by a s
   return fine.failure() === null && long.failure() === null && long.cutShort() === true && stopped.failure() === null && stopped.blocked() === true;
 });
 
+// ---------- P194: an error with no message is still an error, as in the desktop app (src-tauri/src/sse.rs) ----------
+const SAID = 'the service reported an error';
+const bare = (error) => 'data: ' + JSON.stringify({ error }) + '\n\n';
+check('Gemini: an error with no message is a failure, also when [DONE] follows it', () =>
+  [{ code: 503 }, { message: '  ' }, { message: 7 }, 'overloaded'].every((e) => feed('gemini', [gText('half') + bare(e) + G_DONE]).r.failure() === SAID));
+check('Gemini: the same inside a list', () => ended('gemini', ['data: [{"error":{"code":500}}]\n\n']).failure() === SAID);
+check('Claude: an error event with no message is a failure', () =>
+  [{ type: 'overloaded_error' }, { message: '' }].every((e) => feed('claude', [cText('half') + cEvent('error', { error: e })]).r.failure() === SAID));
+check('"error": null on a piece of text is not a failure', () => {
+  const r = feed('gemini', ['data: ' + JSON.stringify({ error: null, choices: [{ index: 0, delta: { content: 'fine' }, finish_reason: 'stop' }] }) + '\n\n' + G_DONE]);
+  return r.r.failure() === null && same(r.out, ['fine']);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' of ' + checks.length + ' checks FAILED' : 'all ' + checks.length + ' checks passed');
