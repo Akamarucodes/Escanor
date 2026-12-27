@@ -566,3 +566,20 @@ read, nothing changed: second tap while connecting, a slow earlier start, a lost
   and the mic button while Live is on (all blocked by the shared lock) behaved as written.
 seen, not proven (needs a real webview): openLiveAudio waits for AudioContext.resume(); if that never settled, ending Live could not close
   the microphone. Nothing watches the context being suspended in mid-conversation either, and the status would still say to talk.
+
+## p198 READY
+branch: p198-voice-mic   tip: c931a87d0b2ae83558ce4f4744555a58560e8898   (on p193-train / main 8da5e56; mic.js, mic-ctl.js, voice-ctl.js and their checks; not stacked)
+red: 6d7add0c2dd3107161cbaf7a5a695f4c9365c1c2    green: c931a87d0b2ae83558ce4f4744555a58560e8898
+at red:   check-mic -> 2 check(s) failed; check-mic-ctl -> 2; check-voice-ctl -> 1
+at green: check-mic all 85, check-mic-ctl all 59, check-voice-ctl all 43 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: If the microphone stops by itself during voice input, the take ends at once and says so; a voice choice the app refuses is now shown.
+changed test support in GREEN: check-mic's fake getUserMedia now gives a new stream and track per call, as a browser does.
+not verified: no real microphone was unplugged. The status line is behind the Settings window, so the new voice error may be hard to see
+  there (the Preview button's errors already go the same way).
+for A (from reading, outside my files, not tried in the app):
+  1. Speech goes on after a chat switch. Steps: Settings > Speak replies on; ask for a long answer; when its text is complete but it is still
+     being spoken, open or start another chat (or delete that one). Nothing calls stopSpeech: chats-ctl has no such port. Also there is no
+     button to stop speech at that point; sending, the mic, Live or switching Speak replies off stop it.
+  2. A transcription that fails while a reply is being made is only logged (mic-ctl stays off the status line then, on purpose): type and
+     send while the mic says TRANSCRIBING, and no error ever appears.
