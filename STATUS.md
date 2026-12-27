@@ -641,3 +641,15 @@ not verified: not heard with Piper on a Mac; the Live case is checked only in th
 ## B: test merge of p200, p201, p203, p202 on main d19b86f
 No conflicts. JS gate 119 steps passed. In Chrome with a stand-in app on the merged tree: a chat switch stops a reading (p200+p202), and a transcription
 error during a reply shows after it (p201). Nothing pushed for this. No Rust file changed in any of the four.
+
+## p202b READY (replaces p202; take this one, not p202-read-aloud)
+branch: p202b-read-aloud   tip: a5e34a83e3afbcd1dfbed4c5afb952bd4296137b   (on main d6f3fa6; not stacked)
+red: 6ef036c35e333ad23c11732a28360a90210db3d4    green: a5e34a83e3afbcd1dfbed4c5afb952bd4296137b
+at red:   check-voice-ctl -> 9 check(s) failed; check-msgs-ui -> 6 check(s) failed; check-voice-wiring -> 4 check(s) failed
+at green: check-voice-ctl all 52, check-msgs-ui all 48, check-voice-wiring all 27, check-msgs-wiring all 12 checks passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: Read aloud beside Copy speaks that reply with your chosen voice; press it again to stop.
+why: p202 was stacked on the old p203 commits and is not in d6f3fa6. Both p202 commits cherry-picked with no conflicts, code unchanged.
+checked again on top of p204: Live start, mic start, send, Retry, Edit and a chat switch all call stopSpeech.
+noted, not changed: a reply made only of code blocks has nothing to speak, so pressing the button does nothing visible.
+not verified: not run in Chrome again after the replay; never heard with Piper on a Mac.
