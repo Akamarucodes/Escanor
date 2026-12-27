@@ -17,6 +17,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Settings now says when the “Address me as master” choice could not be saved.
 - In the browser version, two tabs no longer mix their conversations after Retry or Edit message.
 - Escape that only drops a half typed word of an input method no longer closes the box for editing a message.
+- In the browser version, an error from the service that has no message is no longer ignored, so half a reply is not shown as finished.
 - In the browser version too, a reply that ends before it is complete now says what the service sent about it, if it sent anything.
 - When a reply ends before it is complete, the message now says what the service sent about it, if it sent anything.
 - The browser version no longer waits for ever on a silent network: after 60 seconds with nothing it tries the next model or says so.

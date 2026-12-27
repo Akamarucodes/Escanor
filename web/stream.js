@@ -16,6 +16,8 @@
 import { providerById } from "./providers.js";
 
 var ERROR_CHARS = 200;
+/* what is said for an error that came with no message, the desktop app's words (src-tauri/src/sse.rs) */
+var NO_MESSAGE = "the service reported an error";
 /* how much of what is not an event stream is kept */
 var UNREAD_CHARS = 4096;
 /* the other lines an event stream may hold */
@@ -27,6 +29,12 @@ function isObject(v) { return typeof v === "object" && v !== null && !Array.isAr
 function errorMessage(value) {
   var holder = Array.isArray(value) ? value[0] : value;
   return isObject(holder) && isObject(holder.error) && typeof holder.error.message === "string" ? holder.error.message : null;
+}
+
+/* True when a piece of the stream carries an error at all, with or without a message. */
+function hasError(value) {
+  var holder = Array.isArray(value) ? value[0] : value;
+  return isObject(holder) && holder.error !== undefined && holder.error !== null;
 }
 
 function cut(message) {
@@ -41,6 +49,7 @@ export function createStreamReader(providerId, secret) {
   /* the key goes before any cut, so that no half of it is left at the end */
   function redact(text) { return secret ? text.split(secret).join("[key]") : text; }
   function shown(message) { return cut(redact(message)); }
+  function reported(message) { return message === null || message.trim() === "" ? NO_MESSAGE : shown(message); }
 
   function keepUnread(text) {
     if (text.trim() === "" || BOOKKEEPING.some(function (start) { return text.indexOf(start) === 0; })) return;
@@ -80,7 +89,7 @@ export function createStreamReader(providerId, secret) {
     } else if (event.type === "message_stop") {
       finished = true;
     } else if (event.type === "error") {
-      if (isObject(event.error) && typeof event.error.message === "string") failure = shown(event.error.message);
+      failure = reported(errorMessage(event));
     }
   }
 
@@ -91,9 +100,8 @@ export function createStreamReader(providerId, secret) {
     if (json === "[DONE]") { if (kind === "gemini") finished = true; return; }
     var event;
     try { event = JSON.parse(json); } catch (e) { return; }
-    var message = errorMessage(event);
     /* Claude's own error events are read below; a list is how Gemini can wrap one */
-    if (message !== null && (kind === "gemini" || Array.isArray(event))) failure = shown(message);
+    if (hasError(event) && (kind === "gemini" || Array.isArray(event))) failure = reported(errorMessage(event));
     if (!isObject(event)) return;
     if (kind === "gemini") geminiEvent(event, out); else claudeEvent(event, out);
   }
