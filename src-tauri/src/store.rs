@@ -2660,6 +2660,40 @@ mod picture_tests {
         assert_eq!(version, 5);
     }
 
+    // P205: what is deleted must not stay readable in the database file.
+    fn holds(path: &Path, words: &str) -> bool {
+        std::fs::read(path).unwrap().windows(words.len()).any(|w| w == words.as_bytes())
+    }
+
+    #[test]
+    fn a_deleted_chat_leaves_no_picture_and_no_text_in_the_database_file() {
+        let path = file("deleted");
+        let url = format!("{JPEG}PICTUREOFTHEDELETEDCHAT{}", "A".repeat(200_000));
+        let s = Store::open_file(&path).unwrap();
+        let id = s.create_chat("c").unwrap();
+        s.add_message(id, &message("u", "TEXTOFTHEDELETEDCHAT", vec![picture("a.png", &url)])).unwrap();
+        assert!(holds(&path, "PICTUREOFTHEDELETEDCHAT"), "the test looks in the right file");
+        assert!(s.delete_chat(id).unwrap());
+        drop(s);
+        let left = (holds(&path, "PICTUREOFTHEDELETEDCHAT"), holds(&path, "TEXTOFTHEDELETEDCHAT"));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(left, (false, false), "(picture, text) still in the file");
+    }
+
+    #[test]
+    fn an_edited_question_leaves_the_old_text_nowhere_in_the_database_file() {
+        let path = file("edited");
+        let s = Store::open_file(&path).unwrap();
+        let id = s.create_chat("c").unwrap();
+        let old = format!("TEXTBEFORETHEEDIT{}", "x".repeat(50_000));
+        s.add_message(id, &message("u", &old, vec![])).unwrap();
+        s.replace_last(id, &old, &message("u", "new", vec![]), 1).unwrap();
+        drop(s);
+        let left = holds(&path, "TEXTBEFORETHEEDIT");
+        let _ = std::fs::remove_file(&path);
+        assert!(!left, "the replaced question is still in the file");
+    }
+
     #[test]
     fn a_message_without_pictures_looks_to_the_page_as_it_did_before() {
         let shown = serde_json::to_value(message("u", "hi", vec![])).unwrap();
