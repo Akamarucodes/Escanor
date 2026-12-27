@@ -244,6 +244,59 @@ check('P196: a reply added by Live leaves the question the same, so the edit is 
   return g.sent.join() === 'half typed' && g.stale === 0;
 });
 
+// ---- P199: the actions under each message (Copy everywhere; Retry and Edit message under your own), shown when the mouse is on it
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+const spy = () => { const got = { copied: [], retried: 0, edited: 0 }; got.tools = { copy: (t) => { got.copied.push(t); return Promise.resolve(true); }, retry: () => { got.retried++; }, edit: () => { got.edited++; } }; return got; };
+const listen = (n) => { n.listeners = {}; n.addEventListener = (type, fn) => { n.listeners[type] = fn; }; return n; };
+function drawTools(msgs, over = {}) {
+  const made = doc.createElement;
+  doc.createElement = (tag) => listen(made(tag));
+  try { const got = spy(); const r = draw(msgs, { tools: got.tools, ...over }); return { box: r.box, got }; } finally { doc.createElement = made; }
+}
+const labels = (row) => row.children.map((b) => b.textContent).join();
+const press = (row, label) => row.children.find((b) => b.textContent === label).listeners.click();
+const q = (t) => ({ r: 'u', t }), a = (t) => ({ r: 'b', t, steps: [], ev: null });
+const acts = { retry() {}, edit() {}, copy() { return Promise.resolve(true); } };
+
+check('P199: each message is followed by its row; your last question has Retry, Edit message and Copy, the others Copy', () => {
+  const r = drawTools([q('one'), a('two'), q('three')]);
+  return kinds(r.box).join() === 'msg.user,msg-tools.mine,msg.bot,msg-tools,msg.user,msg-tools.mine' && labels(r.box.children[1]) === 'Copy' && labels(r.box.children[3]) === 'Copy' && labels(r.box.children[5]) === 'Retry,Edit message,Copy';
+});
+check('P199: Copy hands over that message: the reply as written, your typed text without the attached files', () => {
+  const r = drawTools([userMsg('look at this', [FILE]), a('**bold**'), q('more')]);
+  press(r.box.children[1], 'Copy'); press(r.box.children[3], 'Copy');
+  return same(r.got.copied, ['look at this', '**bold**']);
+});
+check('P199: a message of attachments only has nothing to copy', () => labels(drawTools([userMsg('', [FILE])]).box.children[1]) === 'Retry,Edit message');
+check('P199: Retry and Edit message under your message do what the row under the reply does', () => {
+  const r = drawTools([q('one')]);
+  press(r.box.children[1], 'Retry'); press(r.box.children[1], 'Edit message');
+  return r.got.retried === 1 && r.got.edited === 1;
+});
+check('P199: Retry is left out under the last question when several replies follow it', () => {
+  const r = drawTools([q('one'), a('two'), a('said in Live')]);
+  return labels(r.box.children[1]) === 'Edit message,Copy';
+});
+check('P199: the last reply has no row of its own when the row with Retry follows it, and that row has Copy', () => {
+  const r = drawTools([q('one'), a('two')], { actions: acts });
+  return kinds(r.box).join() === 'msg.user,msg-tools.mine,msg.bot,msg-actions' && labels(r.box.children[3]) === 'Copy,Retry,Edit message';
+});
+check('P199: without tools the list is as before', () => kinds(draw([q('one'), a('two')]).box).join() === 'msg.user,msg.bot');
+
+const copyState = async (ok) => {
+  const r = drawTools([a('x')], { tools: { copy: () => Promise.resolve(ok) } });
+  const b = r.box.children[1] && r.box.children[1].children[0];
+  if (!b) return 'no button';
+  b.listeners.click(); await Promise.resolve(); await Promise.resolve();
+  return b.className;
+};
+const copied = await copyState(true), refused = await copyState(false);
+check('P199: Copy shows that it copied, and does not when the clipboard refused', () => copied === 't-copy done' && refused === 't-copy');
+
+const css = (await import('node:fs')).readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+check('P199: the rows are hidden until the mouse or the keyboard is on the message, and always shown where there is no mouse', () =>
+  /\.msg-tools \{[^}]*opacity: 0/.test(css) && /\.msg:hover \+ \.msg-tools, \.msg-tools:hover, \.msg-tools:focus-within \{[^}]*opacity: 1/.test(css) && /@media \(hover: none\) \{[^}]*\.msg-tools \{[^}]*opacity: 1/.test(css));
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

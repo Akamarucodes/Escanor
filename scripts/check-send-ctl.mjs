@@ -76,7 +76,7 @@ function setup(over = {}) {
       if (over.chatAgent) return over.chatAgent(args);
       return new Promise((resolve, reject) => { agent.resolve = resolve; agent.reject = reject; });
     },
-    addActions: (el) => { log.push('addActions'); seen.actionsOn = el; },
+    addActions: (el, saved) => { log.push('addActions'); seen.actionsOn = el; seen.saved = saved; },
     stop: { show: () => log.push('stop.show'), hide: () => log.push('stop.hide') },
     log: (text, e) => errors.push([text, e]),
   });
@@ -321,6 +321,11 @@ await check('only keepDraft: true keeps the box: an empty options object or anot
 await check('Retry and Edit still leave the message box alone', async () => {
   const a = setup({ msgs: asked() }), b = setup({ msgs: asked() }); a.ctl.retry(); b.ctl.edit('q2'); await settle();
   return !a.log.includes('composer.clear') && !b.log.includes('composer.clear') && a.log.includes('chat_agent') && b.log.includes('chat_agent');
+});
+await check('P199: the row under a reply is told whether there is a saved reply to copy', () => {
+  const none = setup(); none.send('x'); none.seen.run.release();
+  const one = setup(); one.send('x'); one.seen.run.save({ r: 'b', t: 'y', steps: [], ev: null }); one.seen.run.release();
+  return none.seen.saved === false && one.seen.saved === true;
 });
 
 let failed = 0;
