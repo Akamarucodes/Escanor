@@ -129,7 +129,7 @@ const checks = [
   ['msgs-ui.js: a sent user message shows the typed text and a chip per file, not the file body', /splitMessage\(m\.t\)/.test(msgsUi) && /att-chip/.test(msgsUi)],
   ['src/image.js exists, exports loadImage, and shrinks with createImageBitmap, a canvas with a white background and toDataURL image/jpeg', t(() => { const src = readFileSync('src/image.js', 'utf8'); return /export (async )?function loadImage\(/.test(src) && /createImageBitmap/.test(src) && /toDataURL\("image\/jpeg"/.test(src) && /fillStyle = "#fff(fff)?"/.test(src) && /import\s*\{[^}]*\bfitWithin\b[^}]*\}\s*from\s*"\.\/attach\.js"/.test(src) && !/innerHTML|outerHTML|insertAdjacentHTML/.test(src); })],
   ['main.js: imports loadImage from ./image.js (the controller gets it as an argument)', /import\s*\{[^}]*\bloadImage\b[^}]*\}\s*from\s*"\.\/image\.js"/.test(main)],
-  ['send-ctl.js: send keeps the pictures in memory on the message (imgs) and still saves only the text', /imgs: atts\.filter\(/.test(sendCtl) && /\{ r: "u", t: text, steps: \[\], ev: null \}/.test(sendCtl)],
+  ['send-ctl.js: send keeps the pictures on the message (imgs) and saves them with it', /var imgs = atts\.filter\(/.test(sendCtl) && /withPictures\(\{ r: "u", t: text, steps: \[\], ev: null \}, imgs\)/.test(sendCtl)],
   ['msgs-ui.js: a sent message shows its picture while it is in memory, and the user message chips come from splitMessage images', /m\.imgs/.test(msgsUi) && /msg-img/.test(msgsUi) && /parts\.images/.test(msgsUi)],
   ['styles.css: thumbnail and in-chat picture rules', /\.att-thumb \{/.test(css) && /\.msg-img \{/.test(css)],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],

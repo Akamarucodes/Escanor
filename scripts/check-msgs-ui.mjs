@@ -93,10 +93,10 @@ check('a picture sent in this session is drawn (img msg-img with its name as alt
   return kinds(el).join() === 'att-text,msg-img,div' && img.tag === 'img' && img.alt === 'a.png' && img.src === 'data:image/png;base64,AAAA'
     && el.children[2].children[0].textContent === 'a.png · image';
 });
-check('after a restart the pictures are not kept: the message shows the chip only, and no img', () => {
+check('P204: a message whose picture was never saved shows the chip only, and the chip says so', () => {
   const t = attach.formatMessage('see', [IMAGE]);
   const r = draw([{ r: 'u', t }]);
-  return kinds(r.box.children[0]).join() === 'att-text,div' && r.box.children[0].children[1].children[0].textContent === 'a.png · image';
+  return kinds(r.box.children[0]).join() === 'att-text,div' && r.box.children[0].children[1].children[0].textContent === 'a.png · image · not saved';
 });
 check('pictures and files together: all pictures first, then all files, in one row of chips', () => {
   const t = attach.formatMessage('both', [FILE, IMAGE]);

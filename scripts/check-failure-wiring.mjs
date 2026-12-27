@@ -25,7 +25,7 @@ const checks = [
   ['send-ctl.js (P75): both add_message saves show a failed save on the page: the one for your message with "your message", the one for the reply with "this reply"; the log line stays (what is shown is tested in check-send-ctl.mjs)', (() => {
     return (sendCtl.match(/o\.invoke\(/g) || []).length === 1
       && /ask\(command, args\)\.catch\(function \(e\) \{\s*o\.log\(command \+ " failed", e\);\s*var el = box\(\);\s*if \(el\) showSaveFailure\(o\.doc, el, what, e\);/.test(sendCtl)
-      && /keep\("add_message", \{ chatId: c\.id, msg: \{ r: "u", t: text, steps: \[\], ev: null \} \}, function \(\) \{ return job\.el; \}, "your message"\);/.test(sendCtl)
+      && /keep\("add_message", \{ chatId: c\.id, msg: withPictures\(\{ r: "u", t: text, steps: \[\], ev: null \}, imgs\) \}, function \(\) \{ return job\.el; \}, "your message"\);/.test(sendCtl)
       && /keep\("add_message", args, function \(\) \{ return el; \}, "this reply"\);/.test(sendCtl);
   })()],
   ['CHANGELOG.md (P75, newer than 0.3.0): a Fixed entry says a message or reply that could not be saved now shows a note in the chat instead of only a line in the console', (() => { const u = log.split('\n## 0.3.0 - ')[0].split('\n## 0.3.1 - ')[0]; return /### Fixed/.test(u) && /could not be saved|cannot be saved|failed save/i.test(u) && /console/i.test(u); })()],

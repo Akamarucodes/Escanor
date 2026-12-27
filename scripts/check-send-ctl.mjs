@@ -327,6 +327,16 @@ await check('P199: the row under a reply is told whether there is a saved reply 
   const one = setup(); one.send('x'); one.seen.run.save({ r: 'b', t: 'y', steps: [], ev: null }); one.seen.run.release();
   return none.seen.saved === false && one.seen.saved === true;
 });
+await check('P204: your pictures are saved with your message, so they are there when the chat is opened again', async () => {
+  const s = setup({ atts: [IMAGE] }); s.ctl.send('see'); await settle();
+  return same(s.invokes[0][1].msg.imgs, [{ name: 'a.png', dataUrl: IMAGE.dataUrl }]);
+});
+
+await check('P204: Edit saves the new question with the pictures it had', async () => {
+  const t = attach.formatMessage('look', [IMAGE]);
+  const s = setup({ msgs: [{ r: 'u', t, imgs: [{ name: 'a.png', dataUrl: IMAGE.dataUrl }] }] }); s.ctl.edit('look closer'); await settle();
+  return same(s.invokes[0][1].msg.imgs, [{ name: 'a.png', dataUrl: IMAGE.dataUrl }]);
+});
 
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }

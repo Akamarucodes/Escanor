@@ -9,6 +9,14 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// A picture the user attached, as the page shrank it. Kept with the message it came with (P204).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StoredImage {
+    pub name: String,
+    #[serde(rename = "dataUrl")]
+    pub data_url: String,
+}
+
 /// One chat message, in the same shape src/main.js uses: r is "u" (user) or "b" (bot).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct StoredMessage {
@@ -16,6 +24,9 @@ pub struct StoredMessage {
     pub t: String,
     pub steps: Vec<String>,
     pub ev: Option<serde_json::Value>,
+    /// Only on a message of the user. Absent in the JSON when there is none, so the page sees the same shape as before.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imgs: Vec<StoredImage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -670,7 +681,7 @@ impl Store {
                 let (r, t, steps, ev) = row.map_err(err)?;
                 let steps: Vec<String> = read_json("the steps of a message", &steps).unwrap_or_default();
                 let ev = ev.and_then(|s| read_json::<serde_json::Value>("the evidence card of a message", &s));
-                msgs.push(StoredMessage { r, t, steps, ev });
+                msgs.push(StoredMessage { r, t, steps, ev, imgs: Vec::new() });
             }
             chats.push(StoredChat { id, title, msgs });
         }
@@ -808,7 +819,7 @@ mod tests {
     use super::*;
 
     fn user(t: &str) -> StoredMessage {
-        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None }
+        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None, imgs: vec![] }
     }
 
     // P180: one value that cannot be read must not take everything else with it. Nothing stored is changed by reading.
@@ -856,7 +867,7 @@ mod tests {
 
     // P181: Retry and Edit change the end of a chat.
     fn answer(t: &str) -> StoredMessage {
-        StoredMessage { r: "b".into(), t: t.into(), steps: vec![], ev: None }
+        StoredMessage { r: "b".into(), t: t.into(), steps: vec![], ev: None, imgs: vec![] }
     }
 
     fn texts(s: &Store, chat: i64) -> Vec<String> {
@@ -970,6 +981,7 @@ mod tests {
             t: "answer".into(),
             steps: vec!["inspect".into(), "trace".into()],
             ev: Some(ev),
+            imgs: vec![],
         };
         s.add_message(id, &user("hi")).unwrap();
         s.add_message(id, &bot).unwrap();
@@ -1586,7 +1598,7 @@ mod delete_chat_tests {
     use super::*;
 
     fn msg(t: &str) -> StoredMessage {
-        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None }
+        StoredMessage { r: "u".into(), t: t.into(), steps: vec![], ev: None, imgs: vec![] }
     }
 
     fn titles(store: &Store) -> Vec<String> {
@@ -2031,8 +2043,8 @@ mod action_decision_tests {
     }
 
     #[test]
-    fn the_schema_is_version_four() {
-        assert_eq!(SCHEMA_VERSION, 4);
+    fn the_schema_is_version_five() {
+        assert_eq!(SCHEMA_VERSION, 5);
     }
 
     #[test]
@@ -2070,7 +2082,7 @@ mod action_decision_tests {
         assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
         store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
         drop(store);
-        assert_eq!(version_of(&path), 4);
+        assert_eq!(version_of(&path), 5);
         let again = Store::open_file(&path).unwrap();
         let rows = again.list_actions(10).unwrap();
         drop(again);
@@ -2087,7 +2099,7 @@ mod action_decision_tests {
         drop(store);
         let version = version_of(&path);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
@@ -2220,7 +2232,7 @@ mod always_grant_tests {
         let _ = std::fs::remove_file(&path);
         assert!(found);
         assert_eq!(rows.iter().map(|g| g.id).collect::<Vec<_>>(), vec![id]);
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
@@ -2331,7 +2343,7 @@ mod tool_permission_tests {
         let _ = std::fs::remove_file(&path);
         assert!(blocked);
         assert_eq!(grants, 1);
-        assert_eq!(version, 4);
+        assert_eq!(version, 5);
     }
 
     #[test]
@@ -2531,5 +2543,107 @@ mod delete_analysis_tests {
         let header = &command[..command.find('{').unwrap()];
         assert!(!header.contains("path") && !header.contains("name") && !header.contains("folder"), "no path, name or folder comes in: {header}");
         assert!(include_str!("lib.rs").contains("store::delete_analysis,"), "lib.rs registers the command");
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    const JPEG: &str = "data:image/jpeg;base64,AAAA";
+
+    fn picture(name: &str, url: &str) -> StoredImage {
+        StoredImage { name: name.into(), data_url: url.into() }
+    }
+
+    fn message(r: &str, t: &str, imgs: Vec<StoredImage>) -> StoredMessage {
+        StoredMessage { r: r.into(), t: t.into(), steps: vec![], ev: None, imgs }
+    }
+
+    fn file(name: &str) -> std::path::PathBuf {
+        let p = std::env::temp_dir().join(format!("escanor-pictures-{}-{}.db", std::process::id(), name));
+        let _ = std::fs::remove_file(&p);
+        p
+    }
+
+    fn saved(s: &Store) -> Vec<StoredMessage> {
+        s.load_state().unwrap().chats[0].msgs.clone()
+    }
+
+    #[test]
+    fn a_picture_of_your_message_is_saved_and_comes_back_after_a_restart() {
+        let path = file("restart");
+        let sent = message("u", "look", vec![picture("a.png", JPEG)]);
+        {
+            let s = Store::open_file(&path).unwrap();
+            let id = s.create_chat("c").unwrap();
+            s.add_message(id, &sent).unwrap();
+        }
+        let got = saved(&Store::open_file(&path).unwrap());
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(got, vec![sent]);
+    }
+
+    #[test]
+    fn an_edited_question_keeps_its_picture() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.create_chat("c").unwrap();
+        s.add_message(id, &message("u", "old", vec![picture("a.png", JPEG)])).unwrap();
+        let new = message("u", "new", vec![picture("a.png", JPEG)]);
+        s.replace_last(id, "old", &new, 1).unwrap();
+        assert_eq!(saved(&s), vec![new]);
+    }
+
+    #[test]
+    fn only_real_pictures_of_the_user_are_saved_and_no_more_than_two() {
+        let s = Store::open_in_memory().unwrap();
+        let id = s.create_chat("c").unwrap();
+        let too_big = format!("{JPEG}{}", "A".repeat(700_000));
+        let offered = vec![
+            picture("web", "https://example.com/a.png"),
+            picture("page", "data:text/html;base64,AAAA"),
+            picture("big", &too_big),
+            picture("one", JPEG),
+            picture("two", "data:image/png;base64,AAAA"),
+            picture("three", JPEG),
+        ];
+        s.add_message(id, &message("u", "look", offered)).unwrap();
+        s.add_message(id, &message("b", "seen", vec![picture("mine", JPEG)])).unwrap();
+        let got = saved(&s);
+        let names: Vec<&str> = got[0].imgs.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["one", "two"]);
+        assert!(got[1].imgs.is_empty());
+    }
+
+    #[test]
+    fn a_database_from_before_pictures_opens_keeps_its_messages_and_takes_pictures() {
+        let path = file("version-four");
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT);
+                 INSERT INTO chats (title) VALUES ('old');
+                 INSERT INTO messages (chat_id, role, text, steps, ev) VALUES (1, 'u', 'before', '[]', NULL);
+                 PRAGMA user_version = 4;",
+            )
+            .unwrap();
+        let s = Store::open_file(&path).unwrap();
+        let added = message("u", "after", vec![picture("a.png", JPEG)]);
+        s.add_message(1, &added).unwrap();
+        let got = saved(&s);
+        drop(s);
+        let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(got, vec![message("u", "before", vec![]), added]);
+        assert_eq!(version, 5);
+    }
+
+    #[test]
+    fn a_message_without_pictures_looks_to_the_page_as_it_did_before() {
+        let shown = serde_json::to_value(message("u", "hi", vec![])).unwrap();
+        assert_eq!(shown, serde_json::json!({"r": "u", "t": "hi", "steps": [], "ev": null}));
+        let sent: StoredMessage = serde_json::from_value(serde_json::json!({"r": "u", "t": "x", "steps": [], "ev": null, "imgs": [{"name": "a", "dataUrl": JPEG}]})).unwrap();
+        assert_eq!(sent.imgs, vec![picture("a", JPEG)]);
     }
 }
