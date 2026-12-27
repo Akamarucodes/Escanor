@@ -637,3 +637,7 @@ choices to check: refused while Live is on or the mic is recording (the app's ow
 limit: only the first 1200 characters or so are read, the same cap spoken replies have.
 seen in Chrome (the desktop page with a stand-in app): press, stop, another reply, play to the end, no voice installed (hidden), icons.
 not verified: not heard with Piper on a Mac; the Live case is checked only in the source checks.
+
+## B: test merge of p200, p201, p203, p202 on main d19b86f
+No conflicts. JS gate 119 steps passed. In Chrome with a stand-in app on the merged tree: a chat switch stops a reading (p200+p202), and a transcription
+error during a reply shows after it (p201). Nothing pushed for this. No Rust file changed in any of the four.
