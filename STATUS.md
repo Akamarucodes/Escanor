@@ -684,3 +684,8 @@ not verified: not run in the app's Mac web view. A picture is shown at the size 
 
 ## B: test merge of p202b, p205, p206 on main d6f3fa6
 No conflicts. Full gate on the merged tree: GATE PASSED: 122 steps; cargo 1207 passed, 0 failed, 7 ignored (Linux). Nothing pushed for this.
+
+## B: note after main = 6ba3740
+p202b-read-aloud: DO NOT TAKE IT. A already merged p202 (with p207); it was built before B saw the 23:00 board.
+p205 and p206 merge onto 6ba3740 with no conflicts. On that tree: JS gate GATE PASSED: 120 steps. src-tauri is identical to the earlier merged tree that passed the full gate (1207 passed, 0 failed, 7 ignored), so the Rust result was not run again.
+p208, p210: not started.
