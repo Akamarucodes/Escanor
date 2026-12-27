@@ -307,6 +307,55 @@ check('P203: the rows of buttons are not read out each time the live message lis
   return rows.length === 4 && rows.every((row) => row.getAttribute && row.getAttribute('aria-live') === 'off');
 });
 
+// ---- P202: Read aloud beside Copy
+function reader(over = {}) {
+  const got = { reading: null, asked: [] };
+  got.read = (msg, host) => { got.asked.push([msg, host]); };
+  return got;
+}
+const withRead = (msgs, got, over = {}) => drawTools(msgs, { tools: { copy: () => Promise.resolve(true), retry() {}, edit() {}, read: got.read, reading: () => got.reading }, ...over });
+const readIn = (row) => row.children.find((b) => b.textContent === 'Read aloud');
+check('P202: each reply with text has Read aloud beside Copy; your own messages and an empty reply do not', () => {
+  const r = withRead([q('one'), a('two'), q('three'), stopped()], reader());
+  return labels(r.box.children[1]) === 'Copy' && labels(r.box.children[3]) === 'Copy,Read aloud' && labels(r.box.children[5]) === 'Retry,Edit message,Copy';
+});
+check('P202: the row under the last reply has it too', () => {
+  const got = reader(); const msgs = [q('one'), a('two')];
+  const r = withRead(msgs, got, { actions: { retry() {}, edit() {}, copy: acts.copy, read: got.read, reading: () => null } });
+  const row = r.box.children[r.box.children.length - 1];
+  if (labels(row) !== 'Copy,Read aloud,Retry,Edit message') return false;
+  readIn(row).listeners.click();
+  return got.asked.length === 1 && got.asked[0][0] === msgs[1];
+});
+check('P202: a press hands over that reply', () => {
+  const got = reader(); const msgs = [a('first'), q('x'), a('last')];
+  const r = withRead(msgs, got); readIn(r.box.children[1]).listeners.click();
+  return got.asked.length === 1 && got.asked[0][0] === msgs[0];
+});
+check('P202: the button of the reply being read is pressed, also after a redraw, and markReading moves it', () => {
+  const got = reader(); const msgs = [a('first'), q('x'), a('second'), q('y')]; got.reading = msgs[2];
+  const r = withRead(msgs, got); const one = readIn(r.box.children[1]), two = readIn(r.box.children[4]);
+  const drawn = one.getAttribute('aria-pressed') === 'false' && two.getAttribute('aria-pressed') === 'true' && two.title === 'Stop reading';
+  m.markReading({ querySelectorAll: () => [one, two] }, msgs[0]);
+  return drawn && one.getAttribute('aria-pressed') === 'true' && two.getAttribute('aria-pressed') === 'false' && two.title === 'Read aloud';
+});
+check('P202: a row made for a finished reply asks for the last reply once, and has no Read aloud where there is nothing to copy', () => {
+  const made = doc.createElement; doc.createElement = (tag) => listen(made(tag));
+  try {
+    const got = reader(); const reply = a('just made'); let asks = 0;
+    const row = m.actionRow(doc, { retry() {}, edit() {}, copy: acts.copy, read: got.read, reading: () => null, lastReply: () => { asks++; return reply; } });
+    readIn(row).listeners.click(); readIn(row).listeners.click();
+    const bare = m.actionRow(doc, { retry() {}, edit() {} });
+    return asks === 1 && got.asked.length === 2 && got.asked[0][0] === reply && !readIn(bare);
+  } finally { doc.createElement = made; }
+});
+check('P202: a press hands over the reply box the buttons belong to, for the voice credit', () => {
+  const got = reader(); const r = withRead([a('first'), q('x')], got);
+  const row = r.box.children[1], box = r.box.children[0]; row.previousElementSibling = box; const b = readIn(row); b.parentNode = row;
+  b.listeners.click();
+  return got.asked[0][1] === box;
+});
+
 const css = (await import('node:fs')).readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
 check('P199: the rows are hidden until the mouse or the keyboard is on the message, and always shown where there is no mouse', () =>
   /\.msg-tools \{[^}]*opacity: 0/.test(css) && /\.msg:hover \+ \.msg-tools, \.msg-tools:hover, \.msg-tools:focus-within \{[^}]*opacity: 1/.test(css) && /@media \(hover: none\) \{[^}]*\.msg-tools \{[^}]*opacity: 1/.test(css));

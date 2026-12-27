@@ -17,7 +17,7 @@ const JENNY = { id: 'jenny', name: 'Jenny', installed: true, selected: false, cr
 
 // A fake app: `script` maps a command name to a value, or to a function (args) => value; an Error value is a failure.
 function setup(script, o = {}) {
-  const calls = [], logs = [], renders = [], credits = [], speakErrors = [], writes = [];
+  const calls = [], logs = [], renders = [], credits = [], speakErrors = [], writes = [], readings = [], canSpeak = [];
   const invoke = (cmd, args) => {
     calls.push(args === undefined ? [cmd] : [cmd, args]);
     const s = script[cmd];
@@ -36,11 +36,13 @@ function setup(script, o = {}) {
     log: (...a) => logs.push(a),
     showCredit: (host, text) => credits.push([host, text]),
     onSpeakError: (m) => speakErrors.push(m),
+    onReading: () => readings.push(ctl.reading()),
+    onCanSpeak: (yes) => canSpeak.push(yes),
     master: () => o.master === true
   });
   const last = () => renders[renders.length - 1];
   const names = () => calls.map((c) => c[0]);
-  return { ctl, calls, logs, renders, credits, speakErrors, writes, last, names };
+  return { ctl, calls, logs, renders, credits, speakErrors, writes, readings, canSpeak, last, names };
 }
 const base = { list_voices: [ALBA, JENNY], stop_speaking: null, set_voice_choice: null, speak: { spoken: true, credit: 'Alba by X' } };
 
@@ -260,6 +262,55 @@ await check('a player failure after the reply ended is reported at once', async 
 await check('a chunk the app refused to play (speech was stopped there) ends the streamed speech', async () => {
   const t = streaming(); const v = t.ctl.begin({}); v.push(reply); await settle(); await t.made(0); await t.made(1); await t.made(2); await t.played(0, false);
   return t.plays.length === 1 && t.synths.length === 3 && t.speakErrors.length === 0;
+});
+
+// ---- P202: Read aloud under a reply
+const M1 = { r: 'b', t: A + ' ' + B }, M2 = { r: 'b', t: C };
+await check('P202: Read aloud speaks that reply even with Speak replies off, and says which reply is being read', async () => {
+  const t = streaming({ off: true }); const host = { id: 'host' }; t.ctl.readAloud(M1, M1.t, host); await settle();
+  const first = t.ctl.reading() === M1 && t.synths.length === 1 && t.synths[0].args.text === A;
+  await t.made(0); await t.made(1);
+  return first && t.plays.length === 1 && t.credits.length === 1 && t.credits[0][0] === host;
+});
+await check('P202: it stops what was being said before it starts', async () => {
+  const t = streaming(); t.ctl.readAloud(M1, M1.t, null); await settle();
+  return t.names().indexOf('stop_speaking') >= 0 && t.names().indexOf('stop_speaking') < t.names().indexOf('synthesize_chunk');
+});
+await check('P202: when the last piece has been played nothing is being read any more', async () => {
+  const t = streaming(); t.ctl.readAloud(M2, M2.t, null); await settle(); await t.made(0);
+  const during = t.ctl.reading() === M2; await t.played(0);
+  return during && t.ctl.reading() === null && same(t.readings, [M2, null]);
+});
+await check('P202: a second press on the same reply stops it', async () => {
+  const t = streaming(); t.ctl.readAloud(M1, M1.t, null); await settle(); await t.made(0);
+  const stops = t.count('stop_speaking'), synths = t.synths.length; t.ctl.readAloud(M1, M1.t, null); await settle();
+  await t.made(1);
+  return t.ctl.reading() === null && t.count('stop_speaking') === stops + 1 && t.synths.length === synths && t.plays.length === 1;
+});
+await check('P202: pressing another reply reads that one instead', async () => {
+  const t = streaming(); t.ctl.readAloud(M1, M1.t, null); await settle(); t.ctl.readAloud(M2, M2.t, null); await settle();
+  return t.ctl.reading() === M2 && t.synths[t.synths.length - 1].args.text === C;
+});
+await check('P202: stop (a chat switch, a send, the mic) and a new reply both end the reading', async () => {
+  const stopped = streaming(); stopped.ctl.readAloud(M1, M1.t, null); await settle(); stopped.ctl.stop(); await settle();
+  const taken = streaming(); taken.ctl.readAloud(M1, M1.t, null); await settle(); taken.ctl.begin({}); await settle();
+  return stopped.ctl.reading() === null && taken.ctl.reading() === null;
+});
+await check('P202: speech the app stopped, a failure and a reply with nothing to say all end the reading', async () => {
+  const cut = streaming(); cut.ctl.readAloud(M2, M2.t, null); await settle(); await cut.made(0); await cut.played(0, false);
+  const none = streaming(); none.ctl.readAloud(M2, M2.t, null); await settle(); await none.made(0, { spoken: false });
+  const bad = setup({ ...base, synthesize_chunk: new Error('no piper') }); bad.ctl.readAloud(M2, M2.t, null); await settle();
+  return cut.ctl.reading() === null && none.ctl.reading() === null && bad.ctl.reading() === null && bad.speakErrors.join() === 'no piper';
+});
+await check('P202: a reply with no text is not read', async () => {
+  const t = streaming(); t.ctl.readAloud({ r: 'b', t: '' }, '', null); await settle();
+  return t.ctl.reading() === null && t.synths.length === 0 && t.calls.length === 0;
+});
+await check('P202: it says whether speaking is possible: only with the chosen voice installed', async () => {
+  const yes = setup(base); await yes.ctl.load(); await settle();
+  const no = setup({ ...base, list_voices: [{ ...ALBA, installed: false }, { ...JENNY, installed: true }] }); await no.ctl.load(); await settle();
+  const none = setup({ ...base, list_voices: [] }); await none.ctl.load(); await settle();
+  return yes.canSpeak.join() === 'true' && no.canSpeak.join() === 'false' && none.canSpeak.join() === 'false';
 });
 
 let failed = 0;
