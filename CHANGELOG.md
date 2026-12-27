@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- Click a picture in a chat to see it large; click again or press Escape to close.
 - **Read aloud** beside Copy under a reply speaks that reply with your chosen voice, to its end; press it again to stop. It is shown when the voice is installed (not in the browser version).
 - Pictures you attach stay in the chat: the desktop app now saves them on your Mac and shows them when you open the chat again. Pictures attached before this were never saved, and their message now says so.
 - Actions under each message, shown when the mouse is on it: **Copy** under every message, and **Edit message** and **Retry** under your last question. The row under the last reply stays in sight.
@@ -13,6 +14,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- What you delete (a chat, or a question you replaced) is now overwritten in the database file, not just marked as free.
+- A chat that holds a picture no longer refuses every later message with a model that cannot read pictures: the earlier picture is left out, with a note. A picture on the newest message is still refused.
 - A reply being read aloud stops when you open another chat, start a new one, close its tab or delete it.
 - If voice input fails to transcribe while a reply is being made, the error now appears when the reply has ended.
 - A reply you stopped before any text no longer offers Copy, which emptied the clipboard; the buttons under messages are kept out of the chat's screen reader announcements.
