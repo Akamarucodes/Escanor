@@ -6,9 +6,6 @@ Your queue now: p205, p206, p208, p210 (below, in order). Base each on `origin/p
 
 ## Next tasks
 
-### p202: Read aloud under a reply
-A button beside Copy (under each reply, and in the row under the last reply) that speaks that reply with the Piper voice already chosen, and stops it on a second press. Owns the button in `src/msgs-ui.js`, its wiring in `src/main.js`, the icon in `src/styles.css`, what you need in `src/voice-ctl.js`, and their checks. Hidden where speaking is not possible (no voice installed; the browser version if it has none). Nothing may be sent anywhere new.
-
 ### p205: second pair of eyes on A's p204 (pictures saved with the chat)
 Look for: a picture lost or shown under the wrong message (Retry, Edit, failed save, Live lines, delete chat), a start that gets slow with many pictures (measure `load_state` with 100 pictures of 500,000 characters), and anything in README or SECURITY.md that is no longer true. Owns `add_message` / `load_state` in `src-tauri/src/store.rs` and their tests. A finding needs a failing test first.
 
