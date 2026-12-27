@@ -587,3 +587,13 @@ for A (from reading, outside my files, not tried in the app):
 ## B: test merge of p196 (with p195 under it), p197, p198 on p193-train
 No conflicts. JS gate 119 steps passed; cargo test --lib 1200 passed, 0 failed, 7 ignored (Linux). Nothing pushed for this.
 Board c3b0363 has no tasks left for B.
+
+## p200 READY
+branch: p200-speech-stops-on-chat-switch   tip: e26a687870ef7da682cebadee55e87d0c1b121ff   (on main d19b86f; chats-ctl.js, one port line in main.js, their checks; not stacked)
+red: 68077e2f4fd6ee4e4b9819cdb23748f9fd54d935    green: e26a687870ef7da682cebadee55e87d0c1b121ff
+at red:   check-chats-ctl -> 6 check(s) failed; check-chats-wiring -> 1
+at green: check-chats-ctl all 102, check-chats-wiring all 18 passed
+gate: GATE PASSED: 119 steps (--js-only, Linux)   macOS CI: not needed: no Rust change in this batch
+changelog: A reply being read aloud stops when you open another chat, start a new one, close its tab or delete it.
+kept: picking the chat already on screen, going to the Skills map and back, a redraw or a new title do not cut speech.
+not verified: not heard in the running app.
