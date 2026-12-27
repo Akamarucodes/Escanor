@@ -37,7 +37,7 @@ function setup(opts = {}) {
     busy: () => w.busy,
     lock: (on) => { log.locks.push(on); w.busy = on; },
     chat: () => w.chat,
-    addMessage: (id, msg) => { log.saved.push([id, msg]); },
+    addMessage: (id, msg) => { if (opts.saveError) throw new Error('redraw failed'); log.saved.push([id, msg]); },
     autoTitle: (chat, text) => { log.titles.push(text); },
     stopSpeech: () => { log.stops++; },
     cancelMic: () => { log.cancels++; },
@@ -366,6 +366,23 @@ await check('a microphone lost by an earlier run does nothing to the next one', 
   s.live.toggle(); await settle(); s.live.toggle(); await settle();
   earlier(); await settle();
   return s.live.state() === 'starting';
+});
+/* P197: saving the last turn runs inside the ending: an error there must not leave the microphone open */
+async function endWithFailingSave(how) {
+  const s = await running({ saveError: true });
+  s.emit({ kind: 'input_text', text: 'hello' });
+  try { how(s); } catch (e) { console.log('     threw: ' + e.message); }
+  await settle();
+  return s;
+}
+const letGo = (s) => s.live.state() === 'off' && s.log.closed === 1 && s.log.cleared === 1 && s.w.busy === false && s.log.pressed[s.log.pressed.length - 1] === false;
+await check('P197: an error while saving what was said still lets go of the microphone, the voice and the chat when LIVE is tapped', async () => {
+  const s = await endWithFailingSave((s) => s.live.toggle());
+  return letGo(s) && s.log.invokes.some(([c]) => c === 'live_stop') && /COULD NOT SAVE/.test(s.last());
+});
+await check('P197: the same when the microphone is lost: its own reason stays on the status line', async () => {
+  const s = await endWithFailingSave((s) => s.lost()());
+  return letGo(s) && /MICROPHONE/.test(s.last());
 });
 
 let failed = 0;
