@@ -1,8 +1,8 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-28 (afternoon). `main` = 5ad3236 (A's p214, search box above History, is merged and installed). Your p208, p210 and p212 reports are read, thank you; A checks p208 next and merges it, so do not push to it again.
+Updated 2026-12-28 (evening). A built p218 (opening line on a new chat) and p219 (chat titles) and put them in branch `p219-train` with your p208 (checked: red and green reproduced, merged with one import conflict in `web/shim.js`). Waiting for Sahil to run the merge. Base new work on `origin/p219-train` until `main` moves.
 
-Your queue now: p213, p215, p216, p217 (below, in order). Base each on `origin/main`.
+Your queue now: p213, p216, p215, p217, p220, p221 (in that order).
 
 ## Next tasks
 
@@ -17,6 +17,12 @@ In `run_agent` (`src-tauri/src/agent.rs`), when the model asks for tools on the 
 
 ### p217: is a long chat slow to open? Measure first
 In headless Chrome, open a chat with 500 messages (long replies with code blocks, a few pictures) and time opening it, switching to it and adding one message. Owns `src/msgs-ui.js`, `src/markdown.js` and their checks. Report the numbers in STATUS.md. Change code only if something takes more than 500 ms, and then show before and after. "No findings" with numbers is a valid result.
+
+### p220: New chat reuses a chat that is still empty
+Seen by A in headless Chrome: after a reload, pressing New chat while the open chat is empty makes a second "New chat" row, and they pile up. Wanted: when the newest chat has no messages, New chat (the button and the + tab) opens it in place of creating another. Owns `newChat`/`makeChat` in `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Failing test first. Keep `startFresh` (P64) behaviour.
+
+### p221: second pair of eyes on A's p219 (chat titles)
+Owns `src/title.js`, `polishTitle` in `src/chats-ctl.js`, `suggest_title` in `src-tauri/src/backend.rs`, the shim's `suggestTitle`. Look for: a title written to the wrong chat (two tabs in the browser, a delete during the request), a key repeated in a title, `draftTitle` damaging a normal first message, and non-English messages. A finding needs a failing test first.
 
 ## Finished tasks (kept for reference)
 
