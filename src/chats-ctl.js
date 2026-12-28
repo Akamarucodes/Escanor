@@ -15,12 +15,13 @@
      search                 optional: the "Search chats" box. While it holds words the history list shows only the chats whose title, typed messages
                             or replies hold them (P214); the text inside attached files is not searched. Escape empties it, and so does a new chat.
    What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
-   or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
+   or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), polishTitle(chat), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
    and state() (the live lists, for tests: read only). */
 
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
 import { splitMessage } from "./attach.js";
+import { draftTitle, cleanTitle, TITLE_TEXT_CHARS } from "./title.js";
 
 export function createChats(o) {
   var chats = [];
@@ -82,7 +83,7 @@ export function createChats(o) {
       var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
       d.setAttribute("aria-label", "Delete " + c.title);
       d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(shown().indexOf(c), "no"); });
-      li.appendChild(b); li.appendChild(d); ul.appendChild(li);
+      li.chatId = c.id; li.appendChild(b); li.appendChild(d); ul.appendChild(li);
     });
   }
 
@@ -121,7 +122,7 @@ export function createChats(o) {
       var s = o.doc.createElement("span"); s.className = "t"; s.textContent = c.title;
       var x = o.doc.createElement("button"); x.className = "x"; x.type = "button"; x.setAttribute("aria-label", "Close " + c.title); x.textContent = "×";
       x.addEventListener("click", function (ev) { ev.stopPropagation(); closeTab(id); });
-      tab.appendChild(s); tab.appendChild(x);
+      tab.chatId = id; tab.appendChild(s); tab.appendChild(x);
       tab.addEventListener("click", function () { openChat(id); });
       /* only a key pressed on the tab itself opens it; a key pressed on the x inside it is left to the button, which closes the tab */
       tab.addEventListener("keydown", function (ev) { if (ev.target !== tab) return; if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChat(id); focusTab(open.indexOf(id)); } });
@@ -166,12 +167,41 @@ export function createChats(o) {
   /* the + button passes its click event: it must not be taken for onlyTab */
   function newChat() { return makeChat(false); }
 
-  /* the first message names a chat that still has the default name: its first 30 characters */
-  function autoTitle(c, title) {
+  function saveTitle(c) { o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); }); }
+
+  /* the first message names a chat that still has the default name (title.js draftTitle); polishTitle may improve the name later */
+  function autoTitle(c, text) {
     if (c.title !== "New chat") return;
-    c.title = title.length > 30 ? title.slice(0, 30) + "…" : title;
+    c.title = draftTitle(text) || text;
+    c.ask = { text: String(text).slice(0, TITLE_TEXT_CHARS), was: c.title };
     renderRail(); renderTabs();
-    o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); });
+    saveTitle(c);
+  }
+
+  /* P219: after the first reply, asks the model once for a short title. The chat keeps its name when the request fails, the answer is no title, or the chat
+     was deleted or renamed meanwhile. The row and the tab are changed where they stand, so a question being asked and the keyboard cursor stay. */
+  function polishTitle(c) {
+    var ask = c.ask;
+    if (!ask) return;
+    delete c.ask;
+    new Promise(function (resolve) { resolve(o.invoke("suggest_title", { text: ask.text })); }).then(function (raw) {
+      var title = cleanTitle(raw);
+      if (!title || title === c.title || c.title !== ask.was || byId(c.id) !== c) return;
+      c.title = title;
+      retitle(o.history.children, c);
+      retitle(o.tabbar.querySelectorAll(".tab"), c);
+      saveTitle(c);
+    }).catch(function (e) { o.log("suggest_title failed", e); });
+  }
+
+  /* writes the new title on the row or tab of chat c: its first child shows the title, its second closes or deletes */
+  function retitle(items, c) {
+    Array.prototype.forEach.call(items, function (item) {
+      if (item.chatId !== c.id) return;
+      var name = item.children[0], button = item.children[1];
+      name.textContent = c.title;
+      button.setAttribute("aria-label", button.getAttribute("aria-label").split(" ")[0] + " " + c.title);
+    });
   }
 
   /* at start: the saved chats and tabs; with no chat at all a new one is made */
@@ -201,7 +231,7 @@ export function createChats(o) {
   }
 
   return {
-    load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
+    load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle, polishTitle: polishTitle,
     renderRail: renderRail, renderTabs: renderTabs,
     isConfirming: function () { return confirming !== null; },
     cancelConfirm: function () { var at = shown().indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },

@@ -10,6 +10,7 @@
 
 import { chatAgent } from "./agent.js";
 import { providerById } from "./providers.js";
+import { TITLE_PROMPT } from "./chat.js";
 
 function unavailable(name) { return name + " is not available in the browser version of Escanor."; }
 
@@ -50,6 +51,17 @@ export function createShim(o) {
       onEvent: function (event) { if (typeof channel.onmessage === "function") channel.onmessage(event); },
       fetch: o.fetch, signal: control.signal
     }).then(function (stopped) { running = null; return stopped; }, function (e) { running = null; throw e; });
+  }
+
+  /* A short title for a chat (P219): one request of its own, so it neither blocks an answer nor is ended by Stop. */
+  function suggestTitle(a) {
+    var providerId = store.selectedProviderId(), said = "";
+    return chatAgent({
+      provider: providerById(providerId), key: store.loadKey(providerId), workspaceId: store.workspaceIdFor(providerId), prompt: TITLE_PROMPT,
+      messages: [{ role: "user", content: Array.from(String(a.text)).slice(0, 400).join("") }],
+      onEvent: function (event) { if (event.type === "text") said += event.text; },
+      fetch: o.fetch
+    }).then(function () { return said; });
   }
 
   var handlers = {
@@ -117,7 +129,8 @@ export function createShim(o) {
       running.abort();
       return true;
     },
-    chat_agent: chatAgentCommand
+    chat_agent: chatAgentCommand,
+    suggest_title: suggestTitle
   };
 
   function invoke(command, args) {

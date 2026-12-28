@@ -606,9 +606,10 @@ await check('autoTitle(): a rename the app refuses is logged; the name still sho
 // ---------------------------------------------------------------- p219: the title a model suggests after the first reply
 async function polished(reply, opts = {}) {
   const t = setup({ hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat'), chat(2, 'Second chat')], open: [7, 2], active: 7 });
-  const c = t.ctl.current(), row = t.history.children[0];
+  const c = t.ctl.current();
   t.ctl.autoTitle(c, opts.text || 'can you help me sort out my week'); await settle();
   t.ctl.polishTitle(c); await settle();
+  const row = t.history.children[0]; /* the row as it stands while the title is being made */
   if (opts.between) await opts.between(t, c);
   if (t.held.suggest_title) { if (opts.fail) t.held.suggest_title.reject(opts.fail); else t.held.suggest_title.resolve(reply); }
   await settle();

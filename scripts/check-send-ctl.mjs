@@ -89,7 +89,7 @@ const NORMAL_ORDER = ['busy:true', 'clearActivity', 'stopSpeech', 'cancelMic', '
 // ---- p219: the title is polished after an answer that finished and was kept
 async function ended(how, saved = true) {
   const s = setup(); s.send('hello');
-  if (saved) s.seen.run.save({ r: 'b', t: 'hi', steps: [], ev: null });
+  if (saved) s.seen.run.save({ r: 'b', t: 'hi', steps: [], ev: how === 'done' ? null : { cut: how } });
   if (how === 'failed') s.agent.reject(new Error('no')); else s.agent.resolve(how === 'stopped');
   for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
   return s.log.filter((l) => l.startsWith('polishTitle'));

@@ -139,6 +139,9 @@ export function promptForPersona(prompt, callMaster) {
     .split(", and keep calling them master").join("");
 }
 
+/* What a model is told when a chat needs a title: the desktop app's words (src-tauri/src/backend.rs TITLE_PROMPT). */
+export const TITLE_PROMPT = "Write a title for a chat that begins with the message you are given. Reply with the title only: 2 to 5 words, no quotes, no full stop, in the language of the message. Do not answer the message.";
+
 function plainHistory(history) { return history.map(function (m) { return { role: m.role, content: m.content }; }); }
 
 /* One model call as a fetch request: { url, init }. The key must be a clean key (providers.js cleanKey); it appears in one header only. A workspace ID

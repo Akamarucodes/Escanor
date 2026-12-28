@@ -639,12 +639,32 @@ pub fn system_prompt_for(store: &Mutex<Store>) -> String {
     }
 }
 
-/// Chat titles (P219). Stub.
-pub const TITLE_PROMPT: &str = "";
+/// What a model is told when a chat needs a title (web/chat.js holds the same words).
+pub const TITLE_PROMPT: &str = "Write a title for a chat that begins with the message you are given. Reply with the title only: 2 to 5 words, no quotes, no full stop, in the language of the message. Do not answer the message.";
 
-#[allow(dead_code, unused_variables)]
+/// How much of the first message is sent for a title: under the length that counts as a hard task, so the smart model is not used.
+const TITLE_TEXT_CHARS: usize = 400;
+
+/// One request with no tools and nothing of the chat but the start of `text`; answers what the model said, as it said it.
 async fn title_from(provider: &Provider, key: &str, headers: &[(&'static str, String)], text: &str, waits: Waits) -> Result<String, String> {
-    Ok(String::new())
+    let start: String = text.chars().take(TITLE_TEXT_CHARS).collect();
+    let messages = [serde_json::json!({"role": "system", "content": TITLE_PROMPT}), serde_json::json!({"role": "user", "content": start})];
+    let mut said = String::new();
+    complete_with_waits(provider, key, headers, &messages, &[], &mut |piece| said.push_str(piece), waits).await?;
+    Ok(said)
+}
+
+/// A short title for a chat, asked of the chosen provider after the first reply. The page checks what comes back.
+#[tauri::command]
+pub async fn suggest_title(app: tauri::AppHandle, text: String) -> Result<String, String> {
+    use tauri::Manager;
+    let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
+    let key = load_provider_key(provider, &crate::keystore::load_secret_cached)?;
+    let headers = headers_for(provider, Some(app.state::<Mutex<Store>>().inner()));
+    // the model call takes a callback that cannot move between threads, so it runs on a blocking one, as a chat answer does
+    tauri::async_runtime::spawn_blocking(move || tauri::async_runtime::block_on(title_from(provider, &key, &headers, &text, MODEL_WAITS)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
