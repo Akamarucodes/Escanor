@@ -728,3 +728,16 @@ what it does: a Read aloud that ends on its own with no piece spoken shows "NOTH
 seen: headless Chrome, web build with a stand-in voice that answers spoken:false: the text showed under the orb and cleared.
 changelog: Read aloud on a reply with nothing to say now says so instead of doing nothing visible.
 not verified: not run in the app on a Mac.
+
+## p215 READY
+branch: p215-search-review (on main 5ad3236)   tip: 307ff554166255d00cb3df6626d23dfec07ed5c6
+red: abcafc3b828a3fb0c756426371a3de83773dbdf9    green: 307ff554166255d00cb3df6626d23dfec07ed5c6
+at red:   node scripts/check-chats-ctl.mjs -> 7 check(s) failed
+at green: node scripts/check-chats-ctl.mjs -> all 122 checks passed
+gate: GATE PASSED: 120 steps (--js-only), on the branch and test-merged onto main together with p213 (no conflict)   macOS CI: not needed: no Rust change
+findings (two): (1) a reply or Live line that arrives during a search did not change the list ("No chats match" stayed although the chat now matched); (2) deleting the only chat found left the keyboard cursor on the page.
+BEYOND THE TASK'S FILES: src/main.js three port lines (setBusy, renderMessages, Live addMessage call chatsCtl.searchAgain()); scripts/check-send-wiring.mjs and check-live-wiring.mjs, whose regexes pin those lines.
+not a finding (measured, node): 500 chats, 39 million characters: the slowest keystroke 51 ms.
+seen: headless Chrome, web build with a stand-in model: searched while it was answering, the chat appeared when the reply came.
+changelog: A chat search now keeps up with replies that arrive while you are searching.
+not verified: not run in the app on a Mac; Live lines only through the port line, not a real Live call.
