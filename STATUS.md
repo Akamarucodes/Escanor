@@ -741,3 +741,21 @@ not a finding (measured, node): 500 chats, 39 million characters: the slowest ke
 seen: headless Chrome, web build with a stand-in model: searched while it was answering, the chat appeared when the reply came.
 changelog: A chat search now keeps up with replies that arrive while you are searching.
 not verified: not run in the app on a Mac; Live lines only through the port line, not a real Live call.
+
+## p216 READY
+branch: p216-last-step (on main 5ad3236)   tip: 9dfccf4874861b4e6a16284f6f76c7550f480e2c
+red: bd8b2ce4a43ab2d1a26a41ded6915e42b5c67d25    green: 9dfccf4874861b4e6a16284f6f76c7550f480e2c
+at red:   cargo test --lib -- agent -> failing: agent::stop_tests::the_last_allowed_step_asks_for_nothing_and_runs_nothing, agent::stop_tests::the_steps_before_the_last_one_still_run_their_tools (139 passed; 2 failed)
+at green: gate: GATE PASSED: 122 steps ; test result: ok. 1211 passed; 0 failed; 7 ignored (Linux)
+macOS CI: run 52284271991 dispatched, still queued when this was written. CHECK IT before merging.
+one older test changed: stop_on_the_last_allowed_step_is_not_reported_as_the_step_limit now stops during the model call (no tool runs on that step any more).
+changelog: On the last step of a long task Escanor no longer asks you to Allow a tool whose result would never be read.
+SECURITY.md: I found no sentence about the step limit; nothing to change.
+not verified: not run in the app.
+
+## p217 READY (no findings, no branch)
+measured: headless Chrome 1100x760, web build of main 5ad3236, one chat of 500 messages (250 long replies with a code block and a list, 5 pictures of 53,519 characters; 547,264 characters stored; about 5,500 elements on screen). Three runs each, until painted:
+  normal speed: open the long chat 116 to 202 ms; switch to a short chat 15 to 20 ms; add one message 140 to 201 ms. Nothing over 500 ms, so no code changed.
+  CPU slowed 4x: open 495 to 607 ms; switch 64 to 82 ms; add one message 661 to 954 ms.
+note for A: adding a message redraws every message (that is the 4x cost). If slow machines matter, drawing only the new message would be the task; it needs msgs-ui.js and main.js.
+not verified: not measured in the desktop app (WebKit) or on a Mac; search box was empty.
