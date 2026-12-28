@@ -267,6 +267,7 @@ await check('startFresh(): while the app is busy an empty newest chat is not ope
 await check('after startFresh() the + button and the history list still add tabs next to the one tab (only the start closes tabs)', async () => {
   const t = setup(); await t.loaded();
   await t.ctl.startFresh(); await settle();
+  t.ctl.current().msgs.push({ r: 'u', t: 'hello' }); /* an empty chat would be opened again in place of a new one (P220) */
   fire(t.plusEl(), 'click'); await settle();
   const afterPlus = same(t.lastTabs(), { open: [100, 101], active: 101 });
   t.clickRow(3); await settle(); // rows are now: New chat 101, New chat 100, Third chat, Second chat, First chat
@@ -793,6 +794,51 @@ await check('P214: a changed search drops the "Delete this chat?" question', asy
 await check('P214: a new chat empties the search, so that the new chat is in the list', async () => {
   const t = await searching('notes'); await t.ctl.newChat(); await settle();
   return t.search.value === '' && same(t.titles(), ['New chat'].concat(ALL));
+});
+
+// ---- P220: New chat opens the newest chat again while it is still empty
+const emptyNewest = () => ({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4], active: 4 });
+await check('P220: New chat opens the newest chat again while it is empty: no new one, it gets a tab, the screen and the cursor', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.ui.view = 'map';
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 0 && t.ctl.current().id === 5 && t.ui.view === 'chat' && same(t.lastTabs(), { open: [4, 5], active: 5 })
+    && same(t.titles(), ['New chat', 'Older']) && t.effects.includes('renderMessages:5') && t.effects.includes('focusInput') && t.ui.stops === 1;
+});
+await check('P220: pressing the + tab again and again adds no rows and no tabs', async () => {
+  const t = setup(); await t.loaded();
+  fire(t.plusEl(), 'click'); await settle(); fire(t.plusEl(), 'click'); await settle(); await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.titles().length === 4 && same(t.lastTabs(), { open: [1, 2, 3, 100], active: 100 });
+});
+await check('P220: New chat on the empty chat that is showing does not stop speech', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [5], active: 5 });
+  await t.ctl.newChat(); await settle();
+  return t.ui.stops === 0 && t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [5], active: 5 }) && t.effects.includes('focusInput');
+});
+await check('P220: once the newest chat has a message, New chat makes another', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); await t.ctl.newChat(); await settle();
+  t.ctl.current().msgs.push({ r: 'u', t: 'hello' });
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100;
+});
+await check('P220: an empty chat that is not the newest is left alone, and New chat makes one', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(6, 'Busy chat'), chat(5, 'New chat', [])], open: [6], active: 6 });
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100;
+});
+await check('P220: during an answer New chat does nothing, also with an empty chat to go to', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.ui.busy = true;
+  await t.ctl.newChat(); await settle();
+  return t.ctl.current().id === 4 && t.calls.length === 0 && t.effects.length === 0;
+});
+await check('P220: going to the empty chat empties the search, so that it is in the list', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.search.value = 'older'; fire(t.search, 'input');
+  await t.ctl.newChat(); await settle();
+  return t.search.value === '' && same(t.titles(), ['New chat', 'Older']);
+});
+await check('P220: closing the only tab goes to the empty chat there already is', async () => {
+  const t = setup(); await t.loaded(emptyNewest());
+  t.clickX(0); await settle();
+  return t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [5], active: 5 }) && t.ui.stops === 1 && same(t.tabTitles(), ['New chat']);
 });
 
 let failed = 0;
