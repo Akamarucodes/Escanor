@@ -759,3 +759,11 @@ measured: headless Chrome 1100x760, web build of main 5ad3236, one chat of 500 m
   CPU slowed 4x: open 495 to 607 ms; switch 64 to 82 ms; add one message 661 to 954 ms.
 note for A: adding a message redraws every message (that is the 4x cost). If slow machines matter, drawing only the new message would be the task; it needs msgs-ui.js and main.js.
 not verified: not measured in the desktop app (WebKit) or on a Mac; search box was empty.
+
+## p215b READY (take this INSTEAD of p215; for merging onto p219-train)
+branch: p215b-search-review   tip: 0fed16b90147806215e0ae7ed1b80695d3da8db6
+why: p215 (307ff55) conflicts with p219 in src/chats-ctl.js (two comment/export lines). p215b merges p219-train into it, resolved.
+one more fix, because P219 and the search meet: red ef2d6bb08b892e1dac32365352e3a037bcfb95e1, green 0fed16b90147806215e0ae7ed1b80695d3da8db6. A suggested title that arrived during a search did not change the list.
+at red:   node scripts/check-chats-ctl.mjs -> 1 check(s) failed      at green: all 129 checks passed
+gate: GATE PASSED: 122 steps (--js-only)
+checked together: p213 + p215b + p216 merge onto p219-train without conflict; merged tree: GATE PASSED: 122 steps (--js-only).
