@@ -1,5 +1,6 @@
 import { createChats } from '../src/chats-ctl.js';
 import { formatMessage } from '../src/attach.js';
+import { readFileSync } from 'node:fs';
 
 // Behaviour tests for the chat list controller (src/chats-ctl.js, P60): the saved chats and tabs at start, the history list on the
 // left (open, ask before deleting, delete), the tab bar on top (open, close, new), the new-chat lock, and the name a first message gives.
@@ -267,6 +268,7 @@ await check('startFresh(): while the app is busy an empty newest chat is not ope
 await check('after startFresh() the + button and the history list still add tabs next to the one tab (only the start closes tabs)', async () => {
   const t = setup(); await t.loaded();
   await t.ctl.startFresh(); await settle();
+  t.ctl.current().msgs.push({ r: 'u', t: 'hello' }); /* an empty chat would be opened again in place of a new one (P220) */
   fire(t.plusEl(), 'click'); await settle();
   const afterPlus = same(t.lastTabs(), { open: [100, 101], active: 101 });
   t.clickRow(3); await settle(); // rows are now: New chat 101, New chat 100, Third chat, Second chat, First chat
@@ -793,6 +795,110 @@ await check('P214: a changed search drops the "Delete this chat?" question', asy
 await check('P214: a new chat empties the search, so that the new chat is in the list', async () => {
   const t = await searching('notes'); await t.ctl.newChat(); await settle();
   return t.search.value === '' && same(t.titles(), ['New chat'].concat(ALL));
+});
+
+// ---- P220: New chat opens the newest chat again while it is still empty
+const emptyNewest = () => ({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [4], active: 4 });
+await check('P220: New chat opens the newest chat again while it is empty: no new one, it gets a tab, the screen and the cursor', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.ui.view = 'map';
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 0 && t.ctl.current().id === 5 && t.ui.view === 'chat' && same(t.lastTabs(), { open: [4, 5], active: 5 })
+    && same(t.titles(), ['New chat', 'Older']) && t.effects.includes('renderMessages:5') && t.effects.includes('focusInput') && t.ui.stops === 1;
+});
+await check('P220: pressing the + tab again and again adds no rows and no tabs', async () => {
+  const t = setup(); await t.loaded();
+  fire(t.plusEl(), 'click'); await settle(); fire(t.plusEl(), 'click'); await settle(); await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.titles().length === 4 && same(t.lastTabs(), { open: [1, 2, 3, 100], active: 100 });
+});
+await check('P220: New chat on the empty chat that is showing does not stop speech', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(5, 'New chat', []), chat(4, 'Older')], open: [5], active: 5 });
+  await t.ctl.newChat(); await settle();
+  return t.ui.stops === 0 && t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [5], active: 5 }) && t.effects.includes('focusInput');
+});
+await check('P220: once the newest chat has a message, New chat makes another', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); await t.ctl.newChat(); await settle();
+  t.ctl.current().msgs.push({ r: 'u', t: 'hello' });
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100;
+});
+await check('P220: an empty chat that is not the newest is left alone, and New chat makes one', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(6, 'Busy chat'), chat(5, 'New chat', [])], open: [6], active: 6 });
+  await t.ctl.newChat(); await settle();
+  return t.callsOf('create_chat').length === 1 && t.ctl.current().id === 100;
+});
+await check('P220: during an answer New chat does nothing, also with an empty chat to go to', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.ui.busy = true;
+  await t.ctl.newChat(); await settle();
+  return t.ctl.current().id === 4 && t.calls.length === 0 && t.effects.length === 0;
+});
+await check('P220: going to the empty chat empties the search, so that it is in the list', async () => {
+  const t = setup(); await t.loaded(emptyNewest()); t.search.value = 'older'; fire(t.search, 'input');
+  await t.ctl.newChat(); await settle();
+  return t.search.value === '' && same(t.titles(), ['New chat', 'Older']);
+});
+await check('P220: closing the only tab goes to the empty chat there already is', async () => {
+  const t = setup(); await t.loaded(emptyNewest());
+  t.clickX(0); await settle();
+  return t.callsOf('create_chat').length === 0 && same(t.lastTabs(), { open: [5], active: 5 }) && t.ui.stops === 1 && same(t.tabTitles(), ['New chat']);
+});
+
+// ---- P215: a search that is on while messages arrive or go, and the keyboard cursor when nothing is left
+const msgsOf = (t, id) => t.ctl.state().chats.find((c) => c.id === id).msgs;
+await check('P215: a reply that arrives during a search brings its chat into the list', async () => {
+  const t = await searching('monsoon');
+  const before = t.titles(); msgsOf(t, 3).push({ r: 'b', t: 'Best after the monsoon.' }); t.ctl.searchAgain();
+  return same(before, ['No chats match']) && same(t.titles(), ['Holiday plans']);
+});
+await check('P215: a chat that no longer holds the words leaves the list', async () => {
+  const t = await searching('western'); msgsOf(t, 3).splice(1, 1, { r: 'b', t: 'Try the coast.' }); t.ctl.searchAgain();
+  return same(t.titles(), ['No chats match']);
+});
+await check('P215: with the same chats still matching, or with no search, the rows are left alone', async () => {
+  const t = await searching('notes'); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain();
+  const same1 = t.rowEl(0) === row;
+  const plain = setup(); await plain.loaded(found()); const first = plain.rowEl(0); plain.ctl.searchAgain();
+  return same1 && plain.rowEl(0) === first;
+});
+await check('P215: the keyboard cursor stays on its chat when rows are added above it, on the button it was on', async () => {
+  const t = await searching('monsoon');
+  msgsOf(t, 1).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  t.ui.activeEl = t.rowEl(0).children[1]; msgsOf(t, 3).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  return same(t.titles(), ['Holiday plans', 'Notes']) && t.focused() === t.rowEl(1).children[1];
+});
+await check('P215: a "Delete this chat?" that stays in the list keeps its question and the cursor on Cancel', async () => {
+  const t = await searching('notes'); t.clickDel(0); t.ui.activeEl = t.confirmBtn('no');
+  msgsOf(t, 3).push({ r: 'b', t: 'see my notes' }); t.ctl.searchAgain();
+  return t.ctl.isConfirming() === true && t.focused() === t.confirmBtn('no') && t.titles().length === 2;
+});
+await check('P215: when the row under the cursor or under the question leaves the list, the cursor goes to the search box', async () => {
+  const t = await searching('western'); t.clickDel(0); t.ui.activeEl = t.confirmBtn('no');
+  msgsOf(t, 3).splice(1, 1); t.ctl.searchAgain();
+  return t.ctl.isConfirming() === false && t.focused() === t.search;
+});
+await check('P215: a cursor that is somewhere else is not taken', async () => {
+  const t = await searching('monsoon'); const n = t.focusLog.length; msgsOf(t, 3).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  return t.focusLog.length === n;
+});
+await check('P215: deleting the only chat found puts the keyboard cursor in the search box', async () => {
+  const t = await searching('notes'); t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.titles(), ['No chats match']) && t.focused() === t.search;
+});
+await check('P215: main.js searches again when a message is added or taken back, by a send or by Live', async () => {
+  const main = readFileSync('src/main.js', 'utf8');
+  return main.includes('setBusy: function (on) { busy = on; if (!on) chatsCtl.searchAgain(); },')
+    && main.includes('renderMessages: function () { renderMsgs(); chatsCtl.searchAgain(); },')
+    && main.includes('addMessage: function (chatId, msg) { liveChat.add(chatId, msg); chatsCtl.searchAgain(); },');
+});
+
+// ---- P215 with P219: a title that arrives while a search is on
+await check('P215: a suggested title that matches the search brings its chat into the list', async () => {
+  const t = setup({ hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat'), chat(2, 'Second chat')], open: [7, 2], active: 7 });
+  const c = t.ctl.state().chats[0];
+  t.ctl.autoTitle(c, 'can you help me sort out my week');
+  t.search.value = 'planner'; fire(t.search, 'input');
+  const before = t.titles();
+  t.ctl.polishTitle(c); await settle(); t.held.suggest_title.resolve('Planner'); await settle();
+  return same(before, ['No chats match']) && same(t.titles(), ['Planner']);
 });
 
 let failed = 0;
