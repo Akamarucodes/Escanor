@@ -273,7 +273,7 @@ import { createLiveChat } from "./live-chat.js";
   function closeEditor() { renderMsgs(); $("input").focus(); } /* the keyboard cursor goes back to the message box, not to the page */
   var sender = createSender({
     busy: function () { return busy; },
-    setBusy: function (on) { busy = on; },
+    setBusy: function (on) { busy = on; if (!on) chatsCtl.searchAgain(); },
     attach: attachCtl,
     view: function () { return view; },
     setView: function (v) { setView(v); },
@@ -282,7 +282,7 @@ import { createLiveChat } from "./live-chat.js";
     clearActivity: clearOrbActivity,
     stopSpeech: stopSpeech,
     cancelMic: function () { micCtl.cancel(); },
-    renderMessages: function () { renderMsgs(); },
+    renderMessages: function () { renderMsgs(); chatsCtl.searchAgain(); },
     invoke: function (c, a) { return T.invoke(c, a); },
     composer: { clear: function () { $("input").value = ""; $("input").style.height = "auto"; } },
     doc: document,
@@ -332,7 +332,7 @@ import { createLiveChat } from "./live-chat.js";
     /* Live redraws without Retry and Edit while it is on; they are added, not redrawn, so nothing on the page is lost (P190) */
     lock: function (on) { busy = on; var c = chatsCtl.current(); if (!on && c && c.msgs.some(function (m) { return m.r === "u"; }) && !$("msgs").querySelector(".msg-actions")) $("msgs").appendChild(actionRow(document, msgActions, c.msgs)); },
     chat: function () { return chatsCtl.current(); },
-    addMessage: function (chatId, msg) { liveChat.add(chatId, msg); },
+    addMessage: function (chatId, msg) { liveChat.add(chatId, msg); chatsCtl.searchAgain(); },
     autoTitle: function (c, text) { chatsCtl.autoTitle(c, text); },
     stopSpeech: stopSpeech,
     cancelMic: function () { micCtl.cancel(); },
