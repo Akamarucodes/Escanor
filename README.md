@@ -29,7 +29,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 
 | Feature | What you get |
 |---|---|
-| Chat | History and tabs, the Escanor orb, and a Skills map built from your saved analyses. Choose a node and press Delete this analysis to remove that saved analysis and its evidence file. |
+| Chat | History and tabs, a **Search chats** box that finds a chat by its title or by what was said (not by the text inside attached files), the Escanor orb, and a Skills map built from your saved analyses. Choose a node and press Delete this analysis to remove that saved analysis and its evidence file. |
 | Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude also has an optional Workspace ID field, needed only for a personal or service account key that is not tied to a workspace. Claude and OpenAI have not been tried with a working chat yet. |
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and, in the desktop app, saved with the chat on your Mac, so they show again when you open it; deleting the chat deletes them. Click a picture to see it large. The browser version does not save them. The newest picture in a chat is sent again with each later message in that chat. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |

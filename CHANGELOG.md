@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- **Search chats** above History: shows only the chats whose title, your messages or the replies hold what you type. Escape empties it.
 - Click a picture in a chat to see it large; click again or press Escape to close.
 - **Read aloud** beside Copy under a reply speaks that reply with your chosen voice, to its end; press it again to stop. It is shown when the voice is installed (not in the browser version).
 - Pictures you attach stay in the chat: the desktop app now saves them on your Mac and shows them when you open the chat again. Pictures attached before this were never saved, and their message now says so.
