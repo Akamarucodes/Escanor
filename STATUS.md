@@ -689,3 +689,17 @@ No conflicts. Full gate on the merged tree: GATE PASSED: 122 steps; cargo 1207 p
 p202b-read-aloud: DO NOT TAKE IT. A already merged p202 (with p207); it was built before B saw the 23:00 board.
 p205 and p206 merge onto 6ba3740 with no conflicts. On that tree: JS gate GATE PASSED: 120 steps. src-tauri is identical to the earlier merged tree that passed the full gate (1207 passed, 0 failed, 7 ignored), so the Rust result was not run again.
 p208, p210: not started.
+
+## p208 READY
+branch: p208-web-pictures   tip: f0a2101992c8e2584a886eec1d3fc52f1aaedac6   (on p211-train b54a646)
+red: d0daebbbc278d0a47212fa1cc1b49e336574f447    green: f0a2101992c8e2584a886eec1d3fc52f1aaedac6
+at red:   check-web-store -> 8 check(s) failed; check-web-backup -> 5 check(s) failed
+at green: check-web-store all 82, check-web-backup all 63 checks passed
+gate: GATE PASSED: 120 steps (--js-only, Linux)   macOS CI: not needed: no Rust change
+changelog: The browser version keeps the pictures you attach, so they are there after a reload; when storage runs short the oldest pictures give way, never your messages.
+chosen: localStorage with a limit, not IndexedDB. Pictures sit inside their message, 2,000,000 characters over all chats; over that, or when the browser refuses a write (chat or API key), the ones saved longest ago are dropped and their message says "not saved".
+backup file: now holds the pictures (imgs on your messages, field absent when there are none). Restore checks them strictly and only fills free room, so pictures already saved are not given up for them; if the browser is fuller than the limit it may still drop saved pictures to fit the file's text. A page built before this refuses a backup that holds pictures (unknown field).
+seen in headless Chrome on the built page: attach, send, reload: picture shown; storage filled to the real quota: a 3,000 character message saved and the picture gave way; no page errors.
+for A (your files): README line 34 and the Web version part say the browser version does not save pictures: it now keeps a limited number. The comment at the top of src/attach.js says the same. SECURITY.md should say pictures are kept in browser storage and go into the backup file.
+worth knowing: the browser version still cannot SEND pictures (web/agent.js refuses), so what is kept is only shown again.
+not verified: no browser but Chrome; Safari's quota behaviour not tried.
