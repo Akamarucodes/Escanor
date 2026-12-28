@@ -703,3 +703,11 @@ seen in headless Chrome on the built page: attach, send, reload: picture shown; 
 for A (your files): README line 34 and the Web version part say the browser version does not save pictures: it now keeps a limited number. The comment at the top of src/attach.js says the same. SECURITY.md should say pictures are kept in browser storage and go into the backup file.
 worth knowing: the browser version still cannot SEND pictures (web/agent.js refuses), so what is kept is only shown again.
 not verified: no browser but Chrome; Safari's quota behaviour not tried.
+
+## p210 READY (no findings, no branch)
+read: src/voice-ctl.js, src/speech-stream.js, where run-ctl/send-ctl/chats-ctl/live-ctl/mic-ctl stop or claim speech, and tts.rs stop / turn / wait / stale-audio removal.
+run: a random-order test of voice-ctl with a fake voice (4,000 runs, 160,000 steps, 6,545 play calls): no audio from a session that lost the speaker, no button left pressed. It does catch planted bugs (2,789 and 8,703 violations with two mutants). Script not committed.
+long reply: 50,000 characters split in under 16 ms in six shapes (English, Hindi, no spaces, one word a line, newlines, spaces), nothing lost, longest chunk 280 (under Rust's 1200 per chunk). Audio still queued is held and not removed as stale.
+pressed during a reply: the reading takes the speaker whether Speak replies is on or off; run-ctl claims speech at send time, so the reply cannot take it back later.
+not verified: never heard with Piper on a Mac.
+CORRECTION to my p202b note (and so to p213): a reply made only of code blocks is NOT silent; the splitter says "The code is shown on screen." What stays silent is text Rust finds nothing to say in (for example "---").
