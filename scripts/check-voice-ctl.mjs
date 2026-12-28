@@ -17,7 +17,7 @@ const JENNY = { id: 'jenny', name: 'Jenny', installed: true, selected: false, cr
 
 // A fake app: `script` maps a command name to a value, or to a function (args) => value; an Error value is a failure.
 function setup(script, o = {}) {
-  const calls = [], logs = [], renders = [], credits = [], speakErrors = [], writes = [], readings = [], canSpeak = [];
+  const calls = [], logs = [], renders = [], credits = [], speakErrors = [], writes = [], readings = [], canSpeak = [], nothing = [];
   const invoke = (cmd, args) => {
     calls.push(args === undefined ? [cmd] : [cmd, args]);
     const s = script[cmd];
@@ -38,11 +38,12 @@ function setup(script, o = {}) {
     onSpeakError: (m) => speakErrors.push(m),
     onReading: () => readings.push(ctl.reading()),
     onCanSpeak: (yes) => canSpeak.push(yes),
+    onNothingToRead: () => nothing.push(true),
     master: () => o.master === true
   });
   const last = () => renders[renders.length - 1];
   const names = () => calls.map((c) => c[0]);
-  return { ctl, calls, logs, renders, credits, speakErrors, writes, readings, canSpeak, last, names };
+  return { ctl, calls, logs, renders, credits, speakErrors, writes, readings, canSpeak, nothing, last, names };
 }
 const base = { list_voices: [ALBA, JENNY], stop_speaking: null, set_voice_choice: null, speak: { spoken: true, credit: 'Alba by X' } };
 
@@ -330,6 +331,31 @@ await check('P207: a reply spoken by "Speak replies" still stops at 1200 charact
   const t = streaming(); const v = t.ctl.begin({}); v.push(LONG_REPLY); v.end(); await settle();
   const said = await playOut(t);
   return said.length <= 1200 + t.synths.length && said.length > 900;
+});
+
+// ---- P213: a reading in which nothing is spoken says so
+const RULE = { r: 'b', t: '---' };
+await check('P213: Read aloud on a reply the voice finds nothing to say in says so, once', async () => {
+  const t = streaming({ off: true }); t.ctl.readAloud(RULE, RULE.t, null); await settle(); await t.made(0, { spoken: false });
+  return t.nothing.length === 1 && t.ctl.reading() === null && t.plays.length === 0 && t.speakErrors.length === 0;
+});
+await check('P213: a reply that gives no piece to hand to the voice at all says so too', async () => {
+  const t = streaming({ off: true }); const m = { r: 'b', t: '\n\n' }; t.ctl.readAloud(m, m.t, null); await settle();
+  return t.synths.length === 0 && t.nothing.length === 1 && t.ctl.reading() === null;
+});
+await check('P213: nothing is said about it when any piece of the reply was spoken', async () => {
+  const t = streaming({ off: true }); t.ctl.readAloud(M1, M1.t, null); await settle(); await t.made(0); await t.made(1, { spoken: false }); await t.played(0);
+  return t.synths.length === 2 && t.ctl.reading() === null && t.nothing.length === 0;
+});
+await check('P213: a reading that was stopped, replaced or failed does not say there was nothing to read', async () => {
+  const stopped = streaming(); stopped.ctl.readAloud(RULE, RULE.t, null); await settle(); stopped.ctl.stop(); await settle(); await stopped.made(0, { spoken: false });
+  const taken = streaming(); taken.ctl.readAloud(RULE, RULE.t, null); await settle(); taken.ctl.begin({}); await settle(); await taken.made(0, { spoken: false });
+  const bad = setup({ ...base, synthesize_chunk: new Error('no piper') }); bad.ctl.readAloud(RULE, RULE.t, null); await settle();
+  return stopped.nothing.length === 0 && taken.nothing.length === 0 && bad.nothing.length === 0;
+});
+await check('P213: a reply spoken by "Speak replies" says nothing about having nothing to read', async () => {
+  const t = streaming(); const v = t.ctl.begin({}); v.push(RULE.t); v.end(); await settle(); await t.made(0, { spoken: false });
+  return t.synths.length === 1 && t.nothing.length === 0;
 });
 
 let failed = 0;
