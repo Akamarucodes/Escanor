@@ -35,7 +35,7 @@
       </div>
       <div class="scroll" id="scroll">
         <div class="hero">
-          <h1>What do you want to take apart today?</h1>
+          <h1 id="welcome">What do you want to take apart today?</h1>
           <p>Point me at an app, a binary or a feature you like. I study it with REA, show the evidence, then build something similar.</p>
           <div class="chips" id="chips">
             <button class="chip" type="button">Analyze an app folder with REA</button>
@@ -86,7 +86,7 @@
     <h3>Voice</h3>
     <div class="voicebox" id="voiceBox"></div>
     <h3>Personality</h3>
-    <div class="personabox"><label class="persona-row"><input type="checkbox" id="personaMaster"> Address me as master</label></div>
+    <div class="personabox"><label class="persona-row">Your name <input type="text" id="userName" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Shown on a new chat"></label><label class="persona-row"><input type="checkbox" id="personaMaster"> Address me as master</label></div>
     <h3>Permissions</h3>
     <div id="permBox"></div>
     <h3>Voice setup</h3>

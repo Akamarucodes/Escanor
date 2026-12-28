@@ -1,6 +1,7 @@
 import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
 import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
+import { createWelcome } from "./welcome.js";
 import { renderMarkdown } from "./markdown.js";
 import { createLinkCopy } from "./link-ctl.js";
 import { renderOverlay } from "./overlay.js";
@@ -139,12 +140,17 @@ import { createLiveChat } from "./live-chat.js";
     return createApprovalCard({ req: req, doc: document, invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); }, focusInput: function () { $("input").focus(); } });
   }
   function evidenceEl(ev) { return evidenceCard(document, ev); }
+  /* The opening line of an empty chat: the logic is in welcome.js. */
+  function pageStorage() { try { return window.localStorage; } catch (e) { return null; } }
+  var welcome = createWelcome({ el: $("welcome"), storage: pageStorage(), now: function () { return new Date(); }, random: Math.random, master: function () { return $("personaMaster").checked; } });
+  function redrawWelcome() { var c = chatsCtl.current(); if (c && !c.msgs.length) welcome.show(c.id); }
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
     drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true, tools: msgTools });
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
+    if (!c.msgs.length) welcome.show(c.id);
   }
   function setView(v) {
     view = v;
@@ -360,6 +366,9 @@ import { createLiveChat } from "./live-chat.js";
     tell: function (text) { var box = $("personaMaster").closest(".personabox"), n = box.querySelector(".kp-error") || box.appendChild(document.createElement("div")); n.className = "kp-error"; n.setAttribute("role", "alert"); n.textContent = text; }
   });
   $("personaMaster").addEventListener("change", function (ev) { personaCtl.change(ev.target.checked === true); });
+  $("personaMaster").addEventListener("change", function () { redrawWelcome(); });
+  $("userName").value = welcome.name();
+  $("userName").addEventListener("input", function () { welcome.setName($("userName").value); });
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget, onBackdrop: closeSettings });
@@ -412,4 +421,5 @@ import { createLiveChat } from "./live-chat.js";
   loopCtl.start();
   loadVoices();
   chatsCtl.load().then(function () { return chatsCtl.startFresh(); });
+  personaCtl.load().then(redrawWelcome);
 })();
