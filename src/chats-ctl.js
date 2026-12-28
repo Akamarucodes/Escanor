@@ -164,8 +164,17 @@ export function createChats(o) {
       o.setBusy(false); clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
   }
-  /* the + button passes its click event: it must not be taken for onlyTab */
-  function newChat() { return makeChat(false); }
+  /* New chat: the + tab and the button. P220: while the newest chat is still empty it is opened again, so empty chats do not pile up. The + button
+     passes its click event: it must not be taken for onlyTab. */
+  function newChat() {
+    if (o.busy()) return;
+    var newest = chats[0];
+    if (!newest || newest.msgs.length) return makeChat(false);
+    if (newest.id !== active) o.stopSpeech();
+    if (open.indexOf(newest.id) < 0) open.push(newest.id);
+    active = newest.id;
+    clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
+  }
 
   function saveTitle(c) { o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); }); }
 
