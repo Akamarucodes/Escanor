@@ -739,6 +739,14 @@ await check('P214: Cancel on a found chat puts the keyboard cursor back on its r
   const t = await searching('notes'); t.clickDel(0); fire(t.confirmBtn('no'), 'click');
   return t.focused() === t.rowEl(0).children[1];
 });
+await check('P214: with several chats found, the cursor stays on the found row, not on its place among all the chats', async () => {
+  const t = await searching('this');
+  const both = same(t.titles(), ['Rust borrow error', 'Notes']);
+  t.clickDel(0); const asked = t.focused() === t.confirmBtn('no');
+  fire(t.confirmBtn('no'), 'click'); const back = t.focused() === t.rowEl(0).children[1];
+  t.clickDel(0); t.ctl.cancelConfirm(); const escaped = t.focused() === t.rowEl(0).children[1];
+  return both && asked && back && escaped;
+});
 await check('P214: a changed search drops the "Delete this chat?" question', async () => {
   const t = await searching('notes'); t.clickDel(0); t.search.value = 'note'; fire(t.search, 'input');
   return t.ctl.isConfirming() === false && same(t.titles(), ['Notes']);
