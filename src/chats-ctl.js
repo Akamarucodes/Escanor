@@ -21,7 +21,7 @@
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
 import { splitMessage } from "./attach.js";
-import { draftTitle, cleanTitle, TITLE_TEXT_CHARS } from "./title.js";
+import { draftTitle, cleanTitle, firstChars, TITLE_TEXT_CHARS } from "./title.js";
 
 export function createChats(o) {
   var chats = [];
@@ -173,7 +173,7 @@ export function createChats(o) {
   function autoTitle(c, text) {
     if (c.title !== "New chat") return;
     c.title = draftTitle(text) || text;
-    c.ask = { text: String(text).slice(0, TITLE_TEXT_CHARS), was: c.title };
+    c.ask = { text: firstChars(text, TITLE_TEXT_CHARS), was: c.title };
     renderRail(); renderTabs();
     saveTitle(c);
   }
