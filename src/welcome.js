@@ -64,3 +64,5 @@ export function createWelcome(o) {
     setName: function (value) { name = cleanName(value); write(NAME_KEY, name); render(); }
   };
 }
+
+export function lineFor() { return ""; }

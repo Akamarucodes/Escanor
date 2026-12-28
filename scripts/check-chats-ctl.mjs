@@ -76,6 +76,7 @@ function setup(opts = {}) {
   let ctl = null;
   ctl = createChats({
     search,
+    now: opts.now,
     invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; }, body }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
@@ -903,6 +904,75 @@ await check('P215: a suggested title that matches the search brings its chat int
   const before = t.titles();
   t.ctl.polishTitle(c); await settle(); t.held.suggest_title.resolve('Planner'); await settle();
   return same(before, ['No chats match']) && same(t.titles(), ['Planner']);
+});
+
+// ---- P223: a greeting names nothing, and old names made from one are made again at start
+await check('P223: a greeting as the first message gives "Short chat" and asks no model for a title', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(7, 'New chat', [])], open: [7], active: 7 });
+  const c = t.ctl.state().chats[0];
+  t.ctl.autoTitle(c, 'Hello.'); t.ctl.polishTitle(c); await settle();
+  return c.title === 'Short chat' && t.callsOf('suggest_title').length === 0 && same(t.callsOf('rename_chat'), [['rename_chat', { id: 7, title: 'Short chat' }]]);
+});
+await check('P223: the first real message after a greeting names the chat, and only then the model is asked', async () => {
+  const t = setup(); await t.loaded({ chats: [chat(7, 'New chat', [])], open: [7], active: 7 });
+  const c = t.ctl.state().chats[0];
+  t.ctl.autoTitle(c, 'hi'); t.ctl.autoTitle(c, 'ok'); t.ctl.autoTitle(c, 'can you fix my code'); t.ctl.polishTitle(c); await settle();
+  return c.title === 'Fix my code' && t.callsOf('rename_chat').length === 2 && same(t.callsOf('suggest_title'), [['suggest_title', { text: 'can you fix my code' }]]);
+});
+await check('P223: load() renames a chat that was named after a greeting, saves it, and leaves the others alone', async () => {
+  const t = setup({ state: { chats: [chat(3, 'Hello.', [{ r: 'u', t: 'Hello.' }, { r: 'b', t: 'Hi' }, { r: 'u', t: 'what is DNS' }]), chat(2, 'whay', [{ r: 'u', t: 'whay' }]), chat(1, 'My notes')], open: [1], active: 1 } });
+  await t.ctl.load(); await settle();
+  return same(t.titles(), ['What is DNS', 'Short chat', 'My notes']) && same(t.callsOf('rename_chat'), [['rename_chat', { id: 3, title: 'What is DNS' }], ['rename_chat', { id: 2, title: 'Short chat' }]]);
+});
+
+// ---- P224: rename a chat
+const clock = () => { let t = 1000; const f = () => t; f.go = (ms) => { t += ms; }; return f; };
+const renaming = async (opts) => { const t = setup(Object.assign({ now: clock() }, opts)); await t.loaded(); return t; };
+const box = (t, i) => t.rowEl(i).children[0];
+const typeName = (t, i, value) => { const f = box(t, i); f.value = value; fire(f, 'input'); return f; };
+const twice = (t, i) => { t.clickRow(i); t.clickRow(i); };
+await check('P224: a second click on a row within half a second turns it into a box that holds the name', async () => {
+  const t = await renaming(); twice(t, 0);
+  return box(t, 0).tag === 'input' && box(t, 0).value === 'Third chat' && box(t, 0).getAttribute('aria-label') === 'Chat name' && t.focused() === box(t, 0);
+});
+await check('P224: two slow clicks, or two different rows, only open the chats', async () => {
+  const now = clock(); const t = setup({ now }); await t.loaded();
+  t.clickRow(0); now.go(600); t.clickRow(0); t.clickRow(1); t.clickRow(2);
+  return [0, 1, 2].every((i) => box(t, i).tag === 'button');
+});
+await check('P224: two key presses on a row do not start a rename; F2 does', async () => {
+  const t = await renaming();
+  fire(box(t, 0), 'click', { detail: 0 }); fire(box(t, 0), 'click', { detail: 0 });
+  const before = box(t, 0).tag; const ev = fire(box(t, 1), 'keydown', { key: 'F2' });
+  return before === 'button' && ev.defaultPrevented && box(t, 1).tag === 'input' && box(t, 1).value === 'Second chat';
+});
+await check('P224: Enter saves the new name on the row, on its tab and in the app', async () => {
+  const t = await renaming(); twice(t, 0); fire(typeName(t, 0, '  Trip   to Goa '), 'keydown', { key: 'Enter' }); await settle();
+  return same(t.titles(), ['Trip to Goa', 'Second chat', 'First chat']) && t.tabTitles().includes('Trip to Goa') && same(t.callsOf('rename_chat'), [['rename_chat', { id: 3, title: 'Trip to Goa' }]]);
+});
+await check('P224: Escape keeps the old name and does not reach the page', async () => {
+  const t = await renaming(); twice(t, 0); const ev = fire(typeName(t, 0, 'Other'), 'keydown', { key: 'Escape' });
+  return ev.stopped && same(t.titles(), ['Third chat', 'Second chat', 'First chat']) && t.callsOf('rename_chat').length === 0;
+});
+await check('P224: leaving the box saves; an empty name saves nothing', async () => {
+  const t = await renaming(); twice(t, 0); fire(typeName(t, 0, 'Goa'), 'blur'); await settle();
+  twice(t, 1); fire(typeName(t, 1, '   '), 'blur'); await settle();
+  return same(t.titles(), ['Goa', 'Second chat', 'First chat']) && t.callsOf('rename_chat').length === 1;
+});
+await check('P224: leaving the box changes only that row, so the row that was clicked next is still there', async () => {
+  const t = await renaming(); twice(t, 0); const other = t.rowEl(1); fire(typeName(t, 0, 'Goa'), 'blur');
+  return t.rowEl(1) === other;
+});
+await check('P224: the list being drawn again keeps the box and what was typed', async () => {
+  const t = await renaming(); twice(t, 0); typeName(t, 0, 'Half typ'); t.ctl.renderRail();
+  return box(t, 0).tag === 'input' && box(t, 0).value === 'Half typ' && t.callsOf('rename_chat').length === 0;
+});
+await check('P224: a suggested title that arrives later does not replace a name typed by hand', async () => {
+  const t = setup({ now: clock(), hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat', [])], open: [7], active: 7 });
+  const c = t.ctl.state().chats[0];
+  t.ctl.autoTitle(c, 'plan my week'); t.ctl.polishTitle(c); await settle();
+  twice(t, 0); fire(typeName(t, 0, 'Mine'), 'keydown', { key: 'Enter' }); t.held.suggest_title.resolve('Week Plan'); await settle();
+  return c.title === 'Mine';
 });
 
 let failed = 0;

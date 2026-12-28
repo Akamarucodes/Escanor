@@ -53,3 +53,7 @@ export function cleanTitle(raw) {
   if (title.length > REFUSE_CHARS || title.split(" ").length > REFUSE_WORDS) return "";
   return cut(title, SUGGESTED_MAX);
 }
+
+export const SHORT_CHAT = "";
+export function isSmallTalk() { return null; }
+export function tidyTitle() { return null; }

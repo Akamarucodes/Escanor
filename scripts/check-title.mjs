@@ -1,7 +1,7 @@
 // Chat titles (P219): the tidy title a first message gives at once, the cleaning of the title a model suggests afterwards, and the wiring of that request
 // in the desktop app and in the browser version.
 import { readFileSync } from 'node:fs';
-import { draftTitle, cleanTitle, TITLE_TEXT_CHARS } from '../src/title.js';
+import { draftTitle, cleanTitle, TITLE_TEXT_CHARS, isSmallTalk, tidyTitle, SHORT_CHAT } from '../src/title.js';
 
 let failed = 0, ran = 0;
 function check(name, fn) {
@@ -39,6 +39,17 @@ check('clean: an answer instead of a title is refused', () => cleanTitle('Sure, 
 check('clean: a long title is cut to 40', () => { const t = cleanTitle('Understanding Asynchronous Programming Patterns Deeply'); return t.length <= 41 && t.endsWith('…'); });
 check('clean: nothing, or something that is not text, gives nothing', () => ['', '  ', '""', null, undefined, 42, {}].every((v) => cleanTitle(v) === ''));
 check('the text sent for a title stays under the length that counts as a hard task', () => TITLE_TEXT_CHARS === 400);
+
+check('small talk names nothing: greetings, thanks and one word noises in any case and with any punctuation', () => SHORT_CHAT === 'Short chat' &&
+  ['hello', "hello'", 'Hello.', 'hi!!', 'Hey there', 'hey Escanor', 'whay', '¿Qué?', 'ok', 'thanks', 'Thank you.', 'good morning', 'Hello, how are you?', 'test'].every((t) => isSmallTalk(t) === true));
+check('small talk: a real request is not small talk, and neither is nothing at all', () =>
+  ['hello.c does not compile', 'hi, fix my code', 'What character is this', 'help', 'git', 'how are you built', 'I am doing great, thanks for asking me', '', '   ', '...'].every((t) => isSmallTalk(t) === false));
+check('tidy: a name made from a greeting is made again from the first real message', () => tidyTitle('Hello.', ['Hello.', 'write a small test file and run it']) === 'Write a small test file and…');
+check('tidy: with nothing but small talk the chat is called "Short chat"', () => [["hello'", ["hello'"]], ['whay', ['whay']], ['¿Qué?', ['¿Qué?', 'ok']]].every(([t, asked]) => tidyTitle(t, asked) === 'Short chat'));
+check('tidy: a name cut the old way is cut at a word', () => { const q = 'write a small test file and run it'; return tidyTitle(q.slice(0, 30) + '…', [q]) === 'Write a small test file and…'; });
+check('tidy: a name the app did not make from the first message is left alone', () =>
+  tidyTitle('Weekly Study Plan', ['make a study plan for this week']) === '' && tidyTitle('My notes', ['hello']) === '' && tidyTitle('Hello', ['what is DNS', 'Hello']) === '' && tidyTitle('New chat', []) === '');
+check('tidy: a good name, and a second run over a tidied chat, change nothing', () => tidyTitle('What character is this', ['What character is this']) === '' && tidyTitle('Short chat', ['hello']) === '' && tidyTitle('Fix my code', ['hi', 'fix my code']) === '');
 
 const rust = readFileSync(new URL('../src-tauri/src/backend.rs', import.meta.url), 'utf8');
 const lib = readFileSync(new URL('../src-tauri/src/lib.rs', import.meta.url), 'utf8');
