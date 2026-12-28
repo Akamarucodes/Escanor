@@ -11,6 +11,7 @@
 import { chatAgent } from "./agent.js";
 import { providerById } from "./providers.js";
 import { TITLE_PROMPT } from "./chat.js";
+import { withPictures } from "./backup.js";
 
 function unavailable(name) { return name + " is not available in the browser version of Escanor."; }
 
@@ -33,7 +34,7 @@ export function createShim(o) {
     moved.set(asked, to);
     if (seen.has(from)) seen.set(to, seen.get(from).slice());
   }
-  function asSaved(m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }
+  function asSaved(m) { return withPictures({ r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }, m); }
 
   function refused(name) { return function () { throw unavailable(name); }; }
 

@@ -1,19 +1,25 @@
 /* Store for the web version (P83): the chats, the open tabs and the settings of the browser build, kept in localStorage. The desktop app keeps them in
    SQLite (src-tauri/src/store.rs); the window code was written against those answers, so this store gives the same shapes:
-     loadState()  { chats: newest first, each { id, title, msgs: oldest first, each { r, t, steps, ev } }, open: [ids], active: id | null }
+     loadState()  { chats: newest first, each { id, title, msgs: oldest first, each { r, t, steps, ev, imgs? } }, open: [ids], active: id | null }
      ids are whole numbers that are never used again, a deleted chat leaves the open tabs, "master" is off until it is switched on (as in the desktop app).
    What a browser needs on top of that:
    - Nothing is cached. Every call reads the data again, so two tabs of the page share one set of chats.
    - A change is made on a fresh copy and written once; if the browser refuses the write (storage full, blocked) the call throws and nothing has changed.
    - Damaged data, or data written by a newer version, is refused and left exactly as it is: it is never overwritten by an empty store.
    - API keys live under their own storage entries (one per provider), never inside the chat data.
+   - Attached pictures are kept inside their message (P208), at most PICTURE_BUDGET_CHARS over all chats, and they give way to everything else: over that
+     limit, or when the browser refuses a write, the pictures saved longest ago are dropped (their messages stay, and the window says "not saved").
+     localStorage is kept and not IndexedDB: the browser version cannot send pictures, so they are only shown again, and one synchronous write stays.
    createWebStore({ storage }): storage has getItem, setItem and removeItem like window.localStorage. Every method is synchronous and throws an Error with a
    readable message on failure; web/shim.js turns that into the rejected promise the window code expects. */
 
+import { withPictures } from "./backup.js";
 import { PROVIDERS, providerById, providerOrDefault, workspaceIdOffered, cleanWorkspaceId, cleanKey, missingKeyMessage, providerViews, workspaceView, DEFAULT_PROVIDER_ID } from "./providers.js";
 
 export const DATA_KEY = "escanor.web.data";
 export const SCHEMA_VERSION = 1;
+/* about 2 of the roughly 5 million characters a browser gives a site; more than the two largest pictures of one message (700,000 each) */
+export const PICTURE_BUDGET_CHARS = 2000000;
 export function keyStorageKey(providerId) { return "escanor.web.key." + providerId; }
 
 function reason(e) { return e && typeof e.message === "string" && e.message !== "" ? e.message : String(e); }
@@ -22,7 +28,21 @@ function isText(v) { return typeof v === "string"; }
 function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
 
 function isMessage(m) { return isObject(m) && isText(m.r) && isText(m.t) && Array.isArray(m.steps) && m.steps.every(isText); }
-function savedMessage(m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }
+function savedMessage(m) { return withPictures({ r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }, m); }
+/* numbers the pictures in the order they were saved (picNo), so that the oldest can be told apart across chats */
+function stamp(data, m) {
+  if (m.imgs) { data.meta.pictures = (isId(data.meta.pictures) ? data.meta.pictures : 0) + 1; m.picNo = data.meta.pictures; }
+  return m;
+}
+function pictureChars(m) { return Array.isArray(m.imgs) ? m.imgs.reduce(function (sum, p) { return sum + (p && isText(p.dataUrl) ? p.dataUrl.length : 0); }, 0) : 0; }
+/* the messages that hold pictures, the ones saved longest ago first */
+function pictured(data) {
+  var list = [];
+  data.chats.forEach(function (c) { c.msgs.forEach(function (m) { if (Array.isArray(m.imgs)) list.push(m); }); });
+  return list.sort(function (a, b) { return (isId(a.picNo) ? a.picNo : 0) - (isId(b.picNo) ? b.picNo : 0); });
+}
+function totalPictureChars(data) { return pictured(data).reduce(function (sum, m) { return sum + pictureChars(m); }, 0); }
+function dropPictures(m) { delete m.imgs; delete m.picNo; }
 /* whether `text` holds any 8 characters in a row of `key` */
 function sharesPiece(text, key) {
   for (var i = 0; i + 8 <= key.length; i++) if (text.indexOf(key.slice(i, i + 8)) !== -1) return true;
@@ -73,7 +93,29 @@ export function createWebStore(opts) {
     try { data = JSON.parse(raw); } catch (e) { throw unreadable(reason(e)); }
     return checkShape(data);
   }
-  function write(data) { writeRaw(DATA_KEY, JSON.stringify(data)); }
+  function writeData(data) { writeRaw(DATA_KEY, JSON.stringify(data)); }
+  function fits(data) { try { writeData(data); return true; } catch (e) { return false; } }
+  /* Writes the chats, giving up pictures (oldest first) when they are over the limit or the browser refuses the write. When it cannot be written even
+     without any picture, it throws and the stored data is as it was: each write is all or nothing. */
+  function write(data) {
+    var list = pictured(data), total = totalPictureChars(data);
+    while (total > PICTURE_BUDGET_CHARS && list.length) { var old = list.shift(); total -= pictureChars(old); dropPictures(old); }
+    var dropped = [];
+    for (;;) {
+      try { writeData(data); break; } catch (e) {
+        var m = list.shift();
+        if (!m) throw e;
+        dropped.push({ m: m, imgs: m.imgs, picNo: m.picNo });
+        dropPictures(m);
+      }
+    }
+    /* A picture too large to fit at all has cost the older ones by now: they are put back, newest first, wherever they still fit. */
+    for (var i = dropped.length - 2; i >= 0; i--) {
+      var d = dropped[i];
+      d.m.imgs = d.imgs; d.m.picNo = d.picNo;
+      if (!fits(data)) dropPictures(d.m);
+    }
+  }
 
   function chatOf(data, id) {
     return data.chats.filter(function (c) { return c.id === id; })[0];
@@ -86,7 +128,7 @@ export function createWebStore(opts) {
   function loadState() {
     var data = read(), t = tabs(data.meta);
     var chats = data.chats.slice().sort(function (a, b) { return b.id - a.id; }).map(function (c) {
-      return { id: c.id, title: c.title, msgs: c.msgs.map(function (m) { return { r: m.r, t: m.t, steps: m.steps.slice(), ev: m.ev === undefined ? null : m.ev }; }) };
+      return { id: c.id, title: c.title, msgs: c.msgs.map(function (m) { return savedMessage(m); }) };
     });
     return { chats: chats, open: t.open.slice(), active: t.active };
   }
@@ -107,7 +149,7 @@ export function createWebStore(opts) {
     var same = known === null ? chat.msgs.length === seen
       : chat.msgs.length === known.length && known.every(function (m, i) { return chat.msgs[i].r === m.r && chat.msgs[i].t === m.t; });
     if (same) return chat;
-    var copy = { id: data.nextId, title: chat.title, msgs: known === null ? chat.msgs.slice(0, seen) : known.map(savedMessage) };
+    var copy = { id: data.nextId, title: chat.title, msgs: (known === null ? chat.msgs.slice(0, seen) : known).map(function (m) { return stamp(data, savedMessage(m)); }) };
     data.nextId += 1;
     data.chats.push(copy);
     return copy;
@@ -129,7 +171,7 @@ export function createWebStore(opts) {
     var data = read(), chat = chatOf(data, chatId);
     if (!chat) throw new Error("There is no chat with id " + String(chatId).slice(0, 40) + " to save the message in.");
     chat = ownChat(data, chat, seen);
-    chat.msgs.push(savedMessage(msg));
+    chat.msgs.push(stamp(data, savedMessage(msg)));
     write(data);
     return chat.id;
   }
@@ -148,7 +190,7 @@ export function createWebStore(opts) {
     if (count !== undefined && chat.msgs.length !== count) throw new Error("The saved chat does not match the one on screen, so nothing was changed.");
     if (msg.r !== "u" && chat.msgs.length - at > 2) throw new Error("There is more than one reply after this question, so nothing was changed.");
     chat.msgs.length = msg.r === "u" ? at : at + 1;
-    chat.msgs.push(savedMessage(msg));
+    chat.msgs.push(stamp(data, savedMessage(msg)));
     write(data);
     return { id: chat.id, count: chat.msgs.length };
   }
@@ -182,7 +224,7 @@ export function createWebStore(opts) {
     var chats = loadState().chats;
     chats.forEach(function (c) {
       var texts = [c.title];
-      c.msgs.forEach(function (m) { texts.push.apply(texts, [m.t].concat(m.steps)); });
+      c.msgs.forEach(function (m) { texts.push.apply(texts, [m.t].concat(m.steps, (m.imgs || []).map(function (p) { return p.name; }))); });
       keys.forEach(function (key) {
         if (!texts.some(function (t) { return t.indexOf(key) !== -1; })) return;
         /* against every saved key: a title can hold part of another one than the key that was found */
@@ -200,14 +242,29 @@ export function createWebStore(opts) {
       return { title: c.title, msgs: c.msgs.map(savedMessage) };
     });
     if (chats.length === 0) return { chats: 0, messages: 0 };
-    var data = read(), messages = 0;
+    var data = read(), messages = 0, left = 0, taken = [];
+    /* pictures of the file only take the room that is free, the newest first: what is saved already is not given up for them */
+    var room = PICTURE_BUDGET_CHARS - totalPictureChars(data);
+    chats.forEach(function (c) {
+      for (var j = c.msgs.length - 1; j >= 0; j--) {
+        var m = c.msgs[j], size = pictureChars(m);
+        if (size > room) { left += m.imgs.length; dropPictures(m); }
+        else if (size) { room -= size; taken.push(m); }
+      }
+    });
     for (var i = chats.length - 1; i >= 0; i--) {
-      data.chats.push({ id: data.nextId, title: chats[i].title, msgs: chats[i].msgs });
+      data.chats.push({ id: data.nextId, title: chats[i].title, msgs: chats[i].msgs.map(function (m) { return stamp(data, m); }) });
       data.nextId += 1;
       messages += chats[i].msgs.length;
     }
-    write(data);
-    return { chats: chats.length, messages: messages };
+    /* a browser with less room than the limit: the file's pictures go before any that were there */
+    if (!taken.length || !fits(data)) {
+      taken.forEach(function (m) { left += m.imgs.length; dropPictures(m); });
+      write(data);
+    }
+    var added = { chats: chats.length, messages: messages };
+    if (left) added.left = left;
+    return added;
   }
 
   /* ---- settings ---- */
@@ -244,7 +301,18 @@ export function createWebStore(opts) {
   }
   function saveKey(providerId, raw) {
     var id = providerById(providerId).id, key = cleanKey(raw);
-    writeRaw(keyStorageKey(id), key);
+    for (;;) {
+      try { writeRaw(keyStorageKey(id), key); return; } catch (e) { if (!dropOldestPicture()) throw e; }
+    }
+  }
+  /* makes room for something that is not a chat: false when there is no picture to give up, or nothing can be written */
+  function dropOldestPicture() {
+    var data;
+    try { data = read(); } catch (e) { return false; }
+    var oldest = pictured(data)[0];
+    if (!oldest) return false;
+    dropPictures(oldest);
+    return fits(data);
   }
   function removeKey(providerId) {
     var id = providerById(providerId).id;

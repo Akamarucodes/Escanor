@@ -1,5 +1,6 @@
 /* Backup and restore of the chats of the web version (p136): the pure part, with no page and no storage. The file is
-   { app: "escanor-web-chats", version: 1, chats: [{ id, title, msgs: [{ r, t, steps, ev }] }] } and holds nothing else. Reading it is strict: a size
+   { app: "escanor-web-chats", version: 1, chats: [{ id, title, msgs: [{ r, t, steps, ev, imgs? }] }] } and holds nothing else; imgs (P208) is only on a
+   message of yours that has pictures, each { name, dataUrl }. Reading it is strict: a size
    limit, known fields only at every level, and every value built fresh, so nothing else from the file reaches the store. A refusal says where and why and
    never repeats what the file holds (an unknown field's name is shown, cut short). web/store.js exports and adds the chats, web/boot.js has the buttons. */
 
@@ -10,12 +11,26 @@ export const LIMITS = { chats: 10000, msgsPerChat: 20000, steps: 100, stepChars:
 
 const TOP_FIELDS = ["app", "version", "chats"];
 const CHAT_FIELDS = ["id", "title", "msgs"];
-const MSG_FIELDS = ["r", "t", "steps", "ev"];
+const MSG_FIELDS = ["r", "t", "steps", "ev", "imgs"];
+const PICTURE_FIELDS = ["name", "dataUrl"];
 const CUTS = ["failed", "stopped"];
 
 function isObject(v) { return typeof v === "object" && v !== null && !Array.isArray(v); }
 function two(n) { return (n < 10 ? "0" : "") + n; }
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+
+/* A picture as the page makes one (src/attach.js): the data itself, never an address to fetch, of a picture type, and not too big. */
+export const MAX_PICTURES = 2, MAX_PICTURE_CHARS = 700000, MAX_PICTURE_NAME_CHARS = 300;
+const PICTURE_DATA = /^data:image\/(jpeg|png|webp|gif);base64,[A-Za-z0-9+\/]*={0,2}$/;
+function isPicture(p) { return isObject(p) && typeof p.name === "string" && typeof p.dataUrl === "string" && p.dataUrl.length <= MAX_PICTURE_CHARS && PICTURE_DATA.test(p.dataUrl); }
+
+/* Gives `out` the pictures of message `m` that may be kept; no imgs field when there are none, so a message without pictures looks as before. */
+export function withPictures(out, m) {
+  if (m.r !== "u" || !Array.isArray(m.imgs)) return out;
+  var list = m.imgs.filter(isPicture).slice(0, MAX_PICTURES).map(function (p) { return { name: p.name.slice(0, MAX_PICTURE_NAME_CHARS), dataUrl: p.dataUrl }; });
+  if (list.length) out.imgs = list;
+  return out;
+}
 
 export function backupFileName(date) {
   return "escanor-web-chats-" + date.getFullYear() + "-" + two(date.getMonth() + 1) + "-" + two(date.getDate()) + ".json";
@@ -47,7 +62,14 @@ function readMessage(m, number, chatNumber) {
   if (!Array.isArray(m.steps) || !m.steps.every(function (s) { return typeof s === "string"; })) throw new Error(damaged + "its steps are not a list of text.");
   if (m.steps.length > LIMITS.steps) throw new Error(name + " has too many steps (more than " + LIMITS.steps + ").");
   if (m.steps.some(function (s) { return s.length > LIMITS.stepChars; })) throw new Error(name + " has a step that is too long (more than " + LIMITS.stepChars + " characters).");
-  return { r: m.r, t: m.t, steps: m.steps.slice(), ev: readEv(m.ev, damaged) };
+  var out = { r: m.r, t: m.t, steps: m.steps.slice(), ev: readEv(m.ev, damaged) };
+  if (m.imgs === undefined) return out;
+  if (m.r !== "u" || !Array.isArray(m.imgs) || m.imgs.length > MAX_PICTURES) throw new Error(damaged + "its pictures are not ones this page saves.");
+  m.imgs.forEach(function (p) {
+    if (isObject(p)) knownFields(p, PICTURE_FIELDS, " in a picture of message " + number + " of chat " + chatNumber);
+    if (!isPicture(p) || p.name.length > MAX_PICTURE_NAME_CHARS) throw new Error(damaged + "it has a picture this page does not save.");
+  });
+  return withPictures(out, m);
 }
 
 function readChat(c, number) {
@@ -81,7 +103,8 @@ export function parseBackup(text) {
 
 export function addedMessage(added) {
   if (added.chats === 0) return "The file has no chats, so nothing was added.";
-  return "Added " + plural(added.chats, "chat") + " (" + plural(added.messages, "message") + "). Reload this page to see them.";
+  var left = added.left ? " " + plural(added.left, "picture") + " did not fit in this browser and " + (added.left === 1 ? "was" : "were") + " left out." : "";
+  return "Added " + plural(added.chats, "chat") + " (" + plural(added.messages, "message") + ")." + left + " Reload this page to see them.";
 }
 
 export function countWords(chats) {
