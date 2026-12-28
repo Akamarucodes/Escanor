@@ -202,7 +202,7 @@ export function createChats(o) {
 
   return {
     load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
-    renderRail: renderRail, renderTabs: renderTabs,
+    renderRail: renderRail, renderTabs: renderTabs, searchAgain: function () {},
     isConfirming: function () { return confirming !== null; },
     cancelConfirm: function () { var at = shown().indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },
     state: function () { return { chats: chats, open: open, active: active, confirming: confirming }; }

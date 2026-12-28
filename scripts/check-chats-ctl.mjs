@@ -1,5 +1,6 @@
 import { createChats } from '../src/chats-ctl.js';
 import { formatMessage } from '../src/attach.js';
+import { readFileSync } from 'node:fs';
 
 // Behaviour tests for the chat list controller (src/chats-ctl.js, P60): the saved chats and tabs at start, the history list on the
 // left (open, ask before deleting, delete), the tab bar on top (open, close, new), the new-chat lock, and the name a first message gives.
@@ -754,6 +755,54 @@ await check('P214: a changed search drops the "Delete this chat?" question', asy
 await check('P214: a new chat empties the search, so that the new chat is in the list', async () => {
   const t = await searching('notes'); await t.ctl.newChat(); await settle();
   return t.search.value === '' && same(t.titles(), ['New chat'].concat(ALL));
+});
+
+// ---- P215: a search that is on while messages arrive or go, and the keyboard cursor when nothing is left
+const msgsOf = (t, id) => t.ctl.state().chats.find((c) => c.id === id).msgs;
+await check('P215: a reply that arrives during a search brings its chat into the list', async () => {
+  const t = await searching('monsoon');
+  const before = t.titles(); msgsOf(t, 3).push({ r: 'b', t: 'Best after the monsoon.' }); t.ctl.searchAgain();
+  return same(before, ['No chats match']) && same(t.titles(), ['Holiday plans']);
+});
+await check('P215: a chat that no longer holds the words leaves the list', async () => {
+  const t = await searching('western'); msgsOf(t, 3).splice(1, 1, { r: 'b', t: 'Try the coast.' }); t.ctl.searchAgain();
+  return same(t.titles(), ['No chats match']);
+});
+await check('P215: with the same chats still matching, or with no search, the rows are left alone', async () => {
+  const t = await searching('notes'); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain();
+  const same1 = t.rowEl(0) === row;
+  const plain = setup(); await plain.loaded(found()); const first = plain.rowEl(0); plain.ctl.searchAgain();
+  return same1 && plain.rowEl(0) === first;
+});
+await check('P215: the keyboard cursor stays on its chat when rows are added above it, on the button it was on', async () => {
+  const t = await searching('monsoon');
+  msgsOf(t, 1).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  t.ui.activeEl = t.rowEl(0).children[1]; msgsOf(t, 3).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  return same(t.titles(), ['Holiday plans', 'Notes']) && t.focused() === t.rowEl(1).children[1];
+});
+await check('P215: a "Delete this chat?" that stays in the list keeps its question and the cursor on Cancel', async () => {
+  const t = await searching('notes'); t.clickDel(0); t.ui.activeEl = t.confirmBtn('no');
+  msgsOf(t, 3).push({ r: 'b', t: 'see my notes' }); t.ctl.searchAgain();
+  return t.ctl.isConfirming() === true && t.focused() === t.confirmBtn('no') && t.titles().length === 2;
+});
+await check('P215: when the row under the cursor or under the question leaves the list, the cursor goes to the search box', async () => {
+  const t = await searching('western'); t.clickDel(0); t.ui.activeEl = t.confirmBtn('no');
+  msgsOf(t, 3).splice(1, 1); t.ctl.searchAgain();
+  return t.ctl.isConfirming() === false && t.focused() === t.search;
+});
+await check('P215: a cursor that is somewhere else is not taken', async () => {
+  const t = await searching('monsoon'); const n = t.focusLog.length; msgsOf(t, 3).push({ r: 'b', t: 'monsoon' }); t.ctl.searchAgain();
+  return t.focusLog.length === n;
+});
+await check('P215: deleting the only chat found puts the keyboard cursor in the search box', async () => {
+  const t = await searching('notes'); t.clickDel(0); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return same(t.titles(), ['No chats match']) && t.focused() === t.search;
+});
+await check('P215: main.js searches again when a message is added or taken back, by a send or by Live', async () => {
+  const main = readFileSync('src/main.js', 'utf8');
+  return main.includes('setBusy: function (on) { busy = on; if (!on) chatsCtl.searchAgain(); },')
+    && main.includes('renderMessages: function () { renderMsgs(); chatsCtl.searchAgain(); },')
+    && main.includes('addMessage: function (chatId, msg) { liveChat.add(chatId, msg); chatsCtl.searchAgain(); },');
 });
 
 let failed = 0;
