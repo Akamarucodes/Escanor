@@ -767,3 +767,16 @@ one more fix, because P219 and the search meet: red ef2d6bb08b892e1dac32365352e3
 at red:   node scripts/check-chats-ctl.mjs -> 1 check(s) failed      at green: all 129 checks passed
 gate: GATE PASSED: 122 steps (--js-only)
 checked together: p213 + p215b + p216 merge onto p219-train without conflict; merged tree: GATE PASSED: 122 steps (--js-only).
+
+## p220 READY (take branch p220b-reuse-empty, which contains p215b)
+branch: p220b-reuse-empty   tip: eb0885e75a49bb12c4ea6d7209052a0ae8e7aa9b
+red: abdfd992ba937aea7738439d682aeabb92022fc7    green: dfa7bd090dcfe9a026bf1ef6c30436106b7df62f (both on p219-train; p220b then merges p215b, a conflict in the check file only, resolved by keeping both)
+at red:   node scripts/check-chats-ctl.mjs -> 6 check(s) failed
+at green: all 127 checks passed ; on p220b: all 137 checks passed
+gate: GATE PASSED: 122 steps (--js-only), on p220b   macOS CI: not needed: no Rust change
+one older check changed: "after startFresh() the + button ..." now puts a message in the new chat first, as an empty one is opened again.
+behaviour to know: the x on the only tab, when that tab is the empty chat, opens the same empty chat again.
+seen: headless Chrome web build: after reload, six presses of New chat / + left 1 row and 1 tab, cursor in the box.
+merge: p213 + p216 + p220b merge onto p219-train without conflict (p220b brings p215b).
+changelog: New chat now reuses a chat that is still empty, so empty chats no longer pile up.
+not verified: not run in the app on a Mac.
