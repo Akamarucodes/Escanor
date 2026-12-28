@@ -16,7 +16,7 @@
                             or replies hold them (P214); the text inside attached files is not searched. Escape empties it, and so does a new chat.
    What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
    or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), polishTitle(chat), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
-   and state() (the live lists, for tests: read only). */
+   searchAgain() (P215: call it when messages were added or taken back) and state() (the live lists, for tests: read only). */
 
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
@@ -30,6 +30,7 @@ export function createChats(o) {
   var confirming = null; /* id of the chat whose history row currently asks "Delete this chat?" */
 
   var query = ""; /* what is searched for, lower case; "" shows every chat */
+  var drawn = []; /* the chats the history rows stand for, in row order */
 
   function holds(text) { return String(text || "").toLowerCase().indexOf(query) >= 0; }
   function matches(c) { return holds(c.title) || c.msgs.some(function (m) { return holds(m.r === "u" ? splitMessage(m.t).text : m.t); }); }
@@ -59,6 +60,7 @@ export function createChats(o) {
   function renderRail() {
     var ul = o.history; ul.textContent = "";
     var list = shown();
+    drawn = list.slice();
     if (query && !list.length) {
       var none = o.doc.createElement("li"); none.className = "hist-none"; none.textContent = "No chats match"; ul.appendChild(none);
       return;
@@ -87,6 +89,25 @@ export function createChats(o) {
     });
   }
 
+  /* the two buttons of a row: the chat and its x, or Delete and Cancel while it asks */
+  function rowButtons(li) { return li.children[0].className === "hist-confirm" ? [li.children[0].children[1], li.children[0].children[2]] : [li.children[0], li.children[1]]; }
+
+  /* P215: called when messages were added or taken back. With a search on, the list is drawn again only when other chats match now.
+     The keyboard cursor stays on the button it was on, or goes to the search box when that chat left the list. */
+  function searchAgain() {
+    if (!query) return;
+    var list = shown();
+    if (list.length === drawn.length && list.every(function (c, i) { return c === drawn[i]; })) return;
+    var a = o.doc.activeElement, held = null, which = -1;
+    drawn.forEach(function (c, i) { var k = rowButtons(o.history.children[i]).indexOf(a); if (k >= 0) { held = c; which = k; } });
+    if (confirming !== null && list.indexOf(byId(confirming)) < 0) confirming = null;
+    renderRail();
+    if (!held) return;
+    var at = drawn.indexOf(held);
+    var el = at < 0 ? o.search : rowButtons(o.history.children[at])[which];
+    if (el && el.focus) el.focus();
+  }
+
   function deleteChat(id) {
     /* nothing is deleted while a reply is being made; the row that asked is drawn normally again so that its Delete button does not look dead */
     var at = shown().indexOf(byId(id));
@@ -107,6 +128,7 @@ export function createChats(o) {
   function focusRow(index, which) {
     var a = o.doc.activeElement;
     if (a && a !== o.doc.body) return;
+    if (query && !drawn.length) { o.search.focus(); return; } /* P215: no row is left to take the cursor */
     var li = o.history.children[Math.max(0, Math.min(index, o.history.children.length - 1))];
     var el = !li ? null : which === "no" ? li.children[0].children[2] : which === "del" ? li.children[1] : li.children[0];
     if (el && el.focus) el.focus();
@@ -199,6 +221,7 @@ export function createChats(o) {
       c.title = title;
       retitle(o.history.children, c);
       retitle(o.tabbar.querySelectorAll(".tab"), c);
+      searchAgain(); /* P215: the new title may match, or no longer match, what is searched for */
       saveTitle(c);
     }).catch(function (e) { o.log("suggest_title failed", e); });
   }
@@ -241,7 +264,7 @@ export function createChats(o) {
 
   return {
     load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle, polishTitle: polishTitle,
-    renderRail: renderRail, renderTabs: renderTabs,
+    renderRail: renderRail, renderTabs: renderTabs, searchAgain: searchAgain,
     isConfirming: function () { return confirming !== null; },
     cancelConfirm: function () { var at = shown().indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },
     state: function () { return { chats: chats, open: open, active: active, confirming: confirming }; }
