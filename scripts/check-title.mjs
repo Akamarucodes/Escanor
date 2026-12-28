@@ -24,6 +24,11 @@ check('draft: at most 30 characters, cut between words when it can be', () => al
   ['explain the difference between processes and threads', 'Explain the difference between…'],
   ['a'.repeat(31), 'a'.repeat(30) + '…'],
 ], draftTitle));
+check('draft: a file name that starts like a greeting keeps its name', () => all([['hello.c does not compile', 'hello.c does not compile'], ['so.1 library is missing', 'so.1 library is missing'], ['ok.js throws on start', 'ok.js throws on start'], ['Ok. Write the test', 'Write the test'], ['hi,fix this bug', 'Fix this bug']], draftTitle));
+check('draft: "help me with ..." is not cut down to what is left of it', () => all([['help me with my resume', 'Help me with my resume'], ['Help me out with this bug', 'Help me out with this bug'], ['help me sort my week', 'Sort my week'], ['help me onboard a new user', 'Onboard a new user']], draftTitle));
+check('draft: what the person says about themselves is not turned into an order', () => all([['I need to talk', 'I need to talk'], ['I want to learn Rust', 'I want to learn Rust'], ['I would like you to check this', 'Check this'], ['i need u to fix it now', 'Fix it now']], draftTitle));
+check('draft and clean: the joiners that Persian, Hindi and emoji need stay; hidden direction marks still go', () => all([['می\u200cخواهم کتاب', 'می\u200cخواهم کتاب'], ['क्\u200dष कैसे लिखें', 'क्\u200dष कैसे लिखें'], ['family 👨\u200d👩\u200d👧 emoji', 'Family 👨\u200d👩\u200d👧 emoji'], ['\u200csafe\u202E name\u200d', 'Safe name']], draftTitle) && cleanTitle('می\u200cخواهم') === 'می\u200cخواهم' && cleanTitle('\u200d\u200c') === '');
+check('draft and clean: a cut never leaves half a character', () => { const a = draftTitle('a'.repeat(29) + '😀 tail'), b = cleanTitle('x'.repeat(39) + '😀😀'); return a === 'a'.repeat(29) + '😀…' && b === 'x'.repeat(39) + '😀…'; });
 check('draft: nothing gives nothing', () => draftTitle('') === '' && draftTitle('   ') === '');
 
 check('clean: quotes, a Title: label, markdown and the full stop are taken off', () => all([
