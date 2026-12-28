@@ -116,7 +116,8 @@ pub const MAX_RUN_TOOL_RESULT_BYTES: usize = 400_000;
 
 /// Runs the model/tool loop. Each step calls the model; if it asks for tools, the assistant message is kept
 /// exactly as received (Gemini needs its thought_signature back), each call is validated, approved and run,
-/// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools.
+/// and the results go back to the model. Stops with an error after `max_steps` model calls that all asked for tools;
+/// the tools asked for by the last of those are neither asked about nor run, as no call is left to read the results.
 /// Once the backend reports Stop, no further model call or tool is started and the run ends with a `Stopped` event.
 pub fn run_agent(
     backend: &mut dyn Backend,
@@ -127,7 +128,7 @@ pub fn run_agent(
     let mut messages = messages;
     // True once a tool that brings in text the user did not write (an analysis, a test run) has run in this answer.
     let mut outside_text = false;
-    for _ in 0..max_steps {
+    for step in 0..max_steps {
         if backend.stopped() {
             return end_stopped(emit);
         }
@@ -143,6 +144,10 @@ pub fn run_agent(
         let calls = completed?;
         if calls.is_empty() {
             return Ok(());
+        }
+        // The last allowed step: no card and no tool, the run ends below with Stop or the step limit.
+        if step + 1 == max_steps {
+            break;
         }
         messages.push(assistant_tool_calls_message_with_text(&calls, &said));
         let this_step = messages.len();
