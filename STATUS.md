@@ -717,3 +717,14 @@ read: without_old_pictures and its one caller (complete_with_waits), trim_histor
 run: temporary probes, not committed: Rust `cargo test --lib -- probe_p212 picture` 15 passed (newest picture kept after a tool step, earlier one replaced by the note, a picture provider unchanged); the same cases for the web function passed.
 trimming: desktop trims before the filter and already does not count the newest picture's size; web trims after it, so a left-out picture no longer uses budget. Retry and Edit keep the newest question's picture, so the send is refused, not answered without it.
 not verified: no real provider was called.
+
+## p213 READY
+branch: p213-nothing-to-read (based on b54a646; do not take it as changing anything else)   tip: 1ced3334837b03de0171a7c0621ca21320219bd5
+red: 5a96af74f2d0bf35b56980b45fabb0468cc49032    green: 1ced3334837b03de0171a7c0621ca21320219bd5
+at red:   node scripts/check-voice-ctl.mjs -> 2 check(s) failed ; node scripts/check-voice-wiring.mjs -> 1 check(s) failed
+at green: node scripts/check-voice-ctl.mjs -> all 59 checks passed ; node scripts/check-voice-wiring.mjs -> all 28 checks passed
+gate: GATE PASSED: 120 steps (--js-only), on the branch and again test-merged onto main 5ad3236 (merged without conflict)   macOS CI: not needed: no Rust change
+what it does: a Read aloud that ends on its own with no piece spoken shows "NOTHING TO READ ALOUD IN THIS REPLY" on the status line for 5 s. Not after stop, a failure, or for "Speak replies".
+seen: headless Chrome, web build with a stand-in voice that answers spoken:false: the text showed under the orb and cleared.
+changelog: Read aloud on a reply with nothing to say now says so instead of doing nothing visible.
+not verified: not run in the app on a Mac.
