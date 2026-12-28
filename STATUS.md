@@ -784,3 +784,20 @@ not verified: not run in the app on a Mac.
 ## Note for A: red macOS CI runs are GitHub capacity, not code
 p216 run 52284271991 "failed" because no macOS runner picked up the rust job (annotation: "The job was not acquired by Runner of type hosted"). I re-ran the failed job; check it before merging.
 The same annotation is on p219-train 52285075183 and main b54a646 52149328047: those rust jobs never ran, so they prove nothing either way. main 2042af2 run 52286833419 was queued.
+
+## p221 READY
+branch: p221-title-review (on p219-train)   tip: 149276141a6d7abb7d29a059ef0f7d06e55bb9fe
+red: d0f4a12e49f84787c25e67c456ef917ce30f3167    green: 149276141a6d7abb7d29a059ef0f7d06e55bb9fe
+at red:   node scripts/check-title.mjs -> 5 of 18 checks FAILED ; node scripts/check-chats-ctl.mjs -> 1 check(s) failed
+at green: node scripts/check-title.mjs -> all 18 checks passed ; node scripts/check-chats-ctl.mjs -> all 120 checks passed
+gate: GATE PASSED: 122 steps (--js-only)   macOS CI: not needed: no Rust change
+findings: "hello.c does not compile" was titled "C does not compile"; "help me with my resume" -> "With my resume"; "I need to talk" -> "talk"; Hindi, Persian and emoji joiners were removed; a cut could leave half an emoji (title and the 400 characters sent).
+A CHOICE OF YOURS I CHANGED: "I want / need to X" without "you" is now kept as typed (it turned statements about the person into orders). "I want you to X" is still shortened. Revert that one regex if you meant otherwise.
+beyond the task's files: one line in autoTitle (src/chats-ctl.js).
+looked at, no finding: title to a deleted chat; two tabs (the shim's rename goes to the tab's own chat, read only); key in a title (the key is not in the request text); HARD_TASK 500 > 400, so no smart model; no tools field in the desktop request.
+merge: p213 + p216 + p220b + p221 merge onto p219-train without conflict; merged tree GATE PASSED: 122 steps (--js-only).
+changelog: Chat titles keep file names and non-English text whole.
+not verified: no real provider called; not run in the app on a Mac.
+
+## p216 Mac run
+52284271991 was queued again when this was written. Do not merge p216 before it is green.
