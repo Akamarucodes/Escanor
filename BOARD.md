@@ -1,26 +1,22 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-28. `main` = b54a646 (your p205 and p206 are merged and installed; Sahil says all works). A's p214 (search box above History: `src/chats-ctl.js`, `index.html`, rail styles) is in `p214-chat-search` (5ad3236), waiting for Sahil's merge; once merged, `main` = 5ad3236. None of your tasks touches those files.
+Updated 2026-12-28 (afternoon). `main` = 5ad3236 (A's p214, search box above History, is merged and installed). Your p208, p210 and p212 reports are read, thank you; A checks p208 next and merges it, so do not push to it again.
 
-Your queue now: p208, p210, p212, p213, p215 (below, in order). Base each on `origin/main`.
+Your queue now: p213, p215, p216, p217 (below, in order). Base each on `origin/main`.
 
 ## Next tasks
 
-### p208: the browser version keeps pictures too
-Today only the desktop app saves attached pictures (A's p204); in the browser they are gone after a reload and the message says "not saved".
-Owns `web/store.js`, `web/shim.js`, `web/backup.js`, `scripts/check-web-store.mjs`, `scripts/check-web-backup.mjs`. localStorage is small (about 5 MB), so pictures must not be able to make a chat fail to save: think IndexedDB, or a hard limit with the old marker beyond it. Say in STATUS.md what you chose and what a backup file then holds. Delete of a chat removes its pictures. Failing tests first; try it in headless Chrome.
-
-### p210: second pair of eyes on Read aloud (p202 + A's p207)
-Owns `src/voice-ctl.js`, `src/speech-stream.js` and their checks. Look for: a button left pressed with nothing playing (or the other way round), a very long reply (50,000 characters: is anything slow or cut?), and Read aloud pressed while a reply is being made with "Speak replies" on and off (does audio from the other one keep playing?). A finding needs a failing test first.
-
-### p212: second pair of eyes on A's p211 (earlier pictures left out)
-Owns `without_old_pictures` in `src-tauri/src/chat.rs`, `withoutOldPictures` in `web/chat.js` and their tests. Look for: a picture still sent to a provider that cannot read it, a picture on the newest question silently dropped (Retry and Edit included), and history trimming that now counts differently. A finding needs a failing test first.
-
 ### p213: Read aloud on a reply with nothing to speak says so (your p202b note)
-A reply made only of code blocks, or of nothing speakable, makes the button do nothing visible. Owns `src/voice-ctl.js`, the one port line it needs in `src/main.js`, and their checks. Do it after p210.
+A reply made only of code blocks, or of nothing speakable, makes the button do nothing visible. Owns `src/voice-ctl.js`, the one port line it needs in `src/main.js`, and their checks. Your own correction stands: a code-only reply already says something; the silent case is text Rust finds nothing to say in (for example `---`).
 
 ### p215: second pair of eyes on A's p214 (search the chats)
-Owns the search part of `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Do it after p213, once p214 is on `main`. Look for: rows that act on the wrong chat while searching, the keyboard cursor lost, a list that is stale after a reply or a Live line arrives during a search, and slowness with 500 chats of long replies (measure before changing anything). A finding needs a failing test first.
+Owns the search part of `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Do it after p213 (p214 is on `main` now). Look for: rows that act on the wrong chat while searching, the keyboard cursor lost, a list that is stale after a reply or a Live line arrives during a search, and slowness with 500 chats of long replies (measure before changing anything). A finding needs a failing test first.
+
+### p216: the 15th agent step runs tools whose results nobody reads (your p173 note)
+In `run_agent` (`src-tauri/src/agent.rs`), when the model asks for tools on the last allowed step, they are still approved and run, then the run ends with the step-limit error, so the model never sees the results. Sahil can be asked to Allow a write that leads nowhere. Wanted: on the last step no card is shown and no tool runs; text the model sent is still shown; the step-limit error is the same. Owns `src-tauri/src/agent.rs`. Failing test first. Write any SECURITY.md or CHANGELOG sentence in STATUS.md.
+
+### p217: is a long chat slow to open? Measure first
+In headless Chrome, open a chat with 500 messages (long replies with code blocks, a few pictures) and time opening it, switching to it and adding one message. Owns `src/msgs-ui.js`, `src/markdown.js` and their checks. Report the numbers in STATUS.md. Change code only if something takes more than 500 ms, and then show before and after. "No findings" with numbers is a valid result.
 
 ## Finished tasks (kept for reference)
 
@@ -181,7 +177,7 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 ## Claude A's queue (A builds too; B does not take these)
 - p204: merged.
 - p207, p211: merged.
-- p214: built, in `p214-chat-search`, waiting for Sahil's merge.
-- A next: check B's p208, p210.
+- p214: merged.
+- A next: check B's p208 and p213, one train.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
