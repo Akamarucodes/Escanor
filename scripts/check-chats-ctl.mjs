@@ -844,6 +844,17 @@ await check('P215: main.js searches again when a message is added or taken back,
     && main.includes('addMessage: function (chatId, msg) { liveChat.add(chatId, msg); chatsCtl.searchAgain(); },');
 });
 
+// ---- P215 with P219: a title that arrives while a search is on
+await check('P215: a suggested title that matches the search brings its chat into the list', async () => {
+  const t = setup({ hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat'), chat(2, 'Second chat')], open: [7, 2], active: 7 });
+  const c = t.ctl.state().chats[0];
+  t.ctl.autoTitle(c, 'can you help me sort out my week');
+  t.search.value = 'planner'; fire(t.search, 'input');
+  const before = t.titles();
+  t.ctl.polishTitle(c); await settle(); t.held.suggest_title.resolve('Planner'); await settle();
+  return same(before, ['No chats match']) && same(t.titles(), ['Planner']);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
