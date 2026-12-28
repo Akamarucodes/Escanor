@@ -31,6 +31,7 @@ const checks = [
   ['lib.rs: the two chunk commands are registered', ['voice_cmd::synthesize_chunk,', 'voice_cmd::play_chunk,'].every((s) => readFileSync('src-tauri/src/lib.rs', 'utf8').includes(s))],
   ['voice-ctl.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(ctl)],
   ['main.js: markdown rendering of replies is still there', /renderMarkdown: renderMarkdown,/.test(main)],
+  ['main.js (P213): a Read aloud with nothing to say is told on the status line, which clears again', /onNothingToRead: function \(\) \{ setStatus\("NOTHING TO READ ALOUD IN THIS REPLY"\); setTimeout\(function \(\) \{ if \(!busy\) setStatus\(""\); \}, 5000\); \},/.test(main)],
   ['main.js: still no innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(main)],
   ['styles.css: the voice box and panel', ['.voicebox {', '.voicepanel {', '.vp-row {', '.vp-label {'].every((s) => css.includes(s))],
   ['styles.css: select, preview button, switch, credit line and the note under replies', ['.vp-select {', '.vp-preview {', '.vp-switch {', '.vp-credit {', '.voice-note {'].every((s) => css.includes(s))],

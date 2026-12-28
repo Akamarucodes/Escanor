@@ -73,6 +73,7 @@ import { createLiveChat } from "./live-chat.js";
     },
     log: function (m, e) { console.error(m, e); },
     onReading: function () { markReading($("msgs"), voiceCtl.reading()); },
+    onNothingToRead: function () { setStatus("NOTHING TO READ ALOUD IN THIS REPLY"); setTimeout(function () { if (!busy) setStatus(""); }, 5000); },
     onCanSpeak: function (yes) { document.body.classList.toggle("can-speak", yes); }
   });
   function loadVoices() { return voiceCtl.load(); }
