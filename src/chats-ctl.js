@@ -212,6 +212,7 @@ export function createChats(o) {
       c.title = title;
       retitle(o.history.children, c);
       retitle(o.tabbar.querySelectorAll(".tab"), c);
+      searchAgain(); /* P215: the new title may match, or no longer match, what is searched for */
       saveTitle(c);
     }).catch(function (e) { o.log("suggest_title failed", e); });
   }
