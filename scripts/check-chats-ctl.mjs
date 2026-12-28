@@ -1,4 +1,5 @@
 import { createChats } from '../src/chats-ctl.js';
+import { formatMessage } from '../src/attach.js';
 
 // Behaviour tests for the chat list controller (src/chats-ctl.js, P60): the saved chats and tabs at start, the history list on the
 // left (open, ask before deleting, delete), the tab bar on top (open, close, new), the new-chat lock, and the name a first message gives.
@@ -85,6 +86,7 @@ function setup(opts = {}) {
   });
   const rows = () => history.children.map((li) => {
     const first = li.children[0];
+    if (!first) return { title: li.textContent }; // the "No chats match" line
     if (first && first.className === 'hist-confirm') return { confirm: true, text: first.children[0].textContent, buttons: first.children.slice(1).map((b) => b.textContent) };
     return { title: first.textContent, current: first.getAttribute('aria-current'), del: li.children[1] ? li.children[1].getAttribute('aria-label') : null };
   });
@@ -695,7 +697,7 @@ await check('P200: redrawing the list and the tabs, or a chat getting its name, 
 const found = () => ({ chats: [
   chat(3, 'Holiday plans', [{ r: 'u', t: 'where should we go' }, { r: 'b', t: 'Try the Western Ghats.' }]),
   chat(2, 'Rust borrow error', [{ r: 'u', t: 'why does this MOVE fail\n\n[Attached image "shot.png"]' }]),
-  chat(1, 'Notes', [{ r: 'u', t: 'read this\n\n[Attached file "a.txt" (11 characters)]\nSECRETWORDS\n[End of attached file "a.txt"]' }]),
+  chat(1, 'Notes', [{ r: 'u', t: formatMessage('read this', [{ kind: 'text', name: 'a.txt', text: 'SECRETWORDS', chars: 11 }]) }]),
 ], open: [3], active: 3 });
 const ALL = ['Holiday plans', 'Rust borrow error', 'Notes'];
 async function searching(q) {

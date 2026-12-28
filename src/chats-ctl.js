@@ -12,12 +12,15 @@
      closeRail()            closes the sidebar in a narrow window once a history row has been picked
      focusInput()           puts the cursor in the message box after a new chat
      stopSpeech()           stops a reply being read aloud: called when another chat takes the screen, or the one on it is deleted (P200)
+     search                 optional: the "Search chats" box. While it holds words the history list shows only the chats whose title, typed messages
+                            or replies hold them (P214); the text inside attached files is not searched. Escape empties it, and so does a new chat.
    What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
    or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
    and state() (the live lists, for tests: read only). */
 
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
+import { splitMessage } from "./attach.js";
 
 export function createChats(o) {
   var chats = [];
@@ -25,13 +28,41 @@ export function createChats(o) {
   var active = null;
   var confirming = null; /* id of the chat whose history row currently asks "Delete this chat?" */
 
+  var query = ""; /* what is searched for, lower case; "" shows every chat */
+
+  function holds(text) { return String(text || "").toLowerCase().indexOf(query) >= 0; }
+  function matches(c) { return holds(c.title) || c.msgs.some(function (m) { return holds(m.r === "u" ? splitMessage(m.t).text : m.t); }); }
+  /* the chats the history list shows: its rows are numbered by this list, not by all the chats */
+  function shown() { return query ? chats.filter(matches) : chats; }
+  function clearSearch() { query = ""; if (o.search) o.search.value = ""; }
+
+  if (o.search) {
+    clearSearch(); /* a page that was loaded again may still show the old words */
+    o.search.addEventListener("input", function () {
+      query = o.search.value.trim().toLowerCase();
+      confirming = null; /* its row may be gone from the list */
+      renderRail();
+    });
+    o.search.addEventListener("keydown", function (ev) {
+      if (ev.key !== "Escape" || ev.isComposing || !o.search.value) return;
+      ev.preventDefault();
+      ev.stopPropagation(); /* the page's own Escape is not meant */
+      clearSearch(); renderRail();
+    });
+  }
+
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
   function current() { return byId(active); }
   function persistTabs() { o.invoke("set_tabs", { open: open, active: active }).catch(function (e) { o.log("set_tabs failed", e); }); }
 
   function renderRail() {
     var ul = o.history; ul.textContent = "";
-    chats.forEach(function (c) {
+    var list = shown();
+    if (query && !list.length) {
+      var none = o.doc.createElement("li"); none.className = "hist-none"; none.textContent = "No chats match"; ul.appendChild(none);
+      return;
+    }
+    list.forEach(function (c) {
       var li = o.doc.createElement("li"); li.className = "hist-row";
       if (confirming === c.id) {
         var q = o.doc.createElement("div"); q.className = "hist-confirm";
@@ -39,7 +70,7 @@ export function createChats(o) {
         var yes = o.doc.createElement("button"); yes.type = "button"; yes.className = "hist-confirm-yes"; yes.textContent = "Delete";
         var no = o.doc.createElement("button"); no.type = "button"; no.className = "hist-confirm-no"; no.textContent = "Cancel";
         yes.addEventListener("click", function () { confirming = null; deleteChat(c.id); });
-        no.addEventListener("click", function () { confirming = null; renderRail(); focusRow(chats.indexOf(c), "del"); });
+        no.addEventListener("click", function () { confirming = null; renderRail(); focusRow(list.indexOf(c), "del"); });
         q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
         return;
       }
@@ -50,14 +81,14 @@ export function createChats(o) {
       b.addEventListener("click", function (ev) { openChat(c.id); o.closeRail(); if (ev.detail === 0 && !o.busy()) o.focusInput(); });
       var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
       d.setAttribute("aria-label", "Delete " + c.title);
-      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(chats.indexOf(c), "no"); });
+      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(shown().indexOf(c), "no"); });
       li.appendChild(b); li.appendChild(d); ul.appendChild(li);
     });
   }
 
   function deleteChat(id) {
     /* nothing is deleted while a reply is being made; the row that asked is drawn normally again so that its Delete button does not look dead */
-    var at = chats.indexOf(byId(id));
+    var at = shown().indexOf(byId(id));
     if (o.busy()) { renderRail(); focusRow(at, "del"); return; }
     o.invoke("delete_chat", { id: id }).then(function (found) {
       if (id === active) o.stopSpeech();
@@ -129,7 +160,7 @@ export function createChats(o) {
     return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
       o.stopSpeech();
       var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
-      o.setBusy(false); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
+      o.setBusy(false); clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
   }
   /* the + button passes its click event: it must not be taken for onlyTab */
@@ -173,7 +204,7 @@ export function createChats(o) {
     load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle,
     renderRail: renderRail, renderTabs: renderTabs,
     isConfirming: function () { return confirming !== null; },
-    cancelConfirm: function () { var at = chats.indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },
+    cancelConfirm: function () { var at = shown().indexOf(byId(confirming)); confirming = null; renderRail(); if (at >= 0) focusRow(at, "del"); },
     state: function () { return { chats: chats, open: open, active: active, confirming: confirming }; }
   };
 }

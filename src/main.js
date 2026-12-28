@@ -121,7 +121,7 @@ import { createLiveChat } from "./live-chat.js";
   /* ================= Chats: the open chats, the tabs and the history list. The logic is in chats-ctl.js ================= */
   var chatsCtl = createChats({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
-    doc: document, history: $("history"), tabbar: $("tabbar"),
+    doc: document, history: $("history"), tabbar: $("tabbar"), search: $("histSearch"),
     busy: function () { return busy; },
     setBusy: function (on) { busy = on; },
     view: function () { return view; },
