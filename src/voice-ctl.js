@@ -4,12 +4,13 @@
    { push(text), flush(), end(), cancel() } for one reply; it is split into sentences (speech-stream.js), the app makes one
    chunk of audio at a time, at most three wait to be played, and they play in order. stop(), a new begin() and Preview
    drop it for good. readAloud(key, text, host) reads one reply on request (P202), with or without "Speak replies"; a
-   second call with the same key stops it, and reading() is the key of the reply being read, null when none is.
+   second call with the same key stops it, and reading() is the key of the reply being read, null when none is. A
+   reading that ends on its own without a single piece spoken is told to onNothingToRead() (P213).
    Everything it needs comes in as an argument: invoke(command, args) talks to
    the app, render(state) draws the panel, store.read() / store.write(on) keep the switch between runs (either may
    throw), master() says whether the persona calls the user master, showCredit(host, text) shows the voice credit under
    a reply, onSpeakError(message) reports a speak failure and log(message, error) records a failure. Optional:
-   onReading() says reading() has changed, onCanSpeak(yes) whether the chosen voice is installed. */
+   onReading() says reading() has changed, onCanSpeak(yes) whether the chosen voice is installed, onNothingToRead(). */
 
 import { panelState } from "./voice-ui.js";
 import { createLatest } from "./latest.js";
@@ -51,7 +52,7 @@ export function createVoiceController(opts) {
     /* asked for by the person, with a button to stop it: all of the reply, not only the first part */
     var splitter = createSpeechSplitter(asked ? { limit: Infinity } : undefined);
     var me = { dead: false, done: asked ? asked.done : null };
-    var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, failure = null;
+    var texts = [], ready = [], making = false, playing = false, started = false, credited = false, ended = false, spoke = false, failure = null;
     current = me;
 
     /* a failure is shown when the reply has ended, so the reply's own status line does not wipe it */
@@ -70,7 +71,7 @@ export function createVoiceController(opts) {
       making = true; started = true;
       invoke("synthesize_chunk", { id: id, text: texts.shift() }).then(function (r) {
         making = false;
-        if (r && r.spoken) ready.push({ id: id, turn: r.turn, credit: r.credit });
+        if (r && r.spoken) { spoke = true; ready.push({ id: id, turn: r.turn, credit: r.credit }); }
         pump();
       }).catch(function (e) { fail("synthesize_chunk failed", e); });
     }
@@ -90,7 +91,11 @@ export function createVoiceController(opts) {
       if (me.dead || (!speakOn && !asked)) return;
       if (!making && texts.length && ready.length + (playing ? 1 : 0) < AHEAD) make();
       if (!playing && ready.length) play();
-      if (ended && !making && !playing && !texts.length && !ready.length) finished(me);
+      if (ended && !making && !playing && !texts.length && !ready.length) {
+        /* me.done is still there only the first time, for a reading on request */
+        if (me.done && !spoke && opts.onNothingToRead) opts.onNothingToRead();
+        finished(me);
+      }
     }
 
     function take(chunks) { texts.push.apply(texts, chunks); pump(); }
