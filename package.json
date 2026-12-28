@@ -75,6 +75,7 @@
     "check:probe-order": "node scripts/check-probe-order.mjs",
     "check:notices": "node scripts/check-notices.mjs",
     "check:persona-wiring": "node scripts/check-persona-wiring.mjs",
+    "check:welcome": "node scripts/check-welcome.mjs",
     "check:evidence-cleanup": "node scripts/check-evidence-cleanup.mjs",
     "check:diff": "node scripts/check-diff.mjs",
     "check:overwrite-diff": "node scripts/check-overwrite-diff.mjs",
