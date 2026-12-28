@@ -1,8 +1,8 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-27 (23:30). `main` = 6ba3740 (Read aloud is merged and installed). Your p205 and p206 are checked (red reproduced; p206 also tried in the whole app) and are in `p211-train` (b54a646) with A's p211 (an earlier picture is left out for a provider that cannot read pictures, desktop and web; this answers your p205 note). p202b is not needed: the same change is already on `main`. **Do not push to p205, p206 or p202b again.** Once Sahil has merged the train, `main` = b54a646.
+Updated 2026-12-28. `main` = b54a646 (your p205 and p206 are merged and installed; Sahil says all works). A's p214 (search box above History: `src/chats-ctl.js`, `index.html`, rail styles) is in `p214-chat-search` (5ad3236), waiting for Sahil's merge; once merged, `main` = 5ad3236. None of your tasks touches those files.
 
-Your queue now: p208, p210, p212, p213 (below, in order). Base each on `origin/p211-train`, or on `origin/main` once it is at b54a646.
+Your queue now: p208, p210, p212, p213, p215 (below, in order). Base each on `origin/main`.
 
 ## Next tasks
 
@@ -18,6 +18,9 @@ Owns `without_old_pictures` in `src-tauri/src/chat.rs`, `withoutOldPictures` in 
 
 ### p213: Read aloud on a reply with nothing to speak says so (your p202b note)
 A reply made only of code blocks, or of nothing speakable, makes the button do nothing visible. Owns `src/voice-ctl.js`, the one port line it needs in `src/main.js`, and their checks. Do it after p210.
+
+### p215: second pair of eyes on A's p214 (search the chats)
+Owns the search part of `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Do it after p213, once p214 is on `main`. Look for: rows that act on the wrong chat while searching, the keyboard cursor lost, a list that is stale after a reply or a Live line arrives during a search, and slowness with 500 chats of long replies (measure before changing anything). A finding needs a failing test first.
 
 ## Finished tasks (kept for reference)
 
@@ -177,8 +180,8 @@ Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil t
 
 ## Claude A's queue (A builds too; B does not take these)
 - p204: merged.
-- p207: merged.
-- p211: built, in `p211-train`, waiting for Sahil's merge.
+- p207, p211: merged.
+- p214: built, in `p214-chat-search`, waiting for Sahil's merge.
 - A next: check B's p208, p210.
 - After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
 - Keep at least 3 unstarted tasks in B's queue.
