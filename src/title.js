@@ -5,22 +5,30 @@
 export const TITLE_TEXT_CHARS = 400; /* what is sent for a title: under the length that counts as a hard task */
 var DRAFT_MAX = 30, SUGGESTED_MAX = 40, REFUSE_CHARS = 60, REFUSE_WORDS = 8;
 
+/* the first `max` characters; counted as characters, so that an emoji is never cut in half */
+export function firstChars(text, max) { return Array.from(String(text)).slice(0, max).join(""); }
+
 /* cut at a space when there is one in the second half, so a word is not split */
 function cut(text, max) {
-  if (text.length <= max) return text;
-  var head = text.slice(0, max + 1), space = head.lastIndexOf(" ");
-  return (space >= max / 2 ? head.slice(0, space) : text.slice(0, max)) + "…";
+  var head = firstChars(text, max + 1);
+  if (head === text && Array.from(text).length <= max) return text;
+  var space = head.lastIndexOf(" ");
+  return (space >= max / 2 ? head.slice(0, space) : firstChars(text, max)) + "…";
 }
 
-function visible(line) { return line.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim(); }
+/* hidden characters are taken out, but not the two joiners (U+200C, U+200D) that Persian, Hindi and emoji are written with; those are only
+   dropped at the ends, where they join nothing */
+function visible(line) {
+  return line.replace(/\s+/g, " ").replace(/(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu, "").replace(/^[\s\u200C\u200D]+|[\s\u200C\u200D]+$/g, "");
+}
 function firstLine(text) { return String(text).split("\n").map(visible).filter(Boolean)[0] || ""; }
 
 var BEFORE_REQUEST = [
-  /^(hey|hi|hello|ok|okay|so|escanor)[,!.:]\s*/i,
+  /^(hey|hi|hello|ok|okay|so|escanor)(?:[,!:]\s*|\.\s+)/i, /* a full stop needs a space after it: "hello.c" is a file */
   /^(please|pls)[,]?\s+/i,
   /^(can|could|would|will) (you|u) (please |pls )?/i,
-  /^(i want|i need|i would like|i'd like) (you |u )?to\s+/i,
-  /^(help me( to)?)\s+(?=\S+\s)/i
+  /^(i want|i need|i would like|i'd like) (you|u) to\s+/i, /* without "you" it is about the person: "I need to talk" */
+  /^(help me( to)?)\s+(?!(with|out|on|in|at|for|about)\b)(?=\S+\s)/i
 ];
 
 export function draftTitle(text) {

@@ -643,6 +643,10 @@ await check('polishTitle(): a long first message is sent cut to 400 characters',
   const r = await polished('Weekly Plan', { text: 'word '.repeat(200) });
   return r.asks[0][1].text.length === 400;
 });
+await check('polishTitle(): the 400 characters sent never end in half a character', async () => {
+  const r = await polished('Weekly Plan', { text: 'a'.repeat(399) + '😀 and more' });
+  return r.asks[0][1].text === 'a'.repeat(399) + '😀';
+});
 
 // ---------------------------------------------------------------- p170: the keyboard cursor after a chat is picked or the question is put away
 await check('p170: a chat picked from the history with the keyboard puts the cursor in the message box', async () => {
