@@ -2213,8 +2213,26 @@ mod stop_tests {
     }
 
     #[test]
+    fn the_last_allowed_step_asks_for_nothing_and_runs_nothing() {
+        let mut b = Stopping { allow: true, script: vec![Ok(vec![tests_call("a")])], ..Default::default() };
+        let (result, seen) = go(&mut b, 1);
+        assert_eq!(result, Err("the model kept calling tools after 1 steps, so the run was stopped".to_string()));
+        assert_eq!(seen, ["text"]);
+        assert_eq!((b.runs, b.completes), (0, 1));
+    }
+
+    #[test]
+    fn the_steps_before_the_last_one_still_run_their_tools() {
+        let mut b = Stopping { allow: true, script: vec![Ok(vec![tests_call("a")]), Ok(vec![tests_call("b")])], ..Default::default() };
+        let (result, seen) = go(&mut b, 2);
+        assert!(result.unwrap_err().contains("after 2 steps"));
+        assert_eq!(seen, ["text", "toolRequest", "toolStart", "toolDone", "text"]);
+        assert_eq!((b.runs, b.completes), (1, 2));
+    }
+
+    #[test]
     fn stop_on_the_last_allowed_step_is_not_reported_as_the_step_limit() {
-        let mut b = Stopping { stop_in_run: true, allow: true, script: vec![Ok(vec![tests_call("a")])], ..Default::default() };
+        let mut b = Stopping { stop_in_complete: true, allow: true, script: vec![Ok(vec![tests_call("a")])], ..Default::default() };
         let (result, seen) = go(&mut b, 1);
         assert_eq!(result, Ok(()));
         assert_eq!(seen.last().map(String::as_str), Some("stopped"));
