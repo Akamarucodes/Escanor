@@ -711,3 +711,9 @@ long reply: 50,000 characters split in under 16 ms in six shapes (English, Hindi
 pressed during a reply: the reading takes the speaker whether Speak replies is on or off; run-ctl claims speech at send time, so the reply cannot take it back later.
 not verified: never heard with Piper on a Mac.
 CORRECTION to my p202b note (and so to p213): a reply made only of code blocks is NOT silent; the splitter says "The code is shown on screen." What stays silent is text Rust finds nothing to say in (for example "---").
+
+## p212 READY (no findings, no branch)
+read: without_old_pictures and its one caller (complete_with_waits), trim_history, agent.rs (adds no user message of its own), web withoutOldPictures, web/agent.js, src/attach.js buildHistory.
+run: temporary probes, not committed: Rust `cargo test --lib -- probe_p212 picture` 15 passed (newest picture kept after a tool step, earlier one replaced by the note, a picture provider unchanged); the same cases for the web function passed.
+trimming: desktop trims before the filter and already does not count the newest picture's size; web trims after it, so a left-out picture no longer uses budget. Retry and Edit keep the newest question's picture, so the send is refused, not answered without it.
+not verified: no real provider was called.
