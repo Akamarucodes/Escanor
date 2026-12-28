@@ -604,6 +604,45 @@ await check('autoTitle(): a rename the app refuses is logged; the name still sho
   return t.logs.length === 1 && t.logs[0][0] === 'rename_chat failed' && same(t.titles(), ['hello']);
 });
 
+// ---------------------------------------------------------------- p219: the title a model suggests after the first reply
+async function polished(reply, opts = {}) {
+  const t = setup({ hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat'), chat(2, 'Second chat')], open: [7, 2], active: 7 });
+  const c = t.ctl.current();
+  t.ctl.autoTitle(c, opts.text || 'can you help me sort out my week'); await settle();
+  t.ctl.polishTitle(c); await settle();
+  const row = t.history.children[0]; /* the row as it stands while the title is being made */
+  if (opts.between) await opts.between(t, c);
+  if (t.held.suggest_title) { if (opts.fail) t.held.suggest_title.reject(opts.fail); else t.held.suggest_title.resolve(reply); }
+  await settle();
+  return { t, c, row, renames: t.callsOf('rename_chat').map((x) => x[1].title), asks: t.callsOf('suggest_title') };
+}
+await check('polishTitle(): asks for a title for the first message and renames the chat, list and tab, without drawing the row again', async () => {
+  const r = await polished('"Weekly Plan."');
+  return r.c.title === 'Weekly Plan' && same(r.asks, [['suggest_title', { text: 'can you help me sort out my week' }]]) && same(r.renames, ['Sort out my week', 'Weekly Plan'])
+    && same(r.t.titles(), ['Weekly Plan', 'Second chat']) && same(r.t.tabTitles(), ['Weekly Plan', 'Second chat']) && r.t.history.children[0] === r.row;
+});
+await check('polishTitle(): asks only once, and not at all for a chat that was already named', async () => {
+  const r = await polished('Weekly Plan');
+  r.t.ctl.polishTitle(r.c); r.t.ctl.polishTitle(r.t.ctl.state().chats[1]); await settle();
+  return r.t.callsOf('suggest_title').length === 1;
+});
+await check('polishTitle(): an unusable answer keeps the first title', async () => {
+  const r = await polished('   ');
+  return r.c.title === 'Sort out my week' && same(r.renames, ['Sort out my week']);
+});
+await check('polishTitle(): a failed request is logged and keeps the first title', async () => {
+  const r = await polished(null, { fail: 'rate limited' });
+  return r.c.title === 'Sort out my week' && r.t.logs.length === 1 && r.t.logs[0][0] === 'suggest_title failed';
+});
+await check('polishTitle(): a chat deleted while the title was being made is not renamed', async () => {
+  const r = await polished('Weekly Plan', { between: async (t) => { fire(t.rowEl(0).children[1], 'click'); await settle(); fire(t.history.children[0].children[0].children[1], 'click'); await settle(); } });
+  return r.t.ctl.state().chats.every((c) => c.id !== 7) && same(r.renames, ['Sort out my week']);
+});
+await check('polishTitle(): a long first message is sent cut to 400 characters', async () => {
+  const r = await polished('Weekly Plan', { text: 'word '.repeat(200) });
+  return r.asks[0][1].text.length === 400;
+});
+
 // ---------------------------------------------------------------- p170: the keyboard cursor after a chat is picked or the question is put away
 await check('p170: a chat picked from the history with the keyboard puts the cursor in the message box', async () => {
   const t = setup(); await t.loaded();

@@ -6,7 +6,7 @@
      busy(), setBusy(on)       the lock: a chat is busy from Send until the run ends
      attach                    the files tray { ready(), list(), take() }
      view(), setView(v)        which view is on screen ("chat" or "map")
-     chats                     { current(), autoTitle(chat, title) }
+     chats                     { current(), autoTitle(chat, title), polishTitle(chat) }
      setStatus(text)           writes the status line
      clearActivity()           clears the orb's tool diamond and the status line
      stopSpeech(), cancelMic() cut off speech that is playing and a mic take that is open
@@ -104,6 +104,7 @@ export function createSender(o) {
         /* half an answer does not take the place of a whole one */
         if (job.old.length && cut(msg) && !cut(job.old[job.old.length - 1])) return;
         job.saved = true;
+        if (!cut(msg)) job.whole = true;
         job.copyable = !!msg.t; /* stopped after a step, a reply is kept with no text (P203) */
         c.msgs.push(msg);
         var args = { chatId: c.id, msg: stored({ r: "b", t: msg.t, steps: msg.steps, ev: msg.ev }) };
@@ -117,7 +118,8 @@ export function createSender(o) {
     o.stop.show();
     o.chatAgent({ chatId: c.id, messages: history, onEvent: channel })
       .then(function (wasStopped) { run.complete(wasStopped); })
-      .catch(function (err) { job.reason = failureReason(err); run.fail(err); });
+      .catch(function (err) { job.reason = failureReason(err); run.fail(err); })
+      .then(function () { if (job.whole) o.chats.polishTitle(c); }); /* P219: a short title, once, after the first answer that finished */
   }
 
   function send(text, opts) {

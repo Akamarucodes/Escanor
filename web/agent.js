@@ -4,6 +4,7 @@
      provider, key, workspaceId   the provider in use (web/providers.js), its key and the optional Claude workspace ID
      messages                     the chat so far as { role, content } (src/attach.js buildHistory), the newest last
      callMaster                   the Settings switch (false drops the form of address "master")
+     prompt                       optional: what the model is told instead of Escanor's own prompt (a chat title)
      onEvent(event)               receives the events
      fetch, signal                the network and the Stop switch (an AbortSignal); fetch defaults to the page's own
    The models of the provider are tried in order: the next one for 429, 5xx, 400 and 404, never for a rejected key (web/chat.js). The next model is also
@@ -52,7 +53,7 @@ export async function chatAgent(o) {
   if (wasStopped()) return stopped();
 
   var history = trimHistory(messages, HISTORY_BUDGET_BYTES);
-  var prompt = promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true);
+  var prompt = o.prompt || promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true);
   var models = modelsFor(o.provider, history);
 
   for (var i = 0; i < models.length; i++) {

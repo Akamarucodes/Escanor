@@ -410,6 +410,117 @@ check('replaceLast changes nothing when the chat ends with another question', ()
   return msg(() => store.replaceLast(id, 'other', bot('x'))) !== null && store.loadState().chats[0].msgs.length === 1;
 });
 
+// ---------- P208: pictures are kept in the browser too, and never at the cost of a chat ----------
+const shot = (name, chars, mark) => ({ name, dataUrl: 'data:image/jpeg;base64,' + (mark || '') + 'A'.repeat(chars || 4) });
+const withShots = (t, ...imgs) => ({ r: 'u', t, steps: [], ev: null, imgs });
+const kept = (store) => store.loadState().chats.flatMap((c) => c.msgs).flatMap((m) => (m.imgs || []).map((p) => p.name)).sort().join();
+const texts = (store) => store.loadState().chats.flatMap((c) => c.msgs.map((m) => m.t)).sort().join();
+// a browser with room for `limit` characters over all entries together
+function smallStorage(limit) {
+  const s = makeStorage();
+  s.setItem = (k, v) => {
+    let size = String(v).length;
+    for (const [key, value] of s.m) if (key !== k) size += value.length;
+    if (size > limit) throw new Error('QuotaExceededError');
+    s.writes++; s.m.set(k, String(v));
+  };
+  return s;
+}
+const small = (limit) => { const storage = smallStorage(limit); return { storage, store: createWebStore({ storage }) }; };
+
+check('P208: a picture on your message is kept and is there after a reload', () => {
+  const { store, storage } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg')));
+  return same(createWebStore({ storage }).loadState().chats[0].msgs, [withShots('look', shot('a.jpg'))]);
+});
+check('P208: a message without pictures looks as it did before', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('one', shot('a.jpg'))); store.addMessage(id, { ...user('two'), imgs: [] });
+  const msgs = store.loadState().chats[0].msgs;
+  return msgs[0].imgs.length === 1 && same(msgs[1], user('two'));
+});
+check('P208: only real pictures of your own messages are kept, two at most', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  const url = (u) => ({ name: 'x', dataUrl: u });
+  store.addMessage(id, withShots('q', url('https://example.com/a.png'), url('data:text/html;base64,AAAA'), url('data:image/svg+xml;base64,AAAA'), url('data:image/png;base64,AA"onerror=1'),
+    shot('huge.jpg', 700000), { name: 7, dataUrl: shot('n').dataUrl }, shot('one.jpg'), shot('two.jpg'), shot('three.jpg')));
+  store.addMessage(id, { ...bot('a'), imgs: [shot('reply.jpg')] });
+  return kept(store) === 'one.jpg,two.jpg';
+});
+check('P208: over the limit of 2,000,000 characters the pictures saved longest ago go first, whatever chat they are in; every message stays', () => {
+  const { store } = fresh(); const older = store.createChat('older'), newer = store.createChat('newer');
+  store.addMessage(newer, withShots('first', shot('first.jpg', 600000)));
+  store.addMessage(newer, withShots('second', shot('second.jpg', 600000)));
+  store.addMessage(newer, withShots('third', shot('third.jpg', 600000)));
+  store.addMessage(older, withShots('fourth', shot('fourth.jpg', 600000)));
+  return kept(store) === 'fourth.jpg,second.jpg,third.jpg' && texts(store) === 'first,fourth,second,third';
+});
+check('P208: when the browser is full, the message is still saved and old pictures make the room', () => {
+  const { store } = small(5000); const id = store.createChat('c');
+  store.addMessage(id, withShots('p1', shot('one.jpg', 2000))); store.addMessage(id, withShots('p2', shot('two.jpg', 2000)));
+  store.addMessage(id, user('t'.repeat(1500)));
+  return store.loadState().chats[0].msgs.length === 3 && kept(store) === 'two.jpg';
+});
+check('P208: a picture that does not fit at all is left out, and its message is saved', () => {
+  const { store } = small(3000); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('big.jpg', 9000)));
+  return texts(store) === 'look' && kept(store) === '';
+});
+check('P208: a new picture that can never fit does not cost the older ones', () => {
+  const { store } = small(3000); const id = store.createChat('c');
+  store.addMessage(id, withShots('p1', shot('one.jpg', 1000))); store.addMessage(id, withShots('p2', shot('big.jpg', 9000)));
+  return texts(store) === 'p1,p2' && kept(store) === 'one.jpg';
+});
+check('P208: pictures never stop an API key from being saved', () => {
+  const { store } = small(2800); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg', 2500)));
+  store.saveKey('gemini', 'AIzaSy' + 'k'.repeat(250));
+  return store.keySaved('gemini') && texts(store) === 'look' && kept(store) === '';
+});
+check('P208: when the text alone does not fit, the call throws and nothing has changed, pictures included', () => {
+  const { store, storage } = small(3000); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg', 1000)));
+  const before = storage.m.get(DATA_KEY), m = msg(() => store.addMessage(id, user('t'.repeat(5000))));
+  return /could not save/.test(m || '') && storage.m.get(DATA_KEY) === before;
+});
+check('P208: a browser that refuses every write keeps what it had', () => {
+  const { store, storage } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg')));
+  const before = storage.m.get(DATA_KEY); storage.failSet = 'blocked';
+  const m = msg(() => store.addMessage(id, user('more')));
+  return /could not save/.test(m || '') && storage.m.get(DATA_KEY) === before;
+});
+check('P208: deleting a chat removes its pictures from storage', () => {
+  const { store, storage } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg', 100, 'GONEPICTURE'))); store.deleteChat(id);
+  return !storage.m.get(DATA_KEY).includes('GONEPICTURE');
+});
+check('P208: a Retry keeps the question\'s picture and an Edit that passes it on keeps it', () => {
+  const { store } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('q', shot('a.jpg'))); store.addMessage(id, bot('a1'));
+  store.replaceLast(id, 'q', bot('a2'));
+  const afterRetry = kept(store);
+  store.replaceLast(id, 'q', withShots('q better', shot('a.jpg')));
+  return afterRetry === 'a.jpg' && same(store.loadState().chats[0].msgs, [withShots('q better', shot('a.jpg'))]);
+});
+check('P208: a damaged picture in storage is left out and the chats still load', () => {
+  const { store, storage } = fresh(); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot('a.jpg')));
+  const data = JSON.parse(storage.m.get(DATA_KEY)); data.chats[0].msgs[0].imgs = 'broken'; storage.m.set(DATA_KEY, JSON.stringify(data));
+  return same(store.loadState().chats[0].msgs, [user('look')]);
+});
+await checkTabs('P208: a chat kept apart for a second tab keeps its picture, and the page gets it back', async ({ store, tab }) => {
+  const a = tab(), b = tab(); await a('load_state'); await b('load_state');
+  const id = await a('create_chat', { title: 'New chat' });
+  await a('add_message', { chatId: id, msg: withShots('from a', shot('a.jpg')) });
+  await b('load_state');
+  await b('add_message', { chatId: id, msg: bot('from b') });
+  await a('add_message', { chatId: id, msg: bot('a answers') });
+  const pics = store.loadState().chats.map((c) => (c.msgs[0].imgs || []).length);
+  const page = (await a('load_state')).chats;
+  return same(pics, [1, 1]) && page.every((c) => c.msgs[0].imgs && c.msgs[0].imgs[0].name === 'a.jpg');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

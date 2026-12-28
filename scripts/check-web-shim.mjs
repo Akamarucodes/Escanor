@@ -181,6 +181,15 @@ check('chat_agent follows the master switch: off, the prompt that is sent has no
   await invoke('chat_agent', { chatId: 1, messages: [{ role: 'user', content: 'hi' }], onEvent: ch });
   return !/master/i.test(JSON.parse(calls[0].init.body).messages[0].content);
 });
+check('suggest_title (p219): one request with the title prompt and the first 400 characters; the answer is the text; a chat answer can still run', async () => {
+  const { invoke, shim, calls } = setup([okResponse([gText('Weekly '), gText('plan'), gEnd]), okResponse([gText('ok'), gEnd])]);
+  await invoke('save_api_key', { key: 'KEY-G-1' });
+  const title = await invoke('suggest_title', { text: 'word '.repeat(200) });
+  const sent = JSON.parse(calls[0].init.body);
+  const ch = new shim.core.Channel(); ch.onmessage = () => {};
+  await invoke('chat_agent', { chatId: 1, messages: [{ role: 'user', content: 'hi' }], onEvent: ch });
+  return title === 'Weekly plan' && sent.messages.length === 2 && /title/i.test(sent.messages[0].content) && !/Escanor/.test(sent.messages[0].content) && sent.messages[1].content.length === 400 && calls.length === 2;
+});
 check('chat_agent with no key saved: the missing-key sentence from the store, nothing is sent', async () => {
   const { invoke, shim, calls } = setup([okResponse([gText('x'), gEnd])]);
   const ch = new shim.core.Channel(); ch.onmessage = () => {};

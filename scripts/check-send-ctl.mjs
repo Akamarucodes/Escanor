@@ -56,7 +56,7 @@ function setup(over = {}) {
     attach: { ready: () => over.ready !== false, list: () => atts, take: () => { log.push('take'); return atts; } },
     view: () => state.view,
     setView: (v) => { state.view = v; log.push('setView:' + v); },
-    chats: { current: () => chat, autoTitle: (c, t) => { log.push('autoTitle'); titles.push([c, t]); } },
+    chats: { current: () => chat, autoTitle: (c, t) => { log.push('autoTitle'); titles.push([c, t]); }, polishTitle: (c) => { log.push('polishTitle:' + c.id); } },
     setStatus: (s) => { status.push(s); log.push('status:' + s); },
     clearActivity: () => log.push('clearActivity'),
     stopSpeech: () => log.push('stopSpeech'),
@@ -85,6 +85,17 @@ function setup(over = {}) {
 
 const NORMAL_ORDER = ['busy:true', 'clearActivity', 'stopSpeech', 'cancelMic', 'take', 'autoTitle', 'render', 'add_message',
   'composer.clear', 'status:THINKING...', 'makeRun', 'channel', 'stop.show', 'chat_agent'];
+
+// ---- p219: the title is polished after an answer that finished and was kept
+async function ended(how, saved = true) {
+  const s = setup(); s.send('hello');
+  if (saved) s.seen.run.save({ r: 'b', t: 'hi', steps: [], ev: how === 'done' ? null : { cut: how } });
+  if (how === 'failed') s.agent.reject(new Error('no')); else s.agent.resolve(how === 'stopped');
+  for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+  return s.log.filter((l) => l.startsWith('polishTitle'));
+}
+await check('p219: a finished answer that was kept asks for the chat title, after the run has ended', async () => (await ended('done')).join() === 'polishTitle:7');
+await check('p219: a stopped or failed answer, or one with nothing kept, asks for no title', async () => (await ended('stopped')).length === 0 && (await ended('failed')).length === 0 && (await ended('done', false)).length === 0);
 
 // ---- sends that do nothing
 await check('a send while an answer is being made does nothing at all', () => {

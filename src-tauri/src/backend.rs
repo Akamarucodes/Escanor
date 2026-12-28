@@ -639,6 +639,34 @@ pub fn system_prompt_for(store: &Mutex<Store>) -> String {
     }
 }
 
+/// What a model is told when a chat needs a title (web/chat.js holds the same words).
+pub const TITLE_PROMPT: &str = "Write a title for a chat that begins with the message you are given. Reply with the title only: 2 to 5 words, no quotes, no full stop, in the language of the message. Do not answer the message.";
+
+/// How much of the first message is sent for a title: under the length that counts as a hard task, so the smart model is not used.
+const TITLE_TEXT_CHARS: usize = 400;
+
+/// One request with no tools and nothing of the chat but the start of `text`; answers what the model said, as it said it.
+async fn title_from(provider: &Provider, key: &str, headers: &[(&'static str, String)], text: &str, waits: Waits) -> Result<String, String> {
+    let start: String = text.chars().take(TITLE_TEXT_CHARS).collect();
+    let messages = [serde_json::json!({"role": "system", "content": TITLE_PROMPT}), serde_json::json!({"role": "user", "content": start})];
+    let mut said = String::new();
+    complete_with_waits(provider, key, headers, &messages, &[], &mut |piece| said.push_str(piece), waits).await?;
+    Ok(said)
+}
+
+/// A short title for a chat, asked of the chosen provider after the first reply. The page checks what comes back.
+#[tauri::command]
+pub async fn suggest_title(app: tauri::AppHandle, text: String) -> Result<String, String> {
+    use tauri::Manager;
+    let provider = crate::provider::selected_provider(app.state::<Mutex<Store>>().inner());
+    let key = load_provider_key(provider, &crate::keystore::load_secret_cached)?;
+    let headers = headers_for(provider, Some(app.state::<Mutex<Store>>().inner()));
+    // the model call takes a callback that cannot move between threads, so it runs on a blocking one, as a chat answer does
+    tauri::async_runtime::spawn_blocking(move || tauri::async_runtime::block_on(title_from(provider, &key, &headers, &text, MODEL_WAITS)))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Runs the agent loop for the UI: events (text, tool requests, progress, results) go to `on_event`.
 /// Answers true when the run ended because of Stop. The `Stopped` event says the same, but events and this answer
 /// travel to the page separately, so the page does not have to rely on which arrives first.
@@ -2839,5 +2867,58 @@ mod old_picture_tests {
         let (result, sent) = ask(&[json!({"role": "user", "content": "hi"}), json!({"role": "assistant", "content": "Hello."}), with_picture("what is this")]);
         assert!(result.expect_err("refused").contains("no model that can read pictures"));
         assert_eq!(sent, "");
+    }
+}
+
+#[cfg(test)]
+mod title_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::{Arc, Mutex};
+
+    /// Keeps the one request it gets and answers it with the words "Weekly plan".
+    fn title_server(seen: Arc<Mutex<String>>) -> &'static str {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url: &'static str = Box::leak(format!("http://{}/chat", listener.local_addr().unwrap()).into_boxed_str());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut s) = stream else { continue };
+                let mut data = Vec::new();
+                let mut buf = [0u8; 4096];
+                loop {
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    data.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&data).to_lowercase();
+                    let whole = text.find("\r\n\r\n").is_some_and(|head| {
+                        let length: usize = text.split("content-length:").nth(1).and_then(|v| v.split("\r\n").next()).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                        data.len() >= head + 4 + length
+                    });
+                    if n == 0 || whole {
+                        break;
+                    }
+                }
+                *seen.lock().unwrap() = String::from_utf8_lossy(&data).into_owned();
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"Weekly plan\"},\"finish_reason\":\"stop\",\"index\":0}]}\n\ndata: [DONE]\n\n");
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_title_request_sends_the_title_prompt_and_the_cut_text_with_no_tools() {
+        let seen = Arc::new(Mutex::new(String::new()));
+        let provider: &'static Provider = Box::leak(Box::new(Provider { id: "test", label: "Test", url: title_server(seen.clone()), account: "test-account", models: &["model-a"], smart_model: Some("model-smart"), image_model: None, key_hint: "" }));
+        let waits = Waits { connect: Duration::from_secs(2), read: Duration::from_secs(5) };
+        let text = "é".repeat(900);
+        let title = tauri::async_runtime::block_on(title_from(provider, "secret-key-123", &[], &text, waits)).unwrap();
+        assert_eq!(title, "Weekly plan");
+        let sent = seen.lock().unwrap().clone();
+        let body: serde_json::Value = serde_json::from_str(sent.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["model"], "model-a");
+        assert!(body.get("tools").is_none());
+        assert_eq!(body["messages"][0]["content"], TITLE_PROMPT);
+        assert_eq!(body["messages"][1]["content"].as_str().unwrap().chars().count(), 400);
+        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
     }
 }

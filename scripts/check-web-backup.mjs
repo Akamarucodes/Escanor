@@ -422,6 +422,48 @@ check('the CHANGELOG 0.4.0 section has an Added bullet for the backup', () => /^
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 check('package.json lists this check as check:web-backup', () => pkg.scripts['check:web-backup'] === 'node scripts/check-web-backup.mjs');
 
+// ---------- P208: pictures in the backup ----------
+const shot = (name, chars) => ({ name, dataUrl: 'data:image/jpeg;base64,' + 'A'.repeat(chars || 4) });
+const withShots = (t, ...imgs) => ({ r: 'u', t, steps: [], ev: null, imgs });
+const keptIn = (store) => store.loadState().chats.flatMap((c) => c.msgs).flatMap((m) => (m.imgs || []).map((p) => p.name)).sort().join();
+check('P208: a backup holds the pictures and a restore brings them back', () => {
+  const from = fresh().store; const id = from.createChat('c'); from.addMessage(id, withShots('look', shot('a.jpg')));
+  const text = makeBackup(from.exportChats()), to = fresh().store;
+  to.addChats(parseBackup(text).chats);
+  return same(to.loadState().chats[0].msgs, [withShots('look', shot('a.jpg'))]);
+});
+check('P208: a backup file of chats without pictures has no picture field', () => {
+  const from = fresh().store; const id = from.createChat('c'); from.addMessage(id, user('hi'));
+  return !/imgs/.test(makeBackup(from.exportChats()));
+});
+check('P208: a picture in a file that is not one is refused: a web address, another kind of data, a reply, three of them, another field, a long name', () => {
+  const good = shot('a.jpg');
+  const bad = [
+    { imgs: [{ name: 'a', dataUrl: 'https://example.com/a.png' }] }, { imgs: [{ name: 'a', dataUrl: 'data:text/html;base64,AAAA' }] },
+    { imgs: [{ name: 'a', dataUrl: 'data:image/svg+xml;base64,AAAA' }] }, { imgs: [shot('big', 700000)] }, { r: 'b', imgs: [good] }, { imgs: [good, good, good] },
+    { imgs: [{ ...good, extra: 1 }] }, { imgs: [{ name: 'n'.repeat(301), dataUrl: good.dataUrl }] }, { imgs: 'x' }, { imgs: [null] }
+  ];
+  return bad.every((m) => /picture|does not know/.test(refusal(oneMsg(m)) || '')) && refusal(oneMsg({ imgs: [good] })) === null;
+});
+check('P208: a restore with little room adds every message, leaves the pictures already there alone, and says how many did not fit', () => {
+  const { store } = fresh(); const id = store.createChat('mine');
+  store.addMessage(id, withShots('m1', shot('mine1.jpg', 600000))); store.addMessage(id, withShots('m2', shot('mine2.jpg', 600000)));
+  const added = store.addChats([{ title: 'in', msgs: [withShots('i1', shot('in1.jpg', 600000)), withShots('i2', shot('in2.jpg', 600000))] }]);
+  return same(added, { chats: 1, messages: 2, left: 1 }) && keptIn(store) === 'in2.jpg,mine1.jpg,mine2.jpg' && /1 picture did not fit/.test(addedMessage(added));
+});
+check('P208: a restore into a nearly full browser still adds the text', () => {
+  const storage = makeStorage(); const set = storage.setItem.bind(storage);
+  storage.setItem = (k, v) => { if (String(v).length > 3000) throw new Error('QuotaExceededError'); set(k, v); };
+  const store = createWebStore({ storage });
+  const added = store.addChats([{ title: 'in', msgs: [withShots('i1', shot('in1.jpg', 5000))] }]);
+  return same(added, { chats: 1, messages: 1, left: 1 }) && store.loadState().chats[0].msgs[0].t === 'i1' && keptIn(store) === '';
+});
+check('P208: a picture name holding the saved key stops the download', () => {
+  const { store } = fresh(); store.saveKey('gemini', KEY); const id = store.createChat('c');
+  store.addMessage(id, withShots('look', shot(KEY + '.jpg')));
+  return /contains the API key/.test(message(() => store.exportChats()) || '');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

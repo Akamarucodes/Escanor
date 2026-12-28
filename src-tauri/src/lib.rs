@@ -76,6 +76,7 @@ pub fn run() {
             backend::chat_agent,
             backend::approve_tool,
             backend::stop_run,
+            backend::suggest_title,
             voice_cmd::list_voices,
             voice_cmd::set_voice_choice,
             voice_cmd::speak,

@@ -6,6 +6,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- A new chat opens with a line that changes with the time of day and the weekday. Type **Your name** in Settings to be named in it (kept on this device and not sent anywhere).
+- Chats get better names in History: the polite words are taken off your first message at once, and after the first reply the model suggests a short title (one small extra request for each new chat).
+- The browser version keeps the pictures you attach, so they are there after a reload; when storage runs short the oldest pictures give way, never your messages.
 - **Search chats** above History: shows only the chats whose title, your messages or the replies hold what you type. Escape empties it.
 - Click a picture in a chat to see it large; click again or press Escape to close.
 - **Read aloud** beside Copy under a reply speaks that reply with your chosen voice, to its end; press it again to stop. It is shown when the voice is installed (not in the browser version).
