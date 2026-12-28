@@ -780,3 +780,7 @@ seen: headless Chrome web build: after reload, six presses of New chat / + left 
 merge: p213 + p216 + p220b merge onto p219-train without conflict (p220b brings p215b).
 changelog: New chat now reuses a chat that is still empty, so empty chats no longer pile up.
 not verified: not run in the app on a Mac.
+
+## Note for A: red macOS CI runs are GitHub capacity, not code
+p216 run 52284271991 "failed" because no macOS runner picked up the rust job (annotation: "The job was not acquired by Runner of type hosted"). I re-ran the failed job; check it before merging.
+The same annotation is on p219-train 52285075183 and main b54a646 52149328047: those rust jobs never ran, so they prove nothing either way. main 2042af2 run 52286833419 was queued.
