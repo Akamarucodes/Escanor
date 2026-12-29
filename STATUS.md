@@ -830,3 +830,18 @@ checked, no finding (headless Chrome): Ctrl+K with the sidebar collapsed and in 
 not changed: Command+N while the edit-message box is open drops the edit, exactly as the New chat button does.
 changelog: The keyboard shortcuts work with Hindi, Russian and other layouts, and a name keeps its Hindi letters and emoji whole.
 not verified: what macOS/WebKit reports with those layouts (Command may already give Latin letters there; the fix is harmless if so); not run on a Mac.
+
+## p230 READY
+branch: p230-copy-code (on p222-v050)   tip: 67743d29e9515aa5c0f69bb669af6a8bf7be1628
+red: 71ca378927bb2764260502fa67ed086928e3ec27    green: 67743d29e9515aa5c0f69bb669af6a8bf7be1628
+at red:   node scripts/check-markdown-dom.mjs -> 4 check(s) failed ; node scripts/check-link-ctl.mjs -> 1 check(s) failed
+at green: node scripts/check-markdown-dom.mjs -> all 38 checks passed ; node scripts/check-link-ctl.mjs -> all 8 checks passed
+gate: GATE PASSED: 124 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+confirmed first: there was no Copy button on code blocks.
+what it does: a bar above each block (language, Copy). Hidden and direction characters (the same list as the cards, held by a check) show as <U+XXXX> with a note; Copy writes the original.
+files beyond the task's: src/link-ctl.js (reads data-code) and its check; the DOM check is scripts/check-markdown-dom.mjs.
+seen: headless Chrome at 1100 and 390 px: Enter and Space copy, clipboard equal to the code, "Copied" shows, long lines scroll inside the block, no page errors.
+choice to know: like the cards, U+200C/U+200D are marked too, so an emoji or Hindi joiner inside a code string shows as a tag. Line endings are copied as LF (the parser already folds CRLF).
+for A (SECURITY.md, if you want it): "In a code block, characters that cannot be seen are marked <U+XXXX>; the block's Copy button copies the code with them in it."
+changelog: Code in a reply now has a Copy button, and hidden characters in it are shown.
+not verified: not run in the app on a Mac (clipboard in WKWebView); no real screen reader.
