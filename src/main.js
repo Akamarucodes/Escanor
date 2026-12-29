@@ -318,7 +318,7 @@ import { followScroll } from "./chat-state.js";
     channel: function () { return new window.__TAURI__.core.Channel(); },
     chatAgent: function (a) { return window.__TAURI__.core.invoke("chat_agent", a); },
     stop: stopCtl,
-    addActions: function (el, saved) { el.appendChild(actionRow(document, saved ? msgActions : { retry: msgActions.retry, edit: msgActions.edit })); },
+    addActions: function (el, saved) { el.appendChild(actionRow(document, saved ? msgActions : { retry: msgActions.retry, edit: msgActions.edit })); follow(false); },
     log: function (m, e) { console.error(m, e); }
   });
   $("form").addEventListener("submit", function (e) { e.preventDefault(); send($("input").value); });
