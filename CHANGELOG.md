@@ -4,7 +4,15 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
-Nothing yet.
+### Added
+
+- A **Copy** button on every code block. Characters that cannot be seen are marked on screen, and Copy takes the code as it is (67743d2).
+- History is grouped by day: Today, Yesterday, Previous 7 days, Previous 30 days and Older, with the chat you used last first. Chats from before this update show under Older until you write in them, because no time was saved for them. The database moves to version 6, so an earlier app will not open it without the backup made at install (4d36d69).
+
+### Fixed
+
+- Scroll up while a reply arrives and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b).
+- The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 
 ## 0.5.0 - 2026-12-29
 
