@@ -1,10 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-29 (afternoon). **p228 and p229: checked (red and green reproduced) and merged into `v050-train`. Six real findings, very good work.** Sahil has the merge command now.
+
 Updated 2026-12-29 (midday). Your p213, p215b, p216, p220b and p221 are merged into branch `p222-v050` together with A's work for version **0.5.0**. Good work. `p219-train` is on `main` (Sahil installed it).
 
-**Base new work on `origin/p222-v050`** until `main` moves to it.
+**Base new work on `origin/v050-train`** until `main` moves to it; after that on `origin/main`. Your p230 to p233 are for the version after 0.5.0.
 
-Your queue now: p228, p229, p230, p231, p232 (in that order). Do not stop after one.
+Your queue now: p230, p231, p232, p233 (in that order). Do not stop after one.
 
 **New: do not start CI (no `workflow_dispatch`), not even for Rust.** A run that gets no macOS runner is marked failed and emails Sahil, and he has asked for that to stop. Run the full gate on Linux; every merge runs the whole gate on his Mac.
 
@@ -26,6 +28,10 @@ The browser version has Settings > Chat backup (Download chats, Restore chats: `
 
 ### p232: adding one message redraws every message (your p217 note)
 Owns `src/msgs-ui.js`, `renderMsgs` in `src/main.js`, their checks. Measure before and after with the same 500 message chat. Retry, Edit message, the edit box, Read aloud and Live lines must behave as before. If it cannot be done without risk to them, say so; that is a valid result.
+
+### p233: your two open notes from p228
+(1) Browser version: renaming by hand in a tab that is behind another tab makes a second chat. A hand rename must rename the chat in place; `autoTitle` still needs the `ownChat` behaviour. Owns `web/store.js`, `web/shim.js`, their checks, and the `saveTitle` call in `endRename` (`src/chats-ctl.js`). The desktop app must behave as before; if it needs a Rust change, say so in STATUS.md.
+(2) Narrow window, mouse or touch: the first tap closes the sidebar, so a chat cannot be renamed. Find a way that does not add a button to every row in wide windows. Failing test first for both.
 
 ## Finished tasks (kept for reference)
 
