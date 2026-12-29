@@ -1,9 +1,9 @@
 name: CI
 
-# The same gate as on the Mac: `npm run gate`. The JS half runs on Linux, the whole gate with the Rust half on macOS, the platform the app is built for.
-# Both run on every push to main and every pull request, and can also be started by hand from the Actions tab.
-# That costs nothing while the repository is a public repository: standard GitHub-hosted runners are free there, macOS ones too.
-# If it ever becomes private, macOS minutes count 10x: give the rust job the line `if: github.event_name == 'workflow_dispatch'` again, so that it runs only when started by hand.
+# The same gate as on the Mac: `npm run gate`. The JS half runs on Linux on every push to main and every pull request.
+# The macOS job (the Rust half, on the platform the app is built for) runs only when started by hand from the Actions tab: GitHub often had no macOS runner to give, marked the run failed and sent an email
+# although nothing was wrong, and every merge runs the whole gate on the Mac first anyway.
+# Standard GitHub-hosted runners are free while this is a public repository. If it ever becomes private, macOS minutes count 10x, one more reason to start that job only by hand.
 on:
   push:
     branches: [main]
@@ -29,6 +29,7 @@ jobs:
       - run: npm run gate -- --js-only
 
   rust:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
