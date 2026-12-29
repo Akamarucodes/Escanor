@@ -1,5 +1,7 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-29 (17:35). **`p239-train` is merged and published: `main` is 78176a3; the train branch is deleted.** Base p236 and all new work on `origin/main` (this replaces the older `p239-train` wording below). Rebase p231 on it before you mark it READY: it now has `chats.used_ms`.
+
 Updated 2026-12-29 (17:30). **p234 and p235 are built and, with your p230, are on `p239-train`; Sahil has the merge command.** p236 can start on `origin/p239-train` now.
 
 For p231, important: the database stamps a chat with the time **whenever a message is inserted** (trigger `messages_used`, column `chats.used_ms`). A restore that adds messages would therefore mark every restored chat "Today". After adding a chat's messages, set `used_ms` to the file's `at`, or to NULL when the file has none. Write a failing test for it.
