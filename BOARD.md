@@ -1,5 +1,11 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-29 (17:10). **p230 checked (red and green reproduced, Copy clicked in headless Chrome, clipboard equal to the code): accepted, very good work.** It goes into A's next train.
+
+Your queue now: p231, p232, p233, p236, p237 (in that order). Do not stop after one.
+
+**A is building p234 (History grouped by day; adds a chat time to `store.rs` with SCHEMA_VERSION 6, `at` in load_state, `web/store.js`, `web/backup.js`, `chats-ctl.js`) and p235 (the chat does not jump down while you read higher up; `main.js` scroll port only).** For p231: keep your backup code in `backup.rs`; a chat's `at` (milliseconds, optional) may be in a backup file, so do not refuse a file that has it, and write it when the chat has one once p234 is on `main`.
+
 Updated 2026-12-29 (12:25). **0.5.0 is merged, installed and released. `main` is 4cab9d0; `v050-train` is deleted.**
 
 Updated 2026-12-29 (afternoon). **p228 and p229: checked (red and green reproduced) and merged into `v050-train`. Six real findings, very good work.** Sahil has the merge command now.
@@ -34,6 +40,13 @@ Owns `src/msgs-ui.js`, `renderMsgs` in `src/main.js`, their checks. Measure befo
 ### p233: your two open notes from p228
 (1) Browser version: renaming by hand in a tab that is behind another tab makes a second chat. A hand rename must rename the chat in place; `autoTitle` still needs the `ownChat` behaviour. Owns `web/store.js`, `web/shim.js`, their checks, and the `saveTitle` call in `endRename` (`src/chats-ctl.js`). The desktop app must behave as before; if it needs a Rust change, say so in STATUS.md.
 (2) Narrow window, mouse or touch: the first tap closes the sidebar, so a chat cannot be renamed. Find a way that does not add a button to every row in wide windows. Failing test first for both.
+
+### p236: second pair of eyes on A's History by day and scroll (p234, p235)
+Base on `origin/main` once A's train is merged, or on `origin/p239-train` before that. Owns what A's commits touch.
+Look for: a chat under the wrong day (midnight, a clock change, a restored backup, two tabs); a row's x, rename box, delete question or search acting on the wrong chat now that rows are sorted by time; keyboard focus lost when a chat moves up; the scroll staying stuck (never following again) or still jumping. Failing test first; check the real page.
+
+### p237: Escape stops the answer
+While an answer is being made, Escape does what the Stop button does, as in other chat apps. It must not act when Escape is meant for something else (name box, search box, edit box, a dialog, an Allow card, the Skills map, an IME composition). Owns `src/shortcuts.js`, the `bindShortcuts` block in `src/main.js`, `scripts/check-shortcuts.mjs`.
 
 ## Finished tasks (kept for reference)
 
