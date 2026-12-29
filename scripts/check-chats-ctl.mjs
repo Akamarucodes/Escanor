@@ -859,7 +859,8 @@ await check('P215: a chat that no longer holds the words leaves the list', async
   return same(t.titles(), ['No chats match']);
 });
 await check('P215: with the same chats still matching, or with no search, the rows are left alone', async () => {
-  const t = await searching('notes'); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain();
+  /* P234: the first message written moves chat 1 to the top, under Today; the next one changes nothing on the list */
+  const t = await searching('notes'); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain(); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'and more' }); t.ctl.searchAgain();
   const same1 = t.rowEl(0) === row;
   const plain = setup(); await plain.loaded(found()); const first = plain.rowEl(0); plain.ctl.searchAgain();
   return same1 && plain.rowEl(0) === first;
@@ -999,6 +1000,68 @@ await check('P228: in a narrow window the sidebar that is sliding away takes no 
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
   const narrow = css.slice(css.indexOf('@media (max-width: 760px)'), css.indexOf('@media (prefers-reduced-motion: reduce) { .orbzone'));
   return /\.app:not\(\.open\) \.rail \{ pointer-events: none; \}/.test(narrow);
+});
+
+// ---------------------------------------------------------------- history by day (P234)
+const DAY = (day, hour = 12) => new Date(2026, 11, day, hour).getTime();
+const stamped = (id, title, at) => Object.assign(chat(id, title), at === undefined ? {} : { at });
+const dayState = () => ({ chats: [stamped(4, 'Made last, used long ago', DAY(1)), stamped(3, 'No time'), stamped(2, 'Used today', DAY(29, 9)), stamped(1, 'Used yesterday', DAY(28))], open: [1], active: 1 });
+const headings = (t) => t.history.children.map((li) => li.getAttribute('data-day') || '');
+const dayClock = () => { let v = DAY(29, 17); const f = () => v; f.set = (x) => { v = x; }; return f; };
+const daySetup = async (state) => { const t = setup({ now: dayClock() }); await t.loaded(state || dayState()); return t; };
+await check('p234: the history list is in order of last use, a chat with no saved time last', async () => {
+  const t = await daySetup();
+  return same(t.titles(), ['Used today', 'Used yesterday', 'Made last, used long ago', 'No time']);
+});
+await check('p234: the first row of each day carries its heading', async () => {
+  const t = await daySetup();
+  return same(headings(t), ['Today', 'Yesterday', 'Previous 30 days', 'Older']);
+});
+await check('p234: rows of the same day share one heading', async () => {
+  const t = await daySetup({ chats: [stamped(2, 'b', DAY(29, 10)), stamped(1, 'a', DAY(29, 9))], open: [1], active: 1 });
+  return same(headings(t), ['Today', '']);
+});
+await check('p234: an empty chat counts as today, however old it is', async () => {
+  const t = await daySetup({ chats: [Object.assign(chat(2, 'New chat', []), { at: DAY(1) }), stamped(1, 'Used yesterday', DAY(28))], open: [2], active: 2 });
+  return same(t.titles(), ['New chat', 'Used yesterday']) && same(headings(t), ['Today', 'Yesterday']);
+});
+await check('p234: a message added to a chat moves it under Today, and the cursor stays on its row', async () => {
+  const t = await daySetup();
+  const old = t.ctl.state().chats.find((c) => c.id === 4);
+  const button = t.history.children[2].children[0];
+  t.ui.activeEl = button; t.focusLog.length = 0;
+  old.msgs.push({ r: 'u', t: 'again' }); t.ctl.searchAgain();
+  return same(t.titles(), ['Made last, used long ago', 'Used today', 'Used yesterday', 'No time']) && same(headings(t), ['Today', '', 'Yesterday', 'Older']) && t.focused() === t.history.children[0].children[0];
+});
+await check('p234: nothing is drawn again when neither the order nor a heading changed', async () => {
+  const t = await daySetup();
+  const first = t.history.children[0];
+  t.ctl.searchAgain(); t.ctl.searchAgain();
+  return t.history.children[0] === first && same(headings(t), ['Today', 'Yesterday', 'Previous 30 days', 'Older']);
+});
+await check('p234: after midnight the headings are drawn again', async () => {
+  const now = dayClock(); const u = setup({ now }); await u.loaded(dayState());
+  now.set(DAY(30, 8)); u.ctl.searchAgain();
+  return same(headings(u), ['Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older']);
+});
+await check('p234: with the list sorted, a row opens and deletes its own chat', async () => {
+  const t = await daySetup();
+  t.clickRow(0); await settle();
+  const opened = t.ctl.current().id;
+  t.clickDel(2); fire(t.confirmBtn('yes'), 'click'); await settle();
+  return opened === 2 && same(t.callsOf('delete_chat').map((c) => c[1]), [{ id: 4 }]) && same(t.titles(), ['Used today', 'Used yesterday', 'No time']);
+});
+await check('p234: a chat renamed by hand keeps its day', async () => {
+  const t = await daySetup();
+  fire(t.history.children[2].children[0], 'keydown', { key: 'F2' });
+  const box = t.history.children[2].children[0];
+  box.value = 'Renamed'; fire(box, 'input'); fire(box, 'keydown', { key: 'Enter' });
+  t.ctl.searchAgain();
+  return same(t.titles(), ['Used today', 'Used yesterday', 'Renamed', 'No time']) && same(headings(t), ['Today', 'Yesterday', 'Previous 30 days', 'Older']);
+});
+await check('p234: the headings are drawn by the style sheet from data-day, and the x stays level with its row under one', async () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  return /\.history li\[data-day\]::before \{[^}]*content: attr\(data-day\)/.test(css) && /\.history li\[data-day\] \.hist-del \{[^}]*top:/.test(css);
 });
 
 let failed = 0;

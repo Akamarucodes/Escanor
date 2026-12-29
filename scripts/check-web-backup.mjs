@@ -464,6 +464,19 @@ check('P208: a picture name holding the saved key stops the download', () => {
   return /contains the API key/.test(message(() => store.exportChats()) || '');
 });
 
+check('p234: a backup keeps when each chat was last used, and a restore gives it back', () => {
+  const from = createWebStore({ storage: makeStorage(), now: () => 1234567 });
+  from.createChat('timed');
+  const to = createWebStore({ storage: makeStorage(), now: () => 9999999 });
+  to.addChats(parseBackup(makeBackup(from.exportChats())).chats);
+  return to.loadState().chats[0].at === 1234567;
+});
+check('p234: a chat of a file without a time stays without one; a time that is no time is refused', () => {
+  const to = createWebStore({ storage: makeStorage(), now: () => 9999999 });
+  to.addChats(parseBackup(file([{ title: 'T', msgs: [] }])).chats);
+  return !('at' in to.loadState().chats[0]) && [0, -1, 1.5, '5', null].every((at) => /Chat 1 is damaged: its time is not a time/.test(refusal(file([{ title: 'T', msgs: [], at }])) || ''));
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

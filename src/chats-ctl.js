@@ -19,7 +19,7 @@
    or undefined), openChat(id), closeTab(id), newChat(), autoTitle(chat, text), polishTitle(chat), renderRail(), renderTabs(), isConfirming(), cancelConfirm()
    searchAgain() (P215: call it when messages were added or taken back) and state() (the live lists, for tests: read only). */
 
-import { afterDelete } from "./chat-state.js";
+import { afterDelete, dayLabel } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
 import { splitMessage } from "./attach.js";
 import { draftTitle, cleanTitle, firstChars, isSmallTalk, tidyTitle, oneLine, SHORT_CHAT, TITLE_TEXT_CHARS } from "./title.js";
@@ -35,12 +35,31 @@ export function createChats(o) {
   var now = o.now || function () { return Date.now(); };
 
   var query = ""; /* what is searched for, lower case; "" shows every chat */
-  var drawn = []; /* the chats the history rows stand for, in row order */
+  var drawn = [], drawnDays = []; /* the chats the history rows stand for, in row order, and the day headings on those rows */
+  var counts = new WeakMap(); /* how many messages each chat held when it was last looked at (P234) */
 
   function holds(text) { return String(text || "").toLowerCase().indexOf(query) >= 0; }
   function matches(c) { return holds(c.title) || c.msgs.some(function (m) { return holds(m.r === "u" ? splitMessage(m.t).text : m.t); }); }
-  /* the chats the history list shows: its rows are numbered by this list, not by all the chats */
-  function shown() { return query ? chats.filter(matches) : chats; }
+  /* P234: a chat whose messages changed since it was last looked at was written in now; the app keeps the same time when it saves the message */
+  function stamp() {
+    chats.forEach(function (c) {
+      if (counts.has(c) && counts.get(c) !== c.msgs.length) c.at = now();
+      counts.set(c, c.msgs.length);
+    });
+  }
+  /* the newest chat, while empty, is the one being started (New chat and the start of the app open it again), so it counts as today */
+  function usedAt(c, time) { return !c.msgs.length && c === chats[0] ? time : c.at || 0; }
+  /* the chats the history list shows, the one used last first: its rows are numbered by this list, not by all the chats (chats keeps the order they were made in) */
+  function shown() {
+    stamp();
+    var time = now();
+    return (query ? chats.filter(matches) : chats.slice()).sort(function (a, b) { return usedAt(b, time) - usedAt(a, time); });
+  }
+  /* for each row the heading it opens, or "" when it is of the same day as the row above */
+  function dayMarks(list) {
+    var time = now(), last = "";
+    return list.map(function (c) { var day = dayLabel(usedAt(c, time), time); if (day === last) return ""; last = day; return day; });
+  }
   function clearSearch() { query = ""; if (o.search) o.search.value = ""; }
 
   if (o.search) {
@@ -69,6 +88,7 @@ export function createChats(o) {
     var ul = o.history, box = null;
     var list = shown();
     drawn = list.slice();
+    drawnDays = dayMarks(list);
     if (editing !== null && !list.some(function (c) { return c.id === editing; })) editing = null;
     drawing = true;
     ul.textContent = "";
@@ -77,8 +97,9 @@ export function createChats(o) {
       drawing = false;
       return;
     }
-    list.forEach(function (c) {
+    list.forEach(function (c, i) {
       var li = o.doc.createElement("li"); li.className = "hist-row";
+      if (drawnDays[i]) li.setAttribute("data-day", drawnDays[i]);
       if (confirming === c.id) {
         var q = o.doc.createElement("div"); q.className = "hist-confirm";
         var msg = o.doc.createElement("span"); msg.textContent = "Delete this chat?";
@@ -157,12 +178,12 @@ export function createChats(o) {
   /* the two buttons of a row: the chat and its x, or Delete and Cancel while it asks */
   function rowButtons(li) { return li.children[0].className === "hist-confirm" ? [li.children[0].children[1], li.children[0].children[2]] : [li.children[0], li.children[1]]; }
 
-  /* P215: called when messages were added or taken back. With a search on, the list is drawn again only when other chats match now.
-     The keyboard cursor stays on the button it was on, or goes to the search box when that chat left the list. */
+  /* P215: called when messages were added or taken back. The list is drawn again only when it would look different: other chats match the search, the chat
+     written in moves up (P234), or a heading changed (the day turned over). The keyboard cursor stays on the button it was on, or goes to the search box
+     when that chat left the list. */
   function searchAgain() {
-    if (!query) return;
-    var list = shown();
-    if (list.length === drawn.length && list.every(function (c, i) { return c === drawn[i]; })) return;
+    var list = shown(), days = dayMarks(list);
+    if (list.length === drawn.length && list.every(function (c, i) { return c === drawn[i] && days[i] === drawnDays[i]; })) return;
     var a = o.doc.activeElement, held = null, which = -1;
     drawn.forEach(function (c, i) { var k = rowButtons(o.history.children[i]).indexOf(a); if (k >= 0) { held = c; which = k; } });
     if (confirming !== null && list.indexOf(byId(confirming)) < 0) confirming = null;
@@ -247,7 +268,7 @@ export function createChats(o) {
     o.setBusy(true);
     return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
       o.stopSpeech();
-      var c = { id: id, title: "New chat", msgs: [] }; chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
+      var c = { id: id, title: "New chat", msgs: [] }; counts.set(c, 0); chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
       o.setBusy(false); clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
   }
@@ -318,6 +339,7 @@ export function createChats(o) {
   function load() {
     return o.invoke("load_state").then(function (st) {
       chats = st.chats;
+      chats.forEach(function (c) { counts.set(c, c.msgs.length); });
       open = st.open.filter(function (id) { return !!byId(id); });
       active = st.active;
       if (!byId(active)) active = open.length ? open[open.length - 1] : null;

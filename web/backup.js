@@ -1,5 +1,5 @@
 /* Backup and restore of the chats of the web version (p136): the pure part, with no page and no storage. The file is
-   { app: "escanor-web-chats", version: 1, chats: [{ id, title, msgs: [{ r, t, steps, ev, imgs? }] }] } and holds nothing else; imgs (P208) is only on a
+   { app: "escanor-web-chats", version: 1, chats: [{ id, title, at?, msgs: [{ r, t, steps, ev, imgs? }] }] } and holds nothing else; at (P234) is when the chat was last written in; imgs (P208) is only on a
    message of yours that has pictures, each { name, dataUrl }. Reading it is strict: a size
    limit, known fields only at every level, and every value built fresh, so nothing else from the file reaches the store. A refusal says where and why and
    never repeats what the file holds (an unknown field's name is shown, cut short). web/store.js exports and adds the chats, web/boot.js has the buttons. */
@@ -10,7 +10,7 @@ export const MAX_BACKUP_BYTES = 32 * 1024 * 1024;
 export const LIMITS = { chats: 10000, msgsPerChat: 20000, steps: 100, stepChars: 1000, titleChars: 300 };
 
 const TOP_FIELDS = ["app", "version", "chats"];
-const CHAT_FIELDS = ["id", "title", "msgs"];
+const CHAT_FIELDS = ["id", "title", "msgs", "at"];
 const MSG_FIELDS = ["r", "t", "steps", "ev", "imgs"];
 const PICTURE_FIELDS = ["name", "dataUrl"];
 const CUTS = ["failed", "stopped"];
@@ -81,7 +81,10 @@ function readChat(c, number) {
   if (c.title.length > LIMITS.titleChars) throw new Error("Chat " + number + " has a title that is too long (more than " + LIMITS.titleChars + " characters).");
   if (!Array.isArray(c.msgs)) throw new Error(damaged + "it has no list of messages.");
   if (c.msgs.length > LIMITS.msgsPerChat) throw new Error("Chat " + number + " has too many messages (more than " + LIMITS.msgsPerChat + ").");
-  return { title: c.title, msgs: c.msgs.map(function (m, i) { return readMessage(m, i + 1, number); }) };
+  if (c.at !== undefined && !(Number.isSafeInteger(c.at) && c.at > 0)) throw new Error(damaged + "its time is not a time.");
+  var chat = { title: c.title, msgs: c.msgs.map(function (m, i) { return readMessage(m, i + 1, number); }) };
+  if (c.at !== undefined) chat.at = c.at;
+  return chat;
 }
 
 /* The chats of a backup file, in its order and without their numbers (a restore gives new ones). Throws a sentence when the file is not acceptable. */

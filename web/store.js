@@ -10,7 +10,7 @@
    - Attached pictures are kept inside their message (P208), at most PICTURE_BUDGET_CHARS over all chats, and they give way to everything else: over that
      limit, or when the browser refuses a write, the pictures saved longest ago are dropped (their messages stay, and the window says "not saved").
      localStorage is kept and not IndexedDB: the browser version cannot send pictures, so they are only shown again, and one synchronous write stays.
-   createWebStore({ storage }): storage has getItem, setItem and removeItem like window.localStorage. Every method is synchronous and throws an Error with a
+   createWebStore({ storage, now }): now() is optional (the time in ms; a chat keeps when it was last written in, as at, P234). storage has getItem, setItem and removeItem like window.localStorage. Every method is synchronous and throws an Error with a
    readable message on failure; web/shim.js turns that into the rejected promise the window code expects. */
 
 import { withPictures } from "./backup.js";
@@ -71,6 +71,10 @@ function checkShape(data) {
   return data;
 }
 
+/* when a chat was last written in (P234): a whole number of ms; anything else is left out */
+function isTime(v) { return Number.isSafeInteger(v) && v > 0; }
+function withTime(out, c) { if (isTime(c.at)) out.at = c.at; return out; }
+
 function emptyData() { return { version: SCHEMA_VERSION, nextId: 1, chats: [], meta: {} }; }
 
 export function createWebStore(opts) {
@@ -78,6 +82,8 @@ export function createWebStore(opts) {
   if (!storage || typeof storage.getItem !== "function" || typeof storage.setItem !== "function" || typeof storage.removeItem !== "function") {
     throw new Error("createWebStore needs a storage with getItem, setItem and removeItem");
   }
+
+  var now = opts.now || function () { return Date.now(); };
 
   function readRaw(key) {
     try { return storage.getItem(key); } catch (e) { throw new Error("This browser would not let Escanor read its saved data: " + reason(e)); }
@@ -128,7 +134,7 @@ export function createWebStore(opts) {
   function loadState() {
     var data = read(), t = tabs(data.meta);
     var chats = data.chats.slice().sort(function (a, b) { return b.id - a.id; }).map(function (c) {
-      return { id: c.id, title: c.title, msgs: c.msgs.map(function (m) { return savedMessage(m); }) };
+      return withTime({ id: c.id, title: c.title, msgs: c.msgs.map(function (m) { return savedMessage(m); }) }, c);
     });
     return { chats: chats, open: t.open.slice(), active: t.active };
   }
@@ -136,7 +142,7 @@ export function createWebStore(opts) {
     if (!isText(title)) throw new Error("A chat title must be text.");
     var data = read(), id = data.nextId;
     data.nextId = id + 1;
-    data.chats.push({ id: id, title: title, msgs: [] });
+    data.chats.push({ id: id, title: title, msgs: [], at: now() });
     write(data);
     return id;
   }
@@ -150,6 +156,7 @@ export function createWebStore(opts) {
       : chat.msgs.length === known.length && known.every(function (m, i) { return chat.msgs[i].r === m.r && chat.msgs[i].t === m.t; });
     if (same) return chat;
     var copy = { id: data.nextId, title: chat.title, msgs: (known === null ? chat.msgs.slice(0, seen) : known).map(function (m) { return stamp(data, savedMessage(m)); }) };
+    withTime(copy, chat);
     data.nextId += 1;
     data.chats.push(copy);
     return copy;
@@ -172,6 +179,7 @@ export function createWebStore(opts) {
     if (!chat) throw new Error("There is no chat with id " + String(chatId).slice(0, 40) + " to save the message in.");
     chat = ownChat(data, chat, seen);
     chat.msgs.push(stamp(data, savedMessage(msg)));
+    chat.at = now();
     write(data);
     return chat.id;
   }
@@ -191,6 +199,7 @@ export function createWebStore(opts) {
     if (msg.r !== "u" && chat.msgs.length - at > 2) throw new Error("There is more than one reply after this question, so nothing was changed.");
     chat.msgs.length = msg.r === "u" ? at : at + 1;
     chat.msgs.push(stamp(data, savedMessage(msg)));
+    chat.at = now();
     write(data);
     return { id: chat.id, count: chat.msgs.length };
   }
@@ -239,7 +248,7 @@ export function createWebStore(opts) {
     if (!Array.isArray(list)) throw new Error("The chats to add must be a list.");
     var chats = list.map(function (c) {
       if (!isObject(c) || !isText(c.title) || !Array.isArray(c.msgs) || !c.msgs.every(isMessage)) throw new Error("A chat to add is damaged.");
-      return { title: c.title, msgs: c.msgs.map(savedMessage) };
+      return withTime({ title: c.title, msgs: c.msgs.map(savedMessage) }, c);
     });
     if (chats.length === 0) return { chats: 0, messages: 0 };
     var data = read(), messages = 0, left = 0, taken = [];
@@ -253,7 +262,7 @@ export function createWebStore(opts) {
       }
     });
     for (var i = chats.length - 1; i >= 0; i--) {
-      data.chats.push({ id: data.nextId, title: chats[i].title, msgs: chats[i].msgs.map(function (m) { return stamp(data, m); }) });
+      data.chats.push(withTime({ id: data.nextId, title: chats[i].title, msgs: chats[i].msgs.map(function (m) { return stamp(data, m); }) }, chats[i]));
       data.nextId += 1;
       messages += chats[i].msgs.length;
     }

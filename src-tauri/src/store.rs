@@ -44,6 +44,9 @@ pub struct StoredChat {
     pub id: i64,
     pub title: String,
     pub msgs: Vec<StoredMessage>,
+    /// When a message was last written in the chat, in milliseconds (P234); absent for a chat not written in since times were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -130,7 +133,10 @@ pub struct Permissions {
 }
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
+
+/// The time now in milliseconds since 1970, as SQLite works it out.
+const NOW_MS: &str = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 pub struct Store {
     conn: Connection,
@@ -237,13 +243,27 @@ impl Store {
              );",
         )
         .map_err(err)?;
+        // Step 6 (p234): a chat keeps when it was last written in. Older chats have no time: none was saved.
+        // The database itself stamps it when a message is stored, so the message and the time are one write, for replace_last too.
+        let has_used: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('chats') WHERE name = 'used_ms'", [], |r| r.get(0))
+            .map_err(err)?;
+        if has_used == 0 {
+            conn.execute_batch("ALTER TABLE chats ADD COLUMN used_ms INTEGER;").map_err(err)?;
+        }
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS messages_used AFTER INSERT ON messages BEGIN
+                 UPDATE chats SET used_ms = {NOW_MS} WHERE id = NEW.chat_id;
+             END;"
+        ))
+        .map_err(err)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).map_err(err)?;
         Ok(Store { conn })
     }
 
     pub fn create_chat(&self, title: &str) -> R<i64> {
         self.conn
-            .execute("INSERT INTO chats (title) VALUES (?1)", params![title])
+            .execute(&format!("INSERT INTO chats (title, used_ms) VALUES (?1, {NOW_MS})"), params![title])
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -670,18 +690,18 @@ impl Store {
 
     pub fn load_state(&self) -> R<AppState> {
         let (open, active) = self.read_tabs()?;
-        let heads: Vec<(i64, String)> = {
+        let heads: Vec<(i64, String, Option<i64>)> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT id, title FROM chats ORDER BY id DESC")
+                .prepare("SELECT id, title, used_ms FROM chats ORDER BY id DESC")
                 .map_err(err)?;
             let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))
                 .map_err(err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(err)?
         };
         let mut chats = Vec::new();
-        for (id, title) in heads {
+        for (id, title, at) in heads {
             let mut stmt = self
                 .conn
                 .prepare("SELECT role, text, steps, ev, imgs FROM messages WHERE chat_id = ?1 ORDER BY id ASC")
@@ -705,7 +725,7 @@ impl Store {
                 let imgs = imgs.and_then(|s| read_json::<Vec<StoredImage>>("the pictures of a message", &s)).unwrap_or_default();
                 msgs.push(StoredMessage { r, t, steps, ev, imgs });
             }
-            chats.push(StoredChat { id, title, msgs });
+            chats.push(StoredChat { id, title, msgs, at });
         }
         Ok(AppState { chats, open, active })
     }
@@ -2065,8 +2085,8 @@ mod action_decision_tests {
     }
 
     #[test]
-    fn the_schema_is_version_five() {
-        assert_eq!(SCHEMA_VERSION, 5);
+    fn the_schema_is_version_six() {
+        assert_eq!(SCHEMA_VERSION, 6);
     }
 
     #[test]
@@ -2104,7 +2124,7 @@ mod action_decision_tests {
         assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
         store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
         drop(store);
-        assert_eq!(version_of(&path), 5);
+        assert_eq!(version_of(&path), 6);
         let again = Store::open_file(&path).unwrap();
         let rows = again.list_actions(10).unwrap();
         drop(again);
@@ -2121,7 +2141,7 @@ mod action_decision_tests {
         drop(store);
         let version = version_of(&path);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2254,7 +2274,7 @@ mod always_grant_tests {
         let _ = std::fs::remove_file(&path);
         assert!(found);
         assert_eq!(rows.iter().map(|g| g.id).collect::<Vec<_>>(), vec![id]);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2365,7 +2385,7 @@ mod tool_permission_tests {
         let _ = std::fs::remove_file(&path);
         assert!(blocked);
         assert_eq!(grants, 1);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2658,7 +2678,7 @@ mod picture_tests {
         let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(got, vec![message("u", "before", vec![]), added]);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     // P205: what is deleted must not stay readable in the database file.
@@ -2701,5 +2721,91 @@ mod picture_tests {
         assert_eq!(shown, serde_json::json!({"r": "u", "t": "hi", "steps": [], "ev": null}));
         let sent: StoredMessage = serde_json::from_value(serde_json::json!({"r": "u", "t": "x", "steps": [], "ev": null, "imgs": [{"name": "a", "dataUrl": JPEG}]})).unwrap();
         assert_eq!(sent.imgs, vec![picture("a", JPEG)]);
+    }
+}
+
+/// When a chat was last written in (P234): History is grouped by day from it.
+#[cfg(test)]
+mod chat_time_tests {
+    use super::*;
+
+    fn msg(r: &str, t: &str) -> StoredMessage {
+        StoredMessage { r: r.to_string(), t: t.to_string(), steps: Vec::new(), ev: None, imgs: Vec::new() }
+    }
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    }
+    fn at_of(store: &Store, id: i64) -> Option<i64> {
+        store.load_state().unwrap().chats.into_iter().find(|c| c.id == id).unwrap().at
+    }
+    fn set_long_ago(store: &Store) {
+        store.conn.execute("UPDATE chats SET used_ms = 5", []).unwrap();
+    }
+    fn is_now(at: Option<i64>, before: i64) -> bool {
+        at.is_some_and(|at| at >= before - 50 && at <= now_ms() + 50)
+    }
+
+    #[test]
+    fn a_new_chat_has_the_time_it_was_made() {
+        let store = Store::open_in_memory().unwrap();
+        let before = now_ms();
+        let id = store.create_chat("a").unwrap();
+        assert!(is_now(at_of(&store, id), before), "{:?}", at_of(&store, id));
+    }
+
+    #[test]
+    fn a_message_moves_only_its_own_chat_and_a_new_name_moves_none() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("a").unwrap();
+        let b = store.create_chat("b").unwrap();
+        set_long_ago(&store);
+        store.rename_chat(a, "A").unwrap();
+        assert_eq!(at_of(&store, a), Some(5));
+        let before = now_ms();
+        store.add_message(a, &msg("u", "hi")).unwrap();
+        assert!(is_now(at_of(&store, a), before));
+        assert_eq!(at_of(&store, b), Some(5));
+    }
+
+    #[test]
+    fn retry_and_edit_move_the_chat_and_a_refused_one_does_not() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("a").unwrap();
+        store.add_message(a, &msg("u", "q")).unwrap();
+        set_long_ago(&store);
+        assert!(store.replace_last(a, "another question", &msg("u", "x"), 1).is_err());
+        assert_eq!(at_of(&store, a), Some(5));
+        let before = now_ms();
+        store.replace_last(a, "q", &msg("u", "q2"), 1).unwrap();
+        assert!(is_now(at_of(&store, a), before));
+    }
+
+    #[test]
+    fn a_version_five_file_keeps_its_chats_without_a_time_until_they_are_written_in() {
+        let path = std::env::temp_dir().join(format!("escanor-chattime-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT, imgs TEXT);
+                 INSERT INTO chats (title) VALUES ('old');
+                 INSERT INTO messages (chat_id, role, text, steps) VALUES (1, 'u', 'hello', '[]');
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        assert_eq!(at_of(&store, 1), None);
+        let json = serde_json::to_string(&store.load_state().unwrap()).unwrap();
+        assert!(!json.contains("\"at\""), "{json}");
+        let before = now_ms();
+        store.add_message(1, &msg("b", "hi")).unwrap();
+        assert!(is_now(at_of(&store, 1), before));
+        drop(store);
+        let again = Store::open_file(&path).unwrap();
+        assert!(is_now(at_of(&again, 1), before));
+        drop(again);
+        let _ = std::fs::remove_file(&path);
     }
 }
