@@ -801,3 +801,18 @@ not verified: no real provider called; not run in the app on a Mac.
 
 ## p216 Mac run
 52284271991 was queued again when this was written. Do not merge p216 before it is green.
+
+## p228 READY
+branch: p228-rename-review (on p222-v050)   tip: b37e3271c2d4065f05d1db8d2c6fd4cef4dd2a07
+red: 79087959894ce5c16588102eb6590930a8e88096    green: b37e3271c2d4065f05d1db8d2c6fd4cef4dd2a07
+at red:   node scripts/check-chats-ctl.mjs -> 4 check(s) failed
+at green: node scripts/check-chats-ctl.mjs -> all 154 checks passed
+gate: GATE PASSED: 124 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+findings (three): (1) narrow window, headless Chrome: a double click or double tap 40 ms apart left the name box off screen (x -238 to -3) with the keyboard in it; at 120 ms with a mouse the second click hit the sliding row's x and asked "Delete this chat?" off screen. (2) a name box left without typing put the old name back over a suggested title that had arrived. (3) rename box and search box looked at isComposing only, not keyCode 229 (the WebKit case composer.js already handles).
+beyond the task's files: one CSS line in src/styles.css (narrow window: the closed sidebar takes no clicks).
+checked, no finding (headless Chrome, 1100 px): double click, F2, Enter, Escape, leaving the box, where the keyboard goes after each.
+NEEDS YOUR DECISION: after this fix, and in effect before it, a mouse or touch user in a narrow window cannot rename (the first tap closes the sidebar; F2 needs a keyboard), and the row tooltip still says "Double-click to rename".
+NOT FIXED, outside my files: in the browser version, renaming a chat in a tab that is behind another tab makes a second chat (node run of web/shim.js + store.js: "My name [one]" and "New chat [one, two]"). renameChat goes through ownChat, which autoTitle needs, so it wants a separate call for a hand rename.
+NOT FIXED, from reading: tidyTitle would rename at the next start a name typed by hand that is exactly the chat's own first message (e.g. "what is dns" -> "What is dns").
+changelog: Renaming a chat no longer misbehaves with a Japanese, Chinese or Korean keyboard, a late suggested title, or a double tap in a narrow window.
+not verified: not run on a Mac; no real IME (the WebKit event is faked in the check); Safari and a real phone not tried.
