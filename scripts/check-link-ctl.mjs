@@ -38,6 +38,11 @@ await check('a click on Copy writes the address, inside the click itself', () =>
   const s = setup(); const handled = s.copy(button('https://x.com/a'));
   return handled === true && s.written.length === 1 && s.written[0] === 'https://x.com/a';
 });
+await check('p230: the Copy button of a code block writes the code, unchanged, not an address', () => {
+  const code = '\tx = 1  \n\u202e\n'; const b = button(undefined); b.attrs = { 'data-code': code }; b.getAttribute = function (k) { return k in this.attrs ? this.attrs[k] : null; };
+  const s = setup(); s.copy(b);
+  return s.written.length === 1 && s.written[0] === code;
+});
 await check('a click on anything else is ignored', () => {
   const s = setup();
   return s.copy({ closest: () => null }) === false && s.copy(null) === false && s.copy({}) === false && s.written.length === 0;

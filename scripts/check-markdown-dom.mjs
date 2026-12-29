@@ -47,7 +47,7 @@ const checks = [
   ['heading level 4 becomes h4', t(() => same(tags(R('#### T')), ['h4']))],
   ['bullet list becomes ul with li items', t(() => { const u = R('- one\n- two').children[0]; return u.tag === 'ul' && same(tags(u), ['li', 'li']) && u.children[1].textContent === 'two'; })],
   ['ordered list becomes ol with li items', t(() => { const o = R('1. a\n2. b').children[0]; return o.tag === 'ol' && same(tags(o), ['li', 'li']) && o.children[0].textContent === 'a'; })],
-  ['fenced code becomes pre > code with the exact text', t(() => { const pre = R(FENCE + 'js\nlet a = 1;\n\nlet b = 2;\n' + FENCE).children[0]; return pre.tag === 'pre' && pre.children[0].tag === 'code' && pre.children[0].textContent === 'let a = 1;\n\nlet b = 2;'; })],
+  ['fenced code becomes pre > code with the exact text', t(() => { const pre = all(R(FENCE + 'js\nlet a = 1;\n\nlet b = 2;\n' + FENCE)).find((n) => n.tag === 'pre'); return !!pre && pre.children[0].tag === 'code' && pre.children[0].textContent === 'let a = 1;\n\nlet b = 2;'; })],
   ['raw html makes no script element and stays visible as text', t(() => { const s = '<script>alert(1)</script>'; const b = R(s); return !all(b).some((n) => n.tag === 'script') && b.textContent === s; })],
   ['an https link becomes an a with href and noopener', t(() => { const a = all(R('[a](https://x.com)')).find((n) => n.tag === 'a'); return !!a && a.attrs.href === 'https://x.com' && /noopener/.test(a.attrs.rel || '') && a.textContent === 'a'; })],
   ['a javascript: link makes no a element and stays visible as text', t(() => { const s = '[a](javascript:alert(1))'; const b = R(s); return !all(b).some((n) => n.tag === 'a') && b.textContent === s; })],
@@ -65,6 +65,28 @@ const checks = [
   ['a label that is the address is drawn as a box of its own too', t(() => { const a = all(R('‮[https://x.com/a](https://x.com/a)')).find((x) => x.tag === 'a'); return !!a && /display:\s*inline-block/.test(a.attrs.style || '') && /overflow-wrap:\s*anywhere/.test(a.attrs.style || ''); })],
   ['any other label stays in the flow of the text', t(() => all(R('[docs](https://x.com/a)')).find((x) => x.tag === 'a').attrs.style === undefined)],
   ['a javascript: link gets no Copy button', t(() => !all(R('[a](javascript:alert(1))')).some((n) => n.tag === 'button'))],
+  // p230: a Copy button on every code block
+  ['every code block gets a Copy button of its own, a real button with a name; inline code and an empty block get none', t(() => {
+    const b = all(R('use `x`\n\n' + FENCE + 'js\na\n' + FENCE + '\n\n' + FENCE + '\nb\n' + FENCE + '\n\n' + FENCE + '\n' + FENCE)).filter((n) => n.tag === 'button');
+    return b.length === 2 && b.every((n) => n.className === 'md-copy md-code-copy' && n.attrs.type === 'button' && n.textContent === 'Copy') && b[0].attrs['aria-label'] === 'Copy js code' && b[1].attrs['aria-label'] === 'Copy code';
+  })],
+  ['the button holds the code exactly: tabs, spaces at the ends of lines, blank lines, markup characters', t(() => {
+    const code = '\tif (a < b && c > "d") {  \n\n    **not bold** [x](https://x.com)\n\t}  ';
+    const box = R(FENCE + 'c\n' + code + '\n' + FENCE);
+    return all(box).find((n) => n.tag === 'button').attrs['data-code'] === code && all(box).find((n) => n.tag === 'code').textContent === code && !all(box).some((n) => n.className === 'md-code-note');
+  })],
+  ['hidden and direction characters are marked on screen, a note says so, and the button still holds the original', t(() => {
+    const code = 'if (x != "a\u202e\u2066// check\u2069\u2066") {\u200b}\u{e0041}\u0007';
+    const box = R(FENCE + '\n' + code + '\n' + FENCE);
+    const drawn = all(box).find((n) => n.tag === 'code').textContent, note = all(box).find((n) => n.className === 'md-code-note'), button = all(box).find((n) => n.tag === 'button');
+    return drawn === 'if (x != "a<U+202E><U+2066>// check<U+2069><U+2066>") {<U+200B>}<U+E0041><U+0007>' && all(box).filter((n) => n.className === 'md-hidden').length === 7
+      && !!note && /<U\+XXXX>/.test(note.textContent) && /Copy/.test(note.textContent) && button.attrs['data-code'] === code && /hidden characters/.test(button.attrs['aria-label']);
+  })],
+  ['tabs and line breaks are not marked', t(() => !all(R(FENCE + '\na\tb\nc\n' + FENCE)).some((n) => n.className === 'md-hidden'))],
+  ['the characters marked are the ones the Allow cards mark (tools-ui.js HIDDEN, which is held to sandbox.rs)', t(() => {
+    const line = (file) => readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('var HIDDEN = '));
+    return !!line('src/tools-ui.js') && line('src/markdown.js') === line('src/tools-ui.js');
+  })],
 ];
 
 let failed = 0;
