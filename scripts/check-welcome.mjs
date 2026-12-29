@@ -36,6 +36,9 @@ check('a saved name is used; with no name the Settings switch gives "master"; th
 check('a name is kept over a restart', () => { const a = make(); a.g.setName('Sahil'); const b = make({ storage: a.storage }); b.g.show(1); return b.el.textContent === 'Good morning, Sahil' && b.g.name() === 'Sahil'; });
 check('cleanName: trimmed, spaces folded, hidden and control characters out, at most 40 characters', () =>
   MAX_NAME === 40 && cleanName('  Sa\u202Ehil \n  K  ') === 'Sahil K' && cleanName('x'.repeat(60)).length === 40 && cleanName(null) === '' && cleanName('😀'.repeat(41)) === '😀'.repeat(40));
+check('P229: a name keeps the joiners that Hindi, Persian and emoji are written with; at the ends they are dropped', () =>
+  cleanName('क्\u200dष') === 'क्\u200dष' && cleanName('می\u200cترا') === 'می\u200cترا' && cleanName('Sahil 👨\u200d👩\u200d👧') === 'Sahil 👨\u200d👩\u200d👧' &&
+  cleanName('\u200cSahil\u200d') === 'Sahil' && cleanName('\u200d \u200c') === '' && cleanName('x'.repeat(39) + '\u200dy') === 'x'.repeat(39));
 check('with no storage, or one that throws, the opening line still works and nothing is thrown', () => {
   const bad = { getItem() { throw new Error('no'); }, setItem() { throw new Error('no'); }, removeItem() { throw new Error('no'); } };
   return [null, bad].every((s) => { const t = make({ storage: s }); t.g.show(1); t.g.setName('A'); t.g.show(2); return t.el.textContent === 'Good morning, A'; });
