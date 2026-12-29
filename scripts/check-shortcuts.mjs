@@ -1,6 +1,7 @@
 // Keyboard shortcuts (P225): Command+N (Ctrl+N away from a Mac) starts a new chat, Command+K goes to the chat search.
 import { readFileSync } from 'node:fs';
 import { bindShortcuts } from '../src/shortcuts.js';
+import { createModal } from '../src/modal.js';
 
 let failed = 0, ran = 0;
 function check(name, fn) {
@@ -29,9 +30,29 @@ check('nothing without the key, with Shift or Alt, on auto repeat, while an inpu
   return t.did.length === 0;
 });
 check('nothing happens while Settings is open', () => { const t = setup(true, true); t.press({ key: 'n', metaKey: true }); return t.did.length === 0; });
+check('P229: with a layout that types another alphabet (Russian, Hindi, Greek, Hebrew, Arabic, Thai) the N and K keys work by their place', () => {
+  const t = setup(false);
+  [['т', 'KeyN'], ['л', 'KeyK'], ['ल', 'KeyN'], ['क', 'KeyK'], ['ν', 'KeyN'], ['מ', 'KeyN'], ['ى', 'KeyN'], ['ื', 'KeyN']].forEach(([key, code]) => t.press({ key, code, ctrlKey: true }));
+  return same(t.did, ['new', 'search', 'new', 'search', 'new', 'new', 'new', 'new']);
+});
+check('P229: a Latin layout is read by its letter, not by the place of the key (Dvorak, BEPO), and other keys do nothing', () => {
+  const t = setup(false);
+  [['b', 'KeyN'], ['t', 'KeyK'], ['’', 'KeyN'], ['Dead', 'KeyN'], ['ß', 'KeyK'], ['я', 'KeyZ'], ['Enter', 'Enter']].forEach(([key, code]) => t.press({ key, code, ctrlKey: true }));
+  const before = t.did.length; t.press({ key: 'n', code: 'KeyL', ctrlKey: true });
+  return before === 0 && same(t.did, ['new']);
+});
 const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 check('main.js binds the shortcuts to the new chat, the search box and the Settings dialog', () =>
   /bindShortcuts\(\{[\s\S]{0,400}blocked: function \(\) \{ return settingsModal\.isOpen\(\); \}[\s\S]{0,300}newChat[\s\S]{0,300}histSearch/.test(main));
+check('P229: the shortcuts do nothing while any dialog is open over the app: Settings, or a picture seen large', () => {
+  const found = main.match(/bindShortcuts\(\{[\s\S]{0,200}blocked: (function \(\) \{[^}]*\}),/);
+  const app = { inert: false }, settings = { isOpen: () => false };
+  const blocked = new Function('$', 'settingsModal', 'return ' + found[1])(() => app, settings);
+  const parts = { dialog: { hidden: true, addEventListener() {} }, background: app, firstFocus: null, returnFocus: null };
+  const modal = createModal(parts), shut = blocked(); /* the picture view opens and closes through createModal, with the app as its background */
+  modal.open(); const open = blocked(); modal.close();
+  return shut === false && open === true && blocked() === false && /createPictureView\(\{[^}]*background: \$\("app"\)/.test(main);
+});
 
 console.log(failed ? `${failed} of ${ran} checks FAILED` : `all ${ran} checks passed`);
 process.exit(failed ? 1 : 0);
