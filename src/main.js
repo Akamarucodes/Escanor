@@ -385,7 +385,7 @@ import { createLiveChat } from "./live-chat.js";
   $("newChat").addEventListener("click", function () { chatsCtl.newChat(); $("app").classList.remove("open"); });
   bindShortcuts({
     doc: document, mac: /Mac|iPhone|iPad/.test(navigator.platform),
-    blocked: function () { return settingsModal.isOpen(); },
+    blocked: function () { return settingsModal.isOpen() || $("app").inert === true; }, /* inert: a dialog is open over the app (P229: also the picture view) */
     newChat: function () { chatsCtl.newChat(); $("app").classList.remove("open"); },
     search: function () {
       if (railIsNarrow()) $("app").classList.add("open"); else if ($("app").classList.contains("rail-collapsed")) toggleRail($("app"), $("brandToggle"), railStorage(), false);

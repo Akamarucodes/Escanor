@@ -43,7 +43,7 @@ check('P229: a Latin layout is read by its letter, not by the place of the key (
 });
 const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
 check('main.js binds the shortcuts to the new chat, the search box and the Settings dialog', () =>
-  /bindShortcuts\(\{[\s\S]{0,400}blocked: function \(\) \{ return settingsModal\.isOpen\(\); \}[\s\S]{0,300}newChat[\s\S]{0,300}histSearch/.test(main));
+  /bindShortcuts\(\{[\s\S]{0,400}blocked: function \(\) \{ return settingsModal\.isOpen\(\)[^}]*\}[\s\S]{0,300}newChat[\s\S]{0,300}histSearch/.test(main));
 check('P229: the shortcuts do nothing while any dialog is open over the app: Settings, or a picture seen large', () => {
   const found = main.match(/bindShortcuts\(\{[\s\S]{0,200}blocked: (function \(\) \{[^}]*\}),/);
   const app = { inert: false }, settings = { isOpen: () => false };

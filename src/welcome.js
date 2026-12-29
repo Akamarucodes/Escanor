@@ -14,11 +14,13 @@ export function lineFor(date) {
   return hour >= 5 && hour < 12 ? "Good morning" : hour >= 12 && hour < 17 ? "Good afternoon" : "Good evening";
 }
 
-/* One line of plain text: hidden and control characters out, spaces folded, at most MAX_NAME characters. */
+/* One line of plain text: hidden and control characters out, spaces folded, at most MAX_NAME characters. The two joiners (U+200C, U+200D) that Hindi,
+   Persian and emoji are written with stay (P229); at the ends, where they join nothing, they are dropped. */
 export function cleanName(value) {
   if (typeof value !== "string") return "";
-  var text = value.replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}]/gu, "").trim();
-  return Array.from(text).slice(0, MAX_NAME).join("").trim();
+  var ends = /^[\s\u200C\u200D]+|[\s\u200C\u200D]+$/g;
+  var text = value.replace(/\s+/g, " ").replace(/(?![\u200C\u200D])[\p{Cc}\p{Cf}]/gu, "").replace(ends, "");
+  return Array.from(text).slice(0, MAX_NAME).join("").replace(ends, "");
 }
 
 export function createWelcome(o) {
