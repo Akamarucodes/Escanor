@@ -8,7 +8,7 @@ Escanor is a desktop chat app for studying software. You point it at an app, a b
 
 | | |
 |---|---|
-| Version | 0.4.0 |
+| Version | 0.5.0 |
 | Platform | macOS on Apple Silicon (arm64); the download also holds an Intel build that has never been run |
 | Built with | Tauri 2: a Rust core and a plain JavaScript window |
 | AI | Gemini (the default), Anthropic Claude or OpenAI GPT, through your own API key; a free Gemini key is enough to start |
@@ -29,7 +29,7 @@ These are real screenshots of the app, taken on a Mac. The chat history on the l
 
 | Feature | What you get |
 |---|---|
-| Chat | A new chat opens with a line for the time of day (with your name, if you type one in Settings). History and tabs, where a chat is named from your first message and then by a short title the model suggests, a **Search chats** box that finds a chat by its title or by what was said (not by the text inside attached files), the Escanor orb, and a Skills map built from your saved analyses. Choose a node and press Delete this analysis to remove that saved analysis and its evidence file. |
+| Chat | A new chat opens with a greeting (with your name, if you type one in Settings). History and tabs, where a chat is named from your first real message and then by a short title the model suggests, or by you (click it twice to rename it), Command+N for a new chat and Command+K to search, a **Search chats** box that finds a chat by its title or by what was said (not by the text inside attached files), the Escanor orb, and a Skills map built from your saved analyses. Choose a node and press Delete this analysis to remove that saved analysis and its evidence file. |
 | Providers | Settings > API key has a provider picker: Google Gemini (the default), Anthropic Claude and OpenAI GPT. Each provider has its own key. Claude also has an optional Workspace ID field, needed only for a personal or service account key that is not tied to a workspace. Claude and OpenAI have not been tried with a working chat yet. |
 | Attach | The paperclip attaches text or code files and pictures (PNG, JPEG, WebP or GIF) to a message. Pictures are shrunk in the window and, in the desktop app, saved with the chat on your Mac, so they show again when you open it; deleting the chat deletes them. Click a picture to see it large. The browser version keeps a limited number of them in its storage, the oldest giving way first, but cannot send pictures. The newest picture in a chat is sent again with each later message in that chat. Only the Gemini picture model reads pictures. |
 | Analyze | Point it at a JavaScript or Electron app folder. REA runs on it and the evidence comes back with REA's own limits and confidence. |
@@ -59,7 +59,7 @@ The model decides which tool to call. The app then shows an Allow card, and the 
 
 ## Install
 
-1. Open `escanor_0.4.0_universal.dmg` and drag `escanor.app` into Applications.
+1. Open `escanor_0.5.0_universal.dmg` and drag `escanor.app` into Applications.
 2. The download is universal: one app that holds an Apple Silicon (arm64) binary and an Intel (x86_64) binary. Only the Apple Silicon half has been run, on the author's Mac. The Intel half has not been run on an Intel Mac, so it is untested.
 3. The app is not signed with an Apple Developer ID and is not notarized, so macOS may refuse to open it the first time. If that happens, allow it under System Settings > Privacy & Security. This has not been tested on another Mac yet; it was only run on the Mac it was built on.
 
@@ -111,7 +111,7 @@ npm run tauri dev
 npm run tauri build -- --bundles dmg
 ```
 
-The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.4.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
+The `.dmg` ends up in `src-tauri/target/release/bundle/dmg/escanor_0.5.0_aarch64.dmg`. If the disk-image step fails with `Resource busy`, build with `CI=true npm run tauri build -- --bundles dmg`. That makes Tauri skip the Finder window layout step; on the author's Mac it fixed the failure.
 
 To build one app that holds both an Apple Silicon (arm64) and an Intel (x86_64) binary:
 
@@ -123,7 +123,7 @@ lipo -archs src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor
 
 The app ends up in `src-tauri/target/universal-apple-darwin/release/bundle/macos/escanor.app`, and `lipo` prints `x86_64 arm64`. That is what was built and checked on the author's Apple Silicon Mac. The Intel half has not been run on an Intel Mac.
 
-To make the universal disk image that the release uses, run `CI=true npm run build:universal -- --bundles dmg`. It ends up in `src-tauri/target/universal-apple-darwin/release/bundle/dmg/escanor_0.4.0_universal.dmg`.
+To make the universal disk image that the release uses, run `CI=true npm run build:universal -- --bundles dmg`. It ends up in `src-tauri/target/universal-apple-darwin/release/bundle/dmg/escanor_0.5.0_universal.dmg`.
 
 ### 3. Run the checks
 
@@ -198,7 +198,7 @@ Escanor's own code (the Rust app, the voice helper and the page) names only the 
 | Address | When | What is sent |
 | --- | --- | --- |
 | generativelanguage.googleapis.com, api.openai.com or api.anthropic.com | Every chat message, only to the provider chosen in Settings | The conversation, attached files and images, saved facts, and your API key as the request's credential (for Claude, also the Workspace ID if you saved one) |
-| The same provider | Once for each new typed chat, after the first reply | The first 400 characters of your first message and a fixed instruction, to get a short title for the chat; your API key as the credential |
+| The same provider | Once for each new typed chat, after the reply to the first message that is more than a greeting | The first 400 characters of that message and a fixed instruction, to get a short title for the chat; your API key as the credential |
 | The npm registry (`npx -y rea-agents@6.8.0`) | When an analysis starts and the pinned REA version is not cached | The request to download the package; the analysed folder stays on your Mac |
 | huggingface.co (Piper voices, Whisper model) and PyPI (`pip`) | Only when you click Install voice components in Settings | The download requests |
 | generativelanguage.googleapis.com (a WebSocket), only while Live mode is on | From the moment you press Live until you press it again | Your microphone audio, streamed as you talk, with your Gemini API key as the credential; Google sends its voice and a text of both sides back |

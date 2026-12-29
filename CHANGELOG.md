@@ -4,9 +4,18 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.0 - 2026-12-29
+
+Simpler words, better chat history and many fixes. 0.4.0 was never published as a GitHub Release, so this one also brings what is listed under 0.4.0 below: Live voice, speech while the reply arrives and the browser version. The Intel half has not been run on an Intel Mac, and Claude and OpenAI have not been tried with a live paid key.
+
 ### Added
 
-- A new chat opens with a line that changes with the time of day and the weekday. Type **Your name** in Settings to be named in it (kept on this device and not sent anywhere).
+- Rename a chat: click it twice in History, or press F2 on it, type the name and press Enter.
+- **Command+N** starts a new chat and **Command+K** goes to Search chats (in a web browser Command+N stays the browser's own).
+- A **Release** button on GitHub (Actions > Release) makes a draft release with these notes.
+- A new chat opens with "Good morning", "Good afternoon" or "Good evening". Type **Your name** in Settings to be named in it (kept on this device and not sent anywhere).
 - Chats get better names in History: the polite words are taken off your first message at once, and after the first reply the model suggests a short title (one small extra request for each new chat).
 - The browser version keeps the pictures you attach, so they are there after a reload; when storage runs short the oldest pictures give way, never your messages.
 - **Search chats** above History: shows only the chats whose title, your messages or the replies hold what you type. Escape empties it.
@@ -16,8 +25,18 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Actions under each message, shown when the mouse is on it: **Copy** under every message, and **Edit message** and **Retry** under your last question. The row under the last reply stays in sight.
 - **Retry** and **Edit message** under the end of a chat. Retry asks your last question again; the earlier answer is replaced only when a new one arrives. Edit message changes the text of your last question (its pictures and files stay) and asks it again.
 
+### Changed
+
+- The text and the three suggestions on an empty chat are shorter and plainer.
+- A greeting no longer names a chat: it is called "Short chat" until you ask something. Old chats named from a greeting, or cut in the middle of a word, are renamed when the app starts.
+- New chat reuses a chat that is still empty, so empty chats no longer pile up.
+
 ### Fixed
 
+- Read aloud on a reply with nothing to say now says so instead of doing nothing visible.
+- A chat search now keeps up with replies that arrive while you are searching.
+- On the last step of a long task Escanor no longer asks you to Allow a tool whose result would never be read.
+- Chat titles keep file names and non-English text whole.
 - What you delete (a chat, or a question you replaced) is now overwritten in the database file, not just marked as free.
 - A chat that holds a picture no longer refuses every later message with a model that cannot read pictures: the earlier picture is left out, with a note. A picture on the newest message is still refused.
 - A reply being read aloud stops when you open another chat, start a new one, close its tab or delete it.
