@@ -39,7 +39,7 @@ mod tests {
     use serde_json::json;
 
     // Both strings are also read by scripts/check-backup-ctl.mjs, which holds them to what web/backup.js writes and accepts.
-    const DESKTOP_FILE: &str = r#"{"app":"escanor-web-chats","version":1,"chats":[{"id":2,"title":"Second","msgs":[{"r":"u","t":"look","steps":[],"ev":null,"imgs":[{"name":"a.png","dataUrl":"data:image/png;base64,AAAA"}]},{"r":"b","t":"seen","steps":["run_tests"],"ev":{"cut":"stopped","tests":[{"passed":true}]}}]},{"id":1,"title":"First","msgs":[]}]}"#;
+    const DESKTOP_FILE: &str = r#"{"app":"escanor-web-chats","version":1,"chats":[{"id":2,"title":"Second","msgs":[{"r":"u","t":"look","steps":[],"ev":null,"imgs":[{"name":"a.png","dataUrl":"data:image/png;base64,AAAA"}]},{"r":"b","t":"seen","steps":["run_tests"],"ev":{"cut":"stopped","tests":[{"passed":true}]}}],"at":1767000000000},{"id":1,"title":"First","msgs":[]}]}"#;
     const WEB_FILE: &str = r#"{"app":"escanor-web-chats","version":1,"chats":[{"id":7,"title":"From the browser","msgs":[{"r":"u","t":"नमस्ते","steps":[],"ev":null},{"r":"b","t":"hello","steps":[],"ev":{"cut":"failed"}}]}]}"#;
     const KEY: &str = "AIzaSyFAKE_backup_test_key_0123456789";
 
@@ -57,11 +57,17 @@ mod tests {
         let second = s.create_chat("Second").unwrap();
         s.add_message(second, &StoredMessage { imgs: vec![picture("data:image/png;base64,AAAA")], ..msg("u", "look") }).unwrap();
         s.add_message(second, &StoredMessage { steps: vec!["run_tests".into()], ev: Some(json!({"cut": "stopped", "tests": [{"passed": true}]})), ..msg("b", "seen") }).unwrap();
+        s.set_used_ms(1, None).unwrap();
+        s.set_used_ms(second, Some(1_767_000_000_000)).unwrap();
         s
     }
 
+    fn times(s: &Store) -> Vec<Option<i64>> {
+        s.load_state().unwrap().chats.iter().map(|c| c.at).collect()
+    }
+
     fn one_chat(title: &str, msgs: Vec<StoredMessage>) -> Vec<StoredChat> {
-        vec![StoredChat { id: 1, title: title.into(), msgs }]
+        vec![StoredChat { id: 1, title: title.into(), msgs, at: None }]
     }
 
     fn refusal(text: &str) -> String {
@@ -96,6 +102,7 @@ mod tests {
         let st = into.load_state().unwrap();
         assert_eq!(st.chats.iter().map(|c| c.title.as_str()).collect::<Vec<_>>(), vec!["Second", "First", "mine"]);
         assert_eq!(st.chats[0].msgs, from[0].msgs);
+        assert_eq!((st.chats[0].at, st.chats[1].at), (Some(1_767_000_000_000), None));
         assert_eq!(st.chats[2].msgs, vec![msg("u", "keep me")]);
         assert_eq!((st.open, st.active), (vec![mine], Some(mine)));
     }
@@ -105,8 +112,8 @@ mod tests {
         let s = Store::open_in_memory().unwrap();
         s.fail_messages_holding("boom");
         let chats = vec![
-            StoredChat { id: 0, title: "a".into(), msgs: vec![msg("u", "boom")] },
-            StoredChat { id: 0, title: "b".into(), msgs: vec![msg("u", "fine")] },
+            StoredChat { id: 0, title: "a".into(), msgs: vec![msg("u", "boom")], at: None },
+            StoredChat { id: 0, title: "b".into(), msgs: vec![msg("u", "fine")], at: None },
         ];
         assert!(s.add_chats(&chats).is_err());
         assert!(s.load_state().unwrap().chats.is_empty());
@@ -174,6 +181,26 @@ mod tests {
             assert_ne!(refusal(&file_with(bad)), "accepted", "{bad}");
         }
         assert_eq!(parse_backup(&file_with(r#"{"r":"u","t":"a","steps":[]}"#)).unwrap()[0].msgs, vec![msg("u", "a")]);
+    }
+
+    // P234: the database stamps a chat with the time whenever a message is inserted, so a restore has to put the file's time back afterwards.
+    #[test]
+    fn a_restore_keeps_each_chats_time_and_gives_none_where_the_file_has_none() {
+        let into = Store::open_in_memory().unwrap();
+        let mine = into.create_chat("mine").unwrap();
+        into.set_used_ms(mine, Some(5)).unwrap();
+        let file = r#"{"app":"escanor-web-chats","version":1,"chats":[{"title":"dated","msgs":[{"r":"u","t":"a","steps":[]}],"at":1700000000000},{"title":"undated","msgs":[{"r":"u","t":"b","steps":[]}]},{"title":"empty","msgs":[]}]}"#;
+        into.add_chats(&parse_backup(file).unwrap()).unwrap();
+        assert_eq!(times(&into), vec![Some(1_700_000_000_000), None, None, Some(5)]);
+    }
+
+    #[test]
+    fn a_time_that_is_not_one_is_refused() {
+        let with = |at: &str| format!(r#"{{"app":"escanor-web-chats","version":1,"chats":[{{"title":"T","msgs":[],"at":{at}}}]}}"#);
+        for bad in ["0", "-1", "1.5", "\"x\"", "null", "9007199254740992"] {
+            assert_eq!(refusal(&with(bad)), "Chat 1 is damaged: its time is not a time.", "{bad}");
+        }
+        assert_eq!(parse_backup(&with("9007199254740991")).unwrap()[0].at, Some(9_007_199_254_740_991));
     }
 
     #[test]

@@ -328,6 +328,12 @@ impl Store {
         Err("not built yet".to_string())
     }
 
+    /// Sets when a chat was last written in (P234), or that no time is known.
+    #[cfg(test)]
+    pub fn set_used_ms(&self, id: i64, at: Option<i64>) -> R<()> {
+        self.conn.execute("UPDATE chats SET used_ms = ?1 WHERE id = ?2", params![at, id]).map(|_| ()).map_err(err)
+    }
+
     /// Tests only: from now on a message holding `text` cannot be saved.
     #[cfg(test)]
     pub fn fail_messages_holding(&self, text: &str) {

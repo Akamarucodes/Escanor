@@ -76,7 +76,8 @@ const rust = readFileSync(new URL('../src-tauri/src/backup.rs', import.meta.url)
 const fixture = (name) => rust.match(new RegExp('const ' + name + ': &str = r#"(.*)"#;'))[1];
 await check('the browser version restores the file the desktop app writes, pictures and all, keeping only the cut mark of a card', () => {
   const chats = parseBackup(fixture('DESKTOP_FILE')).chats;
-  return chats.length === 2 && chats[0].msgs[0].imgs[0].dataUrl === 'data:image/png;base64,AAAA' && same(chats[0].msgs[1].ev, { cut: 'stopped' });
+  return chats.length === 2 && chats[0].msgs[0].imgs[0].dataUrl === 'data:image/png;base64,AAAA' && same(chats[0].msgs[1].ev, { cut: 'stopped' }) &&
+    chats[0].at === 1767000000000 && !('at' in chats[1]);
 });
 await check('the desktop test file for the browser format is exactly what the browser version writes', () => {
   const text = fixture('WEB_FILE'), data = JSON.parse(text);
