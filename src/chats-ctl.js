@@ -29,7 +29,7 @@ export function createChats(o) {
   var open = [];
   var active = null;
   var confirming = null; /* id of the chat whose history row currently asks "Delete this chat?" */
-  var editing = null, typed = ""; /* id of the chat whose history row is a name box, and what is in it */
+  var editing = null, typed = "", opened = ""; /* id of the chat whose history row is a name box, what is in it, and what was in it when it opened */
   var drawing = false; /* the list is being drawn: the box loses the cursor because it is replaced, not because the person left it */
   var picked = { id: null, at: 0 }; /* the last mouse click on a row */
   var now = o.now || function () { return Date.now(); };
@@ -51,12 +51,15 @@ export function createChats(o) {
       renderRail();
     });
     o.search.addEventListener("keydown", function (ev) {
-      if (ev.key !== "Escape" || ev.isComposing || !o.search.value) return;
+      if (ev.key !== "Escape" || composing(ev) || !o.search.value) return;
       ev.preventDefault();
       ev.stopPropagation(); /* the page's own Escape is not meant */
       clearSearch(); renderRail();
     });
   }
+
+  /* WebKit can send the Enter or Escape that ends an IME composition after it has ended: isComposing false, keyCode 229 (see composer.js) */
+  function composing(ev) { return ev.isComposing === true || ev.keyCode === 229; }
 
   function byId(id) { for (var i = 0; i < chats.length; i++) if (chats[i].id === id) return chats[i]; }
   function current() { return byId(active); }
@@ -120,7 +123,7 @@ export function createChats(o) {
     f.setAttribute("aria-label", "Chat name");
     f.addEventListener("input", function () { typed = f.value; });
     f.addEventListener("keydown", function (ev) {
-      if (ev.isComposing || (ev.key !== "Enter" && ev.key !== "Escape")) return;
+      if (composing(ev) || (ev.key !== "Enter" && ev.key !== "Escape")) return;
       ev.preventDefault();
       ev.stopPropagation(); /* the page's own Escape is not meant */
       endRename(li, c, ev.key === "Enter", true);
@@ -130,7 +133,7 @@ export function createChats(o) {
   }
 
   function startRename(id) {
-    confirming = null; editing = id; typed = byId(id).title;
+    confirming = null; editing = id; typed = opened = byId(id).title;
     renderRail();
     var row = o.history.children[shown().indexOf(byId(id))], f = row && row.children[0];
     if (f && f.select) f.select();
@@ -141,7 +144,8 @@ export function createChats(o) {
     if (editing !== c.id) return;
     editing = null;
     var name = oneLine(typed);
-    if (save && name && name !== c.title && byId(c.id) === c) {
+    /* a box that was not changed saves nothing: a suggested title may have arrived while it was open (P228) */
+    if (save && typed !== opened && name && name !== c.title && byId(c.id) === c) {
       c.title = name; delete c.ask;
       retitle(o.tabbar.querySelectorAll(".tab"), c);
       saveTitle(c);
