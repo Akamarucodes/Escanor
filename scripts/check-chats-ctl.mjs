@@ -602,8 +602,8 @@ await check('autoTitle(): a chat that already has a name keeps it (no rename, no
 });
 await check('autoTitle(): a rename the app refuses is logged; the name still shows on the page', async () => {
   const t = setup(); await t.loaded({ chats: [chat(7, 'New chat')], open: [7], active: 7 }); t.fail.rename_chat = 'read only';
-  t.ctl.autoTitle(t.ctl.current(), 'hello'); await settle();
-  return t.logs.length === 1 && t.logs[0][0] === 'rename_chat failed' && same(t.titles(), ['hello']);
+  t.ctl.autoTitle(t.ctl.current(), 'budget'); await settle();
+  return t.logs.length === 1 && t.logs[0][0] === 'rename_chat failed' && same(t.titles(), ['budget']);
 });
 
 // ---------------------------------------------------------------- p219: the title a model suggests after the first reply

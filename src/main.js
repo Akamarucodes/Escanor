@@ -2,6 +2,7 @@ import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
 import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { createWelcome } from "./welcome.js";
+import { bindShortcuts } from "./shortcuts.js";
 import { renderMarkdown } from "./markdown.js";
 import { createLinkCopy } from "./link-ctl.js";
 import { renderOverlay } from "./overlay.js";
@@ -143,7 +144,7 @@ import { createLiveChat } from "./live-chat.js";
   function evidenceEl(ev) { return evidenceCard(document, ev); }
   /* The opening line of an empty chat: the logic is in welcome.js. */
   function pageStorage() { try { return window.localStorage; } catch (e) { return null; } }
-  var welcome = createWelcome({ el: $("welcome"), storage: pageStorage(), now: function () { return new Date(); }, random: Math.random, master: function () { return $("personaMaster").checked; } });
+  var welcome = createWelcome({ el: $("welcome"), storage: pageStorage(), now: function () { return new Date(); }, master: function () { return $("personaMaster").checked; } });
   function redrawWelcome() { var c = chatsCtl.current(); if (c && !c.msgs.length) welcome.show(c.id); }
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs(keepEditor) {
@@ -382,6 +383,15 @@ import { createLiveChat } from "./live-chat.js";
     else if (ev.key === "Escape" && chatsCtl.isConfirming()) { chatsCtl.cancelConfirm(); }
   });
   $("newChat").addEventListener("click", function () { chatsCtl.newChat(); $("app").classList.remove("open"); });
+  bindShortcuts({
+    doc: document, mac: /Mac|iPhone|iPad/.test(navigator.platform),
+    blocked: function () { return settingsModal.isOpen(); },
+    newChat: function () { chatsCtl.newChat(); $("app").classList.remove("open"); },
+    search: function () {
+      if (railIsNarrow()) $("app").classList.add("open"); else if ($("app").classList.contains("rail-collapsed")) toggleRail($("app"), $("brandToggle"), railStorage(), false);
+      $("histSearch").focus();
+    }
+  });
   $("navChat").addEventListener("click", function () { setView("chat"); $("app").classList.remove("open"); });
   $("navMap").addEventListener("click", function () { setView("map"); $("app").classList.remove("open"); });
   function railStorage() { try { return window.localStorage; } catch (e) { return null; } }

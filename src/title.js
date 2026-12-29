@@ -54,6 +54,26 @@ export function cleanTitle(raw) {
   return cut(title, SUGGESTED_MAX);
 }
 
-export const SHORT_CHAT = "";
-export function isSmallTalk() { return null; }
-export function tidyTitle() { return null; }
+/* P223: greetings, thanks and one word noises name nothing, so a chat waits for a message that does */
+export const SHORT_CHAT = "Short chat";
+var NOISE = "(?:hi+|hey+|hello+|helo|hlo|yo|hola|namaste|ok|okay|hm+|test|testing|thanks|thank you|bye|good (?:morning|afternoon|evening|night)|how are you|what|whats up|what's up|whay|sup|qu[eé]|escanor|there|bro|sir)";
+var SMALL_TALK = new RegExp("^" + NOISE + "(?: " + NOISE + ")*$");
+
+export function isSmallTalk(text) {
+  var words = String(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}']+/gu, " ").replace(/(^| )'+|'+(?= |$)/g, "$1").replace(/ +/g, " ").trim();
+  return SMALL_TALK.test(words);
+}
+
+/* The new name for a chat whose name the app made from its first message, the old way (cut at 30 characters) or with draftTitle: from the first message
+   that says something, or "Short chat". "" when the name stays: it is already right, or it is not one the app made from that message. */
+export function tidyTitle(title, asked) {
+  if (!asked.length) return "";
+  var first = asked[0], oldCut = first.length > DRAFT_MAX ? first.slice(0, DRAFT_MAX) + "…" : first;
+  if (title !== oldCut && title !== draftTitle(first)) return "";
+  var real = asked.filter(function (t) { return firstLine(t) && !isSmallTalk(t); })[0];
+  var next = real ? draftTitle(real) : SHORT_CHAT;
+  return next === title ? "" : next;
+}
+
+/* one line of a name typed by hand */
+export function oneLine(text) { return visible(String(text)); }

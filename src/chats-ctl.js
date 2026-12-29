@@ -12,6 +12,7 @@
      closeRail()            closes the sidebar in a narrow window once a history row has been picked
      focusInput()           puts the cursor in the message box after a new chat
      stopSpeech()           stops a reply being read aloud: called when another chat takes the screen, or the one on it is deleted (P200)
+     now()                  optional: the time in ms, used to tell a double click (P224: it renames the chat, and so does F2 on its row)
      search                 optional: the "Search chats" box. While it holds words the history list shows only the chats whose title, typed messages
                             or replies hold them (P214); the text inside attached files is not searched. Escape empties it, and so does a new chat.
    What it hands back: load(), startFresh() (P63/P64: called once after load(), the app starts in a new empty chat and only its tab is open), current() (the active chat
@@ -21,13 +22,17 @@
 import { afterDelete } from "./chat-state.js";
 import { startupFailure, newChatFailure } from "./failure.js";
 import { splitMessage } from "./attach.js";
-import { draftTitle, cleanTitle, firstChars, TITLE_TEXT_CHARS } from "./title.js";
+import { draftTitle, cleanTitle, firstChars, isSmallTalk, tidyTitle, oneLine, SHORT_CHAT, TITLE_TEXT_CHARS } from "./title.js";
 
 export function createChats(o) {
   var chats = [];
   var open = [];
   var active = null;
   var confirming = null; /* id of the chat whose history row currently asks "Delete this chat?" */
+  var editing = null, typed = ""; /* id of the chat whose history row is a name box, and what is in it */
+  var drawing = false; /* the list is being drawn: the box loses the cursor because it is replaced, not because the person left it */
+  var picked = { id: null, at: 0 }; /* the last mouse click on a row */
+  var now = o.now || function () { return Date.now(); };
 
   var query = ""; /* what is searched for, lower case; "" shows every chat */
   var drawn = []; /* the chats the history rows stand for, in row order */
@@ -58,11 +63,15 @@ export function createChats(o) {
   function persistTabs() { o.invoke("set_tabs", { open: open, active: active }).catch(function (e) { o.log("set_tabs failed", e); }); }
 
   function renderRail() {
-    var ul = o.history; ul.textContent = "";
+    var ul = o.history, box = null;
     var list = shown();
     drawn = list.slice();
+    if (editing !== null && !list.some(function (c) { return c.id === editing; })) editing = null;
+    drawing = true;
+    ul.textContent = "";
     if (query && !list.length) {
       var none = o.doc.createElement("li"); none.className = "hist-none"; none.textContent = "No chats match"; ul.appendChild(none);
+      drawing = false;
       return;
     }
     list.forEach(function (c) {
@@ -77,16 +86,68 @@ export function createChats(o) {
         q.appendChild(msg); q.appendChild(yes); q.appendChild(no); li.appendChild(q); ul.appendChild(li);
         return;
       }
-      var b = o.doc.createElement("button");
-      b.type = "button"; b.textContent = c.title; if (c.id === active && o.view() === "chat") b.setAttribute("aria-current", "true");
-      /* P170: the row is redrawn when its chat opens, so after Enter or Space (a click with detail 0) the cursor would fall to the page. It goes to the
-         message box. A mouse click or a tap leaves it alone, so that no on-screen keyboard appears. */
-      b.addEventListener("click", function (ev) { openChat(c.id); o.closeRail(); if (ev.detail === 0 && !o.busy()) o.focusInput(); });
-      var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
-      d.setAttribute("aria-label", "Delete " + c.title);
-      d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(shown().indexOf(c), "no"); });
-      li.chatId = c.id; li.appendChild(b); li.appendChild(d); ul.appendChild(li);
+      if (editing === c.id) { box = nameBox(li, c); li.appendChild(box); ul.appendChild(li); return; }
+      fillRow(li, c); ul.appendChild(li);
     });
+    drawing = false;
+    if (box) box.focus();
+  }
+
+  function fillRow(li, c) {
+    var b = o.doc.createElement("button");
+    b.type = "button"; b.textContent = c.title; b.title = "Double-click to rename"; if (c.id === active && o.view() === "chat") b.setAttribute("aria-current", "true");
+    /* P170: the row is redrawn when its chat opens, so after Enter or Space (a click with detail 0) the cursor would fall to the page. It goes to the
+       message box. A mouse click or a tap leaves it alone, so that no on-screen keyboard appears.
+       P224: the double click is told here from the time between two clicks, because opening the chat replaces the row between them. */
+    b.addEventListener("click", function (ev) {
+      if (ev.detail !== 0) {
+        var at = now();
+        if (picked.id === c.id && at - picked.at < 500) { picked = { id: null, at: 0 }; startRename(c.id); return; }
+        picked = { id: c.id, at: at };
+      }
+      openChat(c.id); o.closeRail(); if (ev.detail === 0 && !o.busy()) o.focusInput();
+    });
+    b.addEventListener("keydown", function (ev) { if (ev.key === "F2") { ev.preventDefault(); startRename(c.id); } });
+    var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
+    d.setAttribute("aria-label", "Delete " + c.title);
+    d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(shown().indexOf(c), "no"); });
+    li.chatId = c.id; li.appendChild(b); li.appendChild(d);
+  }
+
+  /* P224: the name box of a row. Enter or leaving it saves, Escape does not. */
+  function nameBox(li, c) {
+    var f = o.doc.createElement("input"); f.type = "text"; f.className = "hist-rename"; f.value = typed; f.maxLength = 60;
+    f.setAttribute("aria-label", "Chat name");
+    f.addEventListener("input", function () { typed = f.value; });
+    f.addEventListener("keydown", function (ev) {
+      if (ev.isComposing || (ev.key !== "Enter" && ev.key !== "Escape")) return;
+      ev.preventDefault();
+      ev.stopPropagation(); /* the page's own Escape is not meant */
+      endRename(li, c, ev.key === "Enter", true);
+    });
+    f.addEventListener("blur", function () { if (!drawing) endRename(li, c, true, false); });
+    return f;
+  }
+
+  function startRename(id) {
+    confirming = null; editing = id; typed = byId(id).title;
+    renderRail();
+    var row = o.history.children[shown().indexOf(byId(id))], f = row && row.children[0];
+    if (f && f.select) f.select();
+  }
+
+  /* only this row is drawn again: the click that took the cursor away from the box still finds the row it was made on */
+  function endRename(li, c, save, byKey) {
+    if (editing !== c.id) return;
+    editing = null;
+    var name = oneLine(typed);
+    if (save && name && name !== c.title && byId(c.id) === c) {
+      c.title = name; delete c.ask;
+      retitle(o.tabbar.querySelectorAll(".tab"), c);
+      saveTitle(c);
+    }
+    li.textContent = ""; fillRow(li, c);
+    if (byKey && li.children[0].focus) li.children[0].focus();
   }
 
   /* the two buttons of a row: the chat and its x, or Delete and Cancel while it asks */
@@ -200,9 +261,14 @@ export function createChats(o) {
 
   function saveTitle(c) { o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); }); }
 
-  /* the first message names a chat that still has the default name (title.js draftTitle); polishTitle may improve the name later */
+  /* the first message that says something names a chat (title.js draftTitle); polishTitle may improve the name later. A greeting only gives "Short chat" (P223). */
   function autoTitle(c, text) {
-    if (c.title !== "New chat") return;
+    if (c.title !== "New chat" && c.title !== SHORT_CHAT) return;
+    if (isSmallTalk(text)) {
+      if (c.title === SHORT_CHAT) return;
+      c.title = SHORT_CHAT; renderRail(); renderTabs(); saveTitle(c);
+      return;
+    }
     c.title = draftTitle(text) || text;
     c.ask = { text: firstChars(text, TITLE_TEXT_CHARS), was: c.title };
     renderRail(); renderTabs();
@@ -236,6 +302,14 @@ export function createChats(o) {
     });
   }
 
+  /* P223: names made from a greeting, or cut in the middle of a word, are made again from what was asked (title.js tidyTitle) */
+  function tidyTitles() {
+    chats.forEach(function (c) {
+      var name = tidyTitle(c.title, c.msgs.filter(function (m) { return m.r === "u"; }).map(function (m) { return splitMessage(m.t).text; }));
+      if (name) { c.title = name; saveTitle(c); }
+    });
+  }
+
   /* at start: the saved chats and tabs; with no chat at all a new one is made */
   function load() {
     return o.invoke("load_state").then(function (st) {
@@ -245,7 +319,7 @@ export function createChats(o) {
       if (!byId(active)) active = open.length ? open[open.length - 1] : null;
       if (!chats.length) return newChat();
       if (!open.length) { open.push(chats[0].id); active = chats[0].id; }
-      persistTabs(); refresh();
+      tidyTitles(); persistTabs(); refresh();
     }).catch(function (e) { o.log("load_state failed", e); o.setStatus(startupFailure(e)); });
   }
 
