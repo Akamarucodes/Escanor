@@ -859,7 +859,8 @@ await check('P215: a chat that no longer holds the words leaves the list', async
   return same(t.titles(), ['No chats match']);
 });
 await check('P215: with the same chats still matching, or with no search, the rows are left alone', async () => {
-  const t = await searching('notes'); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain();
+  /* P234: the first message written moves chat 1 to the top, under Today; the next one changes nothing on the list */
+  const t = await searching('notes'); msgsOf(t, 1).push({ r: 'b', t: 'more' }); t.ctl.searchAgain(); const row = t.rowEl(0); msgsOf(t, 1).push({ r: 'b', t: 'and more' }); t.ctl.searchAgain();
   const same1 = t.rowEl(0) === row;
   const plain = setup(); await plain.loaded(found()); const first = plain.rowEl(0); plain.ctl.searchAgain();
   return same1 && plain.rowEl(0) === first;

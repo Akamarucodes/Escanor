@@ -133,7 +133,10 @@ pub struct Permissions {
 }
 
 /// The database layout this app knows. Stored in the file's `user_version`. A file with a higher number is refused.
-pub const SCHEMA_VERSION: i64 = 5;
+pub const SCHEMA_VERSION: i64 = 6;
+
+/// The time now in milliseconds since 1970, as SQLite works it out.
+const NOW_MS: &str = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)";
 
 pub struct Store {
     conn: Connection,
@@ -240,13 +243,27 @@ impl Store {
              );",
         )
         .map_err(err)?;
+        // Step 6 (p234): a chat keeps when it was last written in. Older chats have no time: none was saved.
+        // The database itself stamps it when a message is stored, so the message and the time are one write, for replace_last too.
+        let has_used: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_table_info('chats') WHERE name = 'used_ms'", [], |r| r.get(0))
+            .map_err(err)?;
+        if has_used == 0 {
+            conn.execute_batch("ALTER TABLE chats ADD COLUMN used_ms INTEGER;").map_err(err)?;
+        }
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS messages_used AFTER INSERT ON messages BEGIN
+                 UPDATE chats SET used_ms = {NOW_MS} WHERE id = NEW.chat_id;
+             END;"
+        ))
+        .map_err(err)?;
         conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION};")).map_err(err)?;
         Ok(Store { conn })
     }
 
     pub fn create_chat(&self, title: &str) -> R<i64> {
         self.conn
-            .execute("INSERT INTO chats (title) VALUES (?1)", params![title])
+            .execute(&format!("INSERT INTO chats (title, used_ms) VALUES (?1, {NOW_MS})"), params![title])
             .map_err(err)?;
         Ok(self.conn.last_insert_rowid())
     }
@@ -673,18 +690,18 @@ impl Store {
 
     pub fn load_state(&self) -> R<AppState> {
         let (open, active) = self.read_tabs()?;
-        let heads: Vec<(i64, String)> = {
+        let heads: Vec<(i64, String, Option<i64>)> = {
             let mut stmt = self
                 .conn
-                .prepare("SELECT id, title FROM chats ORDER BY id DESC")
+                .prepare("SELECT id, title, used_ms FROM chats ORDER BY id DESC")
                 .map_err(err)?;
             let rows = stmt
-                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+                .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?)))
                 .map_err(err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(err)?
         };
         let mut chats = Vec::new();
-        for (id, title) in heads {
+        for (id, title, at) in heads {
             let mut stmt = self
                 .conn
                 .prepare("SELECT role, text, steps, ev, imgs FROM messages WHERE chat_id = ?1 ORDER BY id ASC")
@@ -708,7 +725,7 @@ impl Store {
                 let imgs = imgs.and_then(|s| read_json::<Vec<StoredImage>>("the pictures of a message", &s)).unwrap_or_default();
                 msgs.push(StoredMessage { r, t, steps, ev, imgs });
             }
-            chats.push(StoredChat { id, title, msgs, at: None });
+            chats.push(StoredChat { id, title, msgs, at });
         }
         Ok(AppState { chats, open, active })
     }
@@ -2107,7 +2124,7 @@ mod action_decision_tests {
         assert_eq!((rows[0].detail.as_str(), rows[0].decision.as_str()), ("old.js (3 bytes)", "asked"));
         store.add_action_decided("run_tests", "", "ran", None, "grant", 8).unwrap();
         drop(store);
-        assert_eq!(version_of(&path), 5);
+        assert_eq!(version_of(&path), 6);
         let again = Store::open_file(&path).unwrap();
         let rows = again.list_actions(10).unwrap();
         drop(again);
@@ -2124,7 +2141,7 @@ mod action_decision_tests {
         drop(store);
         let version = version_of(&path);
         let _ = std::fs::remove_file(&path);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2257,7 +2274,7 @@ mod always_grant_tests {
         let _ = std::fs::remove_file(&path);
         assert!(found);
         assert_eq!(rows.iter().map(|g| g.id).collect::<Vec<_>>(), vec![id]);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2368,7 +2385,7 @@ mod tool_permission_tests {
         let _ = std::fs::remove_file(&path);
         assert!(blocked);
         assert_eq!(grants, 1);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     #[test]
@@ -2661,7 +2678,7 @@ mod picture_tests {
         let version: i64 = Connection::open(&path).unwrap().query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(got, vec![message("u", "before", vec![]), added]);
-        assert_eq!(version, 5);
+        assert_eq!(version, 6);
     }
 
     // P205: what is deleted must not stay readable in the database file.
