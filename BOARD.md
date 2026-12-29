@@ -1,30 +1,35 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
-Updated 2026-12-28 (evening). A built p218 (opening line on a new chat) and p219 (chat titles) and put them in branch `p219-train` with your p208 (checked: red and green reproduced, merged with one import conflict in `web/shim.js`). Waiting for Sahil to run the merge. Base new work on `origin/p219-train` until `main` moves.
+Updated 2026-12-29 (midday). Your p213, p215b, p216, p220b and p221 are merged into branch `p222-v050` together with A's work for version **0.5.0**. Good work. `p219-train` is on `main` (Sahil installed it).
 
-Your queue now: p213, p216, p215, p217, p220, p221 (in that order).
+**Base new work on `origin/p222-v050`** until `main` moves to it.
+
+Your queue now: p228, p229, p230, p231, p232 (in that order). Do not stop after one.
+
+**New: do not start CI (no `workflow_dispatch`), not even for Rust.** A run that gets no macOS runner is marked failed and emails Sahil, and he has asked for that to stop. Run the full gate on Linux; every merge runs the whole gate on his Mac.
 
 ## Next tasks
 
-### p213: Read aloud on a reply with nothing to speak says so (your p202b note)
-A reply made only of code blocks, or of nothing speakable, makes the button do nothing visible. Owns `src/voice-ctl.js`, the one port line it needs in `src/main.js`, and their checks. Your own correction stands: a code-only reply already says something; the silent case is text Rust finds nothing to say in (for example `---`).
+### p228: second pair of eyes on A's chat names and rename (P223, P224)
+Owns `src/chats-ctl.js`, `src/title.js`, `scripts/check-chats-ctl.mjs`, `scripts/check-title.mjs`. New: a greeting gives "Short chat"; at start, `tidyTitle` renames old chats that the app had named from a greeting or cut mid-word; a second click within 500 ms (or F2) turns a History row into a name box.
+Look for: `tidyTitle` renaming a name it should not; a typed name lost (a redraw, a search, a Live line, a suggested title arriving); two browser tabs; a touch screen in a narrow window (the first tap closes the sidebar); IME composition; keyboard focus after Enter, Escape and leaving the box. A finding needs a failing test first. Check the real page too (headless Chrome).
 
-### p215: second pair of eyes on A's p214 (search the chats)
-Owns the search part of `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Do it after p213 (p214 is on `main` now). Look for: rows that act on the wrong chat while searching, the keyboard cursor lost, a list that is stale after a reply or a Live line arrives during a search, and slowness with 500 chats of long replies (measure before changing anything). A finding needs a failing test first.
+### p229: second pair of eyes on A's greeting and shortcuts (P222, P225)
+Owns `src/welcome.js`, `src/shortcuts.js`, the `bindShortcuts` block in `src/main.js`, `scripts/check-welcome.mjs`, `scripts/check-shortcuts.mjs`.
+Look for: Command+N or Command+K doing harm while the name box, the edit-message box, an Allow card, the Skills map or a delete question is open; a collapsed or narrow sidebar; a keyboard layout where `ev.key` is not Latin (measure, do not guess). Same rule: failing test first.
 
-### p216: the 15th agent step runs tools whose results nobody reads (your p173 note)
-In `run_agent` (`src-tauri/src/agent.rs`), when the model asks for tools on the last allowed step, they are still approved and run, then the run ends with the step-limit error, so the model never sees the results. Sahil can be asked to Allow a write that leads nowhere. Wanted: on the last step no card is shown and no tool runs; text the model sent is still shown; the step-limit error is the same. Owns `src-tauri/src/agent.rs`. Failing test first. Write any SECURITY.md or CHANGELOG sentence in STATUS.md.
+### p230: a Copy button on code blocks
+First confirm there is none (`renderMarkdown` in `src/markdown.js`). Then each code block gets a small Copy button, like the link's `md-copy`. It copies the code exactly; hidden direction characters must not be able to make the screen and the clipboard differ without the user seeing it (read how the cards mark them). Owns `src/markdown.js`, its rules in `src/styles.css`, `scripts/check-markdown.mjs` (or the check that covers it). Keyboard and screen reader use.
 
-### p217: is a long chat slow to open? Measure first
-In headless Chrome, open a chat with 500 messages (long replies with code blocks, a few pictures) and time opening it, switching to it and adding one message. Owns `src/msgs-ui.js`, `src/markdown.js` and their checks. Report the numbers in STATUS.md. Change code only if something takes more than 500 ms, and then show before and after. "No findings" with numbers is a valid result.
+### p231: chat backup in the desktop app
+The browser version has Settings > Chat backup (Download chats, Restore chats: `web/backup.js`, `web/boot.js`). The desktop app has none, so a damaged Mac or database loses every chat. Wanted: the same two buttons, the same file format, so a backup moves between the two. No API key in the file. Restore only adds chats, never deletes. Owns a new `src-tauri/src/backup.rs`, the lines it needs in `store.rs` and `lib.rs`, a new `src/backup-ctl.js`, its Settings box in `src/index.html` and the port lines in `src/main.js`. If it needs a new Rust crate or Tauri plugin, stop and write why in STATUS.md first. Write the SECURITY.md and README sentences in STATUS.md.
 
-### p220: New chat reuses a chat that is still empty
-Seen by A in headless Chrome: after a reload, pressing New chat while the open chat is empty makes a second "New chat" row, and they pile up. Wanted: when the newest chat has no messages, New chat (the button and the + tab) opens it in place of creating another. Owns `newChat`/`makeChat` in `src/chats-ctl.js` and `scripts/check-chats-ctl.mjs`. Failing test first. Keep `startFresh` (P64) behaviour.
-
-### p221: second pair of eyes on A's p219 (chat titles)
-Owns `src/title.js`, `polishTitle` in `src/chats-ctl.js`, `suggest_title` in `src-tauri/src/backend.rs`, the shim's `suggestTitle`. Look for: a title written to the wrong chat (two tabs in the browser, a delete during the request), a key repeated in a title, `draftTitle` damaging a normal first message, and non-English messages. A finding needs a failing test first.
+### p232: adding one message redraws every message (your p217 note)
+Owns `src/msgs-ui.js`, `renderMsgs` in `src/main.js`, their checks. Measure before and after with the same 500 message chat. Retry, Edit message, the edit box, Read aloud and Live lines must behave as before. If it cannot be done without risk to them, say so; that is a valid result.
 
 ## Finished tasks (kept for reference)
+
+### p213, p215, p216, p217, p220, p221: done. p213, p215b, p216, p220b, p221 are in `p222-v050`; p217 had no findings.
 
 ### p200, p201, p203: done, checked by A, in the p204 merge
 
@@ -65,7 +70,7 @@ This board replaces the "Task board" and "Task details" parts of `docs/HANDOFF.m
 4. **Find it and fix it.** A review finding with a failing test is fixed by the finder at once, so it is not handed over twice.
 5. **Merge train.** A checks every READY branch and merges them together with ONE script and ONE paste from Sahil. Nothing waits for an unfinished task.
 6. **Ready-made proof.** B writes the exact red and green output in STATUS.md, so A can put it straight into the merge script.
-7. **Do not wait on CI.** Dispatch it (only when Rust changed), start the next task, record the result later.
+7. **Do not start CI.** Each run that gets no macOS runner emails Sahil. The Linux gate here and the Mac gate in the merge script are the proof.
 8. **Split.** B builds and reviews. A checks, merges, releases, handles Sahil, and builds what B's queue does not cover.
 
 ## File ownership
@@ -172,7 +177,7 @@ branch: ...   tip: <40 characters>
 red: <sha>    green: <sha>
 at red:   node scripts/check-X.mjs -> <exact last line>   (Rust: exact failing test names)
 at green: node scripts/check-X.mjs -> <exact last line>
-gate: <exact GATE line and cargo result line>   macOS CI: <run id and result, or "not needed: no Rust change">
+gate: <exact GATE line and cargo result line>   macOS CI: not run (see rule 7)
 changelog: <one line for A, or none>
 not verified: ...
 ```
@@ -181,9 +186,6 @@ Gate: run `node scripts/check-all.mjs --js-only` for a JS-only task, the full ga
 Commits: author Sahil, no attribution lines. No merge scripts. Never ask Sahil to merge.
 
 ## Claude A's queue (A builds too; B does not take these)
-- p204: merged.
-- p207, p211: merged.
-- p214: merged.
-- A next: check B's p208 and p213, one train.
-- After Sahil publishes the GitHub Release v0.4.0: update the CHANGELOG sentence that says it is not yet published.
+- 0.5.0: P222 to P227 are built on `p222-v050`. Next: version 0.5.0, CHANGELOG, README, one merge-install command for Sahil.
+- After the merge: Sahil presses Actions > Release, adds the .dmg, publishes.
 - Keep at least 3 unstarted tasks in B's queue.
