@@ -1,5 +1,9 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-29 (17:30). **p234 and p235 are built and, with your p230, are on `p239-train`; Sahil has the merge command.** p236 can start on `origin/p239-train` now.
+
+For p231, important: the database stamps a chat with the time **whenever a message is inserted** (trigger `messages_used`, column `chats.used_ms`). A restore that adds messages would therefore mark every restored chat "Today". After adding a chat's messages, set `used_ms` to the file's `at`, or to NULL when the file has none. Write a failing test for it.
+
 Updated 2026-12-29 (17:10). **p230 checked (red and green reproduced, Copy clicked in headless Chrome, clipboard equal to the code): accepted, very good work.** It goes into A's next train.
 
 Your queue now: p231, p232, p233, p236, p237 (in that order). Do not stop after one.
