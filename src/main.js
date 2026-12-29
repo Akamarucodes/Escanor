@@ -39,7 +39,7 @@ import { OUTPUT_RATE, openLiveAudio } from "./live-audio.js";
 import { createPlayer } from "./live-play.js";
 import { createLive } from "./live-ctl.js";
 import { createLiveChat } from "./live-chat.js";
-import { followScroll } from "./chat-state.js";
+import { followScroll } from "./follow.js";
 
 (function () {
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
