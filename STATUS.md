@@ -816,3 +816,17 @@ NOT FIXED, outside my files: in the browser version, renaming a chat in a tab th
 NOT FIXED, from reading: tidyTitle would rename at the next start a name typed by hand that is exactly the chat's own first message (e.g. "what is dns" -> "What is dns").
 changelog: Renaming a chat no longer misbehaves with a Japanese, Chinese or Korean keyboard, a late suggested title, or a double tap in a narrow window.
 not verified: not run on a Mac; no real IME (the WebKit event is faked in the check); Safari and a real phone not tried.
+
+## p229 READY
+branch: p229-shortcuts-review (on p222-v050)   tip: 7c351f34d3b1245e950bbac2e29eb6e4e4771b6f
+red: aa2c4347da19cafccd46ed4776432b09ae17b474    green: 7c351f34d3b1245e950bbac2e29eb6e4e4771b6f
+at red:   node scripts/check-shortcuts.mjs -> 2 of 9 checks FAILED ; node scripts/check-welcome.mjs -> 1 of 12 checks FAILED
+at green: node scripts/check-shortcuts.mjs -> all 9 checks passed ; node scripts/check-welcome.mjs -> all 12 checks passed
+gate: GATE PASSED: 124 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+measured: Chrome on Xvfb with setxkbmap, Ctrl held: ru gives key "л"/"т", in "क"/"ल", gr "κ"/"ν", il "ל"/"מ", code KeyK/KeyN; fr gives k/n. So on those four the shortcuts did nothing.
+findings (three): (1) the above; a non-Latin letter is now read by the key's place, a Latin letter still by the letter (Dvorak). (2) Command+N and Command+K acted behind the picture view (only Settings blocked them). (3) a name in Settings lost U+200C/U+200D (Hindi, Persian, emoji), the same fault as p221 had in titles.
+beyond the task's files: none (main.js change is inside the bindShortcuts block).
+checked, no finding (headless Chrome): Ctrl+K with the sidebar collapsed and in a narrow window; Ctrl+N in the name box keeps the typed name. From reading: an Allow card means busy, so Command+N does nothing.
+not changed: Command+N while the edit-message box is open drops the edit, exactly as the New chat button does.
+changelog: The keyboard shortcuts work with Hindi, Russian and other layouts, and a name keeps its Hindi letters and emoji whole.
+not verified: what macOS/WebKit reports with those layouts (Command may already give Latin letters there; the fix is harmless if so); not run on a Mac.
