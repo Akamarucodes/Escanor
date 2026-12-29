@@ -78,6 +78,7 @@
     "check:welcome": "node scripts/check-welcome.mjs",
     "check:title": "node scripts/check-title.mjs",
     "check:shortcuts": "node scripts/check-shortcuts.mjs",
+    "check:release": "node scripts/check-release.mjs",
     "check:evidence-cleanup": "node scripts/check-evidence-cleanup.mjs",
     "check:diff": "node scripts/check-diff.mjs",
     "check:overwrite-diff": "node scripts/check-overwrite-diff.mjs",
