@@ -200,6 +200,60 @@ function inlineInto(parent, nodes, d) {
   });
 }
 
+// A code block is copied exactly. So that the screen and the clipboard cannot differ without being seen, a character that is invisible or changes the
+// direction of text is drawn as <U+XXXX>, as the Allow cards draw it (P230). The list is the one in tools-ui.js; a check compares the two.
+var HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180b-\u180f\u200b-\u200f\u2028-\u202e\u2060-\u2064\u2066-\u206f\u3164\ufeff\uffa0\ufff9-\ufffb\u{1d173}-\u{1d17a}\u{e0000}-\u{e007f}\u{e0100}-\u{e01ef}]/gu;
+
+function markedInto(parent, text, d) {
+  var at = 0, m;
+  HIDDEN.lastIndex = 0;
+  while ((m = HIDDEN.exec(text))) {
+    if (m.index > at) parent.appendChild(d.createTextNode(text.slice(at, m.index)));
+    var mark = d.createElement("span");
+    mark.className = "md-hidden";
+    mark.textContent = "<U+" + m[0].codePointAt(0).toString(16).toUpperCase().padStart(4, "0") + ">";
+    parent.appendChild(mark);
+    at = m.index + m[0].length;
+  }
+  if (at < text.length) parent.appendChild(d.createTextNode(text.slice(at)));
+}
+
+// The code with a bar above it: the language, when the fence named one, and the Copy button (link-ctl.js handles the click).
+function codeBlockEl(b, d) {
+  var pre = d.createElement("pre");
+  var code = d.createElement("code");
+  if (b.lang) code.setAttribute("data-lang", b.lang);
+  HIDDEN.lastIndex = 0;
+  var hidden = HIDDEN.test(b.text);
+  if (hidden) markedInto(code, b.text, d); else code.textContent = b.text;
+  pre.appendChild(code);
+  var box = d.createElement("div");
+  box.className = "md-code";
+  if (b.text) {
+    var bar = d.createElement("div");
+    bar.className = "md-code-bar";
+    var lang = d.createElement("span");
+    lang.textContent = b.lang;
+    bar.appendChild(lang);
+    var copy = d.createElement("button");
+    copy.className = "md-copy md-code-copy";
+    copy.setAttribute("type", "button");
+    copy.setAttribute("data-code", b.text);
+    copy.setAttribute("aria-label", "Copy " + (b.lang ? b.lang + " " : "") + "code" + (hidden ? ", with its hidden characters" : ""));
+    copy.textContent = "Copy";
+    bar.appendChild(copy);
+    box.appendChild(bar);
+  }
+  box.appendChild(pre);
+  if (hidden) {
+    var note = d.createElement("div");
+    note.className = "md-code-note";
+    note.textContent = "Characters that cannot be seen are marked <U+XXXX>. Copy takes the code as it is, with them in it.";
+    box.appendChild(note);
+  }
+  return box;
+}
+
 function blockEl(b, d) {
   var el;
   if (b.type === "h") { el = d.createElement(b.level <= 2 ? "h3" : "h4"); inlineInto(el, b.inline, d); }
@@ -210,11 +264,7 @@ function blockEl(b, d) {
   } else if (b.type === "hr") {
     el = d.createElement("hr");
   } else if (b.type === "code") {
-    el = d.createElement("pre");
-    var code = d.createElement("code");
-    if (b.lang) code.setAttribute("data-lang", b.lang);
-    code.textContent = b.text;
-    el.appendChild(code);
+    el = codeBlockEl(b, d);
   } else { el = d.createElement("p"); inlineInto(el, b.inline, d); }
   return el;
 }
