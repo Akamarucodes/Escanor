@@ -25,3 +25,6 @@ export function afterDelete(chats, open, active, id) {
   }
   return { chats: rest, open: tabs, active: next, needNew: false };
 }
+
+/* History by day (P234): the heading a chat last written in at `at` (milliseconds) stands under, when it is `now`. */
+export function dayLabel(at, now) { return ""; }

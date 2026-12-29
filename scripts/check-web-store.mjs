@@ -521,6 +521,34 @@ await checkTabs('P208: a chat kept apart for a second tab keeps its picture, and
   return same(pics, [1, 1]) && page.every((c) => c.msgs[0].imgs && c.msgs[0].imgs[0].name === 'a.jpg');
 });
 
+// ---------- when a chat was last written in (P234) ----------
+const clocked = () => { const storage = makeStorage(); let v = 1000; const store = createWebStore({ storage, now: () => v }); return { storage, store, set: (x) => { v = x; } }; };
+const times = (store) => store.loadState().chats.map((c) => [c.title, c.at]);
+check('p234: a new chat has the time it was made, a message moves it, a new name does not', () => {
+  const { store, set } = clocked();
+  const a = store.createChat('a'); set(2000); store.createChat('b'); set(3000); store.addMessage(a, user('hi')); set(4000); store.renameChat(a, 'A');
+  return same(times(store), [['b', 2000], ['A', 3000]]);
+});
+check('p234: Retry and Edit move the chat', () => {
+  const { store, set } = clocked();
+  const a = store.createChat('a'); store.addMessage(a, user('q')); set(5000); store.replaceLast(a, 'q', user('q2'), undefined, 1);
+  return same(times(store), [['a', 5000]]);
+});
+check('p234: the chat kept apart for a second tab has the time of the write, the other keeps its own', () => {
+  const { store, set } = clocked();
+  const a = store.createChat('a'); store.addMessage(a, user('one')); set(9000); store.addMessage(a, user('two'), 0);
+  return same(times(store), [['a', 9000], ['a', 1000]]);
+});
+check('p234: a chat saved before this has no time, and a damaged one is left out, not refused', () => {
+  const storage = makeStorage({ [DATA_KEY]: JSON.stringify({ version: 1, nextId: 4, chats: [{ id: 1, title: 'old', msgs: [] }, { id: 2, title: 'bad', msgs: [], at: 'x' }, { id: 3, title: 'neg', msgs: [], at: -1 }], meta: {} }) });
+  return createWebStore({ storage }).loadState().chats.every((c) => !('at' in c));
+});
+check('p234: without a clock of its own the store uses the real one', () => {
+  const before = Date.now(), { store } = fresh(); store.createChat('a');
+  const at = store.loadState().chats[0].at;
+  return at >= before && at <= Date.now();
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

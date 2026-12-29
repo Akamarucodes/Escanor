@@ -44,6 +44,9 @@ pub struct StoredChat {
     pub id: i64,
     pub title: String,
     pub msgs: Vec<StoredMessage>,
+    /// When a message was last written in the chat, in milliseconds (P234); absent for a chat not written in since times were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -705,7 +708,7 @@ impl Store {
                 let imgs = imgs.and_then(|s| read_json::<Vec<StoredImage>>("the pictures of a message", &s)).unwrap_or_default();
                 msgs.push(StoredMessage { r, t, steps, ev, imgs });
             }
-            chats.push(StoredChat { id, title, msgs });
+            chats.push(StoredChat { id, title, msgs, at: None });
         }
         Ok(AppState { chats, open, active })
     }
@@ -2065,8 +2068,8 @@ mod action_decision_tests {
     }
 
     #[test]
-    fn the_schema_is_version_five() {
-        assert_eq!(SCHEMA_VERSION, 5);
+    fn the_schema_is_version_six() {
+        assert_eq!(SCHEMA_VERSION, 6);
     }
 
     #[test]
@@ -2701,5 +2704,91 @@ mod picture_tests {
         assert_eq!(shown, serde_json::json!({"r": "u", "t": "hi", "steps": [], "ev": null}));
         let sent: StoredMessage = serde_json::from_value(serde_json::json!({"r": "u", "t": "x", "steps": [], "ev": null, "imgs": [{"name": "a", "dataUrl": JPEG}]})).unwrap();
         assert_eq!(sent.imgs, vec![picture("a", JPEG)]);
+    }
+}
+
+/// When a chat was last written in (P234): History is grouped by day from it.
+#[cfg(test)]
+mod chat_time_tests {
+    use super::*;
+
+    fn msg(r: &str, t: &str) -> StoredMessage {
+        StoredMessage { r: r.to_string(), t: t.to_string(), steps: Vec::new(), ev: None, imgs: Vec::new() }
+    }
+    fn now_ms() -> i64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+    }
+    fn at_of(store: &Store, id: i64) -> Option<i64> {
+        store.load_state().unwrap().chats.into_iter().find(|c| c.id == id).unwrap().at
+    }
+    fn set_long_ago(store: &Store) {
+        store.conn.execute("UPDATE chats SET used_ms = 5", []).unwrap();
+    }
+    fn is_now(at: Option<i64>, before: i64) -> bool {
+        at.is_some_and(|at| at >= before - 50 && at <= now_ms() + 50)
+    }
+
+    #[test]
+    fn a_new_chat_has_the_time_it_was_made() {
+        let store = Store::open_in_memory().unwrap();
+        let before = now_ms();
+        let id = store.create_chat("a").unwrap();
+        assert!(is_now(at_of(&store, id), before), "{:?}", at_of(&store, id));
+    }
+
+    #[test]
+    fn a_message_moves_only_its_own_chat_and_a_new_name_moves_none() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("a").unwrap();
+        let b = store.create_chat("b").unwrap();
+        set_long_ago(&store);
+        store.rename_chat(a, "A").unwrap();
+        assert_eq!(at_of(&store, a), Some(5));
+        let before = now_ms();
+        store.add_message(a, &msg("u", "hi")).unwrap();
+        assert!(is_now(at_of(&store, a), before));
+        assert_eq!(at_of(&store, b), Some(5));
+    }
+
+    #[test]
+    fn retry_and_edit_move_the_chat_and_a_refused_one_does_not() {
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_chat("a").unwrap();
+        store.add_message(a, &msg("u", "q")).unwrap();
+        set_long_ago(&store);
+        assert!(store.replace_last(a, "another question", &msg("u", "x"), 1).is_err());
+        assert_eq!(at_of(&store, a), Some(5));
+        let before = now_ms();
+        store.replace_last(a, "q", &msg("u", "q2"), 1).unwrap();
+        assert!(is_now(at_of(&store, a), before));
+    }
+
+    #[test]
+    fn a_version_five_file_keeps_its_chats_without_a_time_until_they_are_written_in() {
+        let path = std::env::temp_dir().join(format!("escanor-chattime-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE chats (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL);
+                 CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id), role TEXT NOT NULL, text TEXT NOT NULL, steps TEXT NOT NULL, ev TEXT, imgs TEXT);
+                 INSERT INTO chats (title) VALUES ('old');
+                 INSERT INTO messages (chat_id, role, text, steps) VALUES (1, 'u', 'hello', '[]');
+                 PRAGMA user_version = 5;",
+            )
+            .unwrap();
+        }
+        let store = Store::open_file(&path).unwrap();
+        assert_eq!(at_of(&store, 1), None);
+        let json = serde_json::to_string(&store.load_state().unwrap()).unwrap();
+        assert!(!json.contains("\"at\""), "{json}");
+        let before = now_ms();
+        store.add_message(1, &msg("b", "hi")).unwrap();
+        assert!(is_now(at_of(&store, 1), before));
+        drop(store);
+        let again = Store::open_file(&path).unwrap();
+        assert!(is_now(at_of(&again, 1), before));
+        drop(again);
+        let _ = std::fs::remove_file(&path);
     }
 }

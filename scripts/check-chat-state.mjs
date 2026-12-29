@@ -1,4 +1,4 @@
-import { afterDelete } from '../src/chat-state.js';
+import { afterDelete, dayLabel } from '../src/chat-state.js';
 
 const chat = (id) => ({ id, title: 't' + id, msgs: [] });
 const checks = [];
@@ -39,6 +39,18 @@ check('the input arrays are not modified', () => {
   afterDelete(cs, op, 2, 2);
   return same(ids(cs), [2, 1]) && same(op, [1, 2]);
 });
+
+const at = (month, day, hour = 12, minute = 0) => new Date(2026, month - 1, day, hour, minute).getTime();
+const NOW = at(12, 29, 17);
+const says = (pairs, now = NOW) => same(pairs.map((p) => dayLabel(p[0], now)), pairs.map((p) => p[1]));
+check('p234: Today starts at local midnight, Yesterday is the day before it', () =>
+  says([[NOW, 'Today'], [at(12, 29, 0), 'Today'], [at(12, 29, 0) - 1, 'Yesterday'], [at(12, 28, 0), 'Yesterday'], [at(12, 28, 0) - 1, 'Previous 7 days']]));
+check('p234: Previous 7 days, Previous 30 days, then Older', () =>
+  says([[at(12, 22, 0), 'Previous 7 days'], [at(12, 22, 0) - 1, 'Previous 30 days'], [at(11, 29, 0), 'Previous 30 days'], [at(11, 29, 0) - 1, 'Older']]));
+check('p234: a chat with no saved time is Older; a time ahead of the clock is Today', () =>
+  says([[undefined, 'Older'], [null, 'Older'], [0, 'Older'], ['x', 'Older'], [NaN, 'Older'], [at(12, 31), 'Today']]));
+check('p234: the days are counted on the calendar, across a month and a year', () =>
+  says([[new Date(2026, 11, 31, 23, 59).getTime(), 'Yesterday'], [new Date(2026, 11, 25, 0, 0).getTime(), 'Previous 7 days']], new Date(2027, 0, 1, 0, 1).getTime()));
 
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
