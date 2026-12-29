@@ -39,6 +39,7 @@ import { OUTPUT_RATE, openLiveAudio } from "./live-audio.js";
 import { createPlayer } from "./live-play.js";
 import { createLive } from "./live-ctl.js";
 import { createLiveChat } from "./live-chat.js";
+import { followScroll } from "./chat-state.js";
 
 (function () {
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -146,6 +147,8 @@ import { createLiveChat } from "./live-chat.js";
   function pageStorage() { try { return window.localStorage; } catch (e) { return null; } }
   var welcome = createWelcome({ el: $("welcome"), storage: pageStorage(), now: function () { return new Date(); }, master: function () { return $("personaMaster").checked; } });
   function redrawWelcome() { var c = chatsCtl.current(); if (c && !c.msgs.length) welcome.show(c.id); }
+  /* P235: while a reply arrives the chat follows it, unless the reader has scrolled up */
+  var follow = followScroll($("scroll"));
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
@@ -306,7 +309,7 @@ import { createLiveChat } from "./live-chat.js";
           overlayEl: function () { return document.createElement("div"); },
           drawOverlay: renderOverlay,
           renderMarkdown: renderMarkdown,
-          scrollToEnd: function () { var scr = $("scroll"); scr.scrollTop = scr.scrollHeight; }
+          scrollToEnd: function (force) { follow(force === true); }
         },
         speech: { begin: function (host) { return voiceCtl.begin(host); } },
         save: r.save, release: r.release

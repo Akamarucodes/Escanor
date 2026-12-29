@@ -31,6 +31,7 @@ export function createRun(o) {
   function stopTimer() { if (ovTimer !== null) { o.timers.clearInterval(ovTimer); ovTimer = null; } }
 
   function onEvent(ev) {
+    var mustShow = false;
     if (!ev || ended) return; /* ended: a stopped run takes no more events */
     if (ev.type === "stopped") {
       stopped = true;
@@ -45,7 +46,7 @@ export function createRun(o) {
       voice.flush(); /* the words before a tool are said now, not after it */
       items[ev.id] = { name: ev.name, path: ev.path, card: ev.auto === true ? null : ui.approvalEl(ev), chip: null };
       afterTool = true;
-      if (items[ev.id].card) { el.insertBefore(items[ev.id].card, p); world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL..."); }
+      if (items[ev.id].card) { el.insertBefore(items[ev.id].card, p); world.mode = "processing"; o.setStatus("WAITING FOR YOUR APPROVAL..."); mustShow = true; } /* P235: the card waits for an answer, so it is shown */
     } else if (ev.type === "toolStart") {
       var st = items[ev.id]; if (!st) return;
       if (st.card) { st.card.remove(); st.card = null; }
@@ -83,7 +84,7 @@ export function createRun(o) {
       ff.chip.lastChild.textContent = (ff.name ? toolLabel(ff.name, ff.path) : "tool call") + " · failed: " + String(ev.error).slice(0, 200);
       o.orb.clearTool(o.now()); o.setStatus("THINKING..."); afterTool = true;
     }
-    ui.scrollToEnd();
+    ui.scrollToEnd(mustShow);
   }
 
   /* The end of every run: a still-running overlay is closed as failed, the answer is kept, and the orb, the status line and
