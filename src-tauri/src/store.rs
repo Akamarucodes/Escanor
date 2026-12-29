@@ -323,6 +323,19 @@ impl Store {
         tx.commit().map_err(err)
     }
 
+    /// Adds the chats of a backup as new chats (P231).
+    pub fn add_chats(&self, _chats: &[StoredChat]) -> R<()> {
+        Err("not built yet".to_string())
+    }
+
+    /// Tests only: from now on a message holding `text` cannot be saved.
+    #[cfg(test)]
+    pub fn fail_messages_holding(&self, text: &str) {
+        self.conn
+            .execute_batch(&format!("CREATE TRIGGER fail_msg BEFORE INSERT ON messages WHEN instr(NEW.text, '{text}') > 0 BEGIN SELECT RAISE(ABORT, 'no'); END;"))
+            .unwrap();
+    }
+
     /// Deletes one chat with all its messages and removes it from the saved open tabs.
     /// Returns false (and changes nothing) when no chat has this id. Facts and analyses are never touched.
     /// One transaction: when any step fails, the chat, its messages and the tabs all stay as they were, so the error is true.

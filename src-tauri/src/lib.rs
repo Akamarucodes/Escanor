@@ -5,6 +5,7 @@ mod live_cmd;
 mod navguard;
 mod api_key;
 mod api_key_cmd;
+mod backup;
 mod rea;
 mod reader;
 mod agent;
