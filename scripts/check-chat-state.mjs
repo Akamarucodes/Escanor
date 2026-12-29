@@ -84,6 +84,11 @@ check('p235: the page follows a reply through followScroll, and passes force on'
   return /followScroll\(\$\("scroll"\)\)/.test(main) && /scrollToEnd: function \(force\) \{ follow\(force === true\); \}/.test(main);
 });
 
+check('p235: the icons added under a finished reply are shown to a reader who is at the end', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  return /addActions: function \(el, saved\) \{ el\.appendChild\([^\n]*\); follow\(false\); \},/.test(main);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
