@@ -68,7 +68,7 @@ function setup(opts = {}) {
       overlayEl: () => node('overlay'),
       drawOverlay: (elm, state, t) => log.draws.push({ elm, state, t }),
       renderMarkdown: (b, text) => log.md.push(text),
-      scrollToEnd: () => { log.scrolls++; },
+      scrollToEnd: (force) => { log.scrolls++; if (force === true) log.forced = (log.forced || 0) + 1; },
     },
     speech: { begin: (host) => {
       const v = { host, pushed: [], flushes: 0, ends: 0, cancels: 0, statusAtEnd: null };
@@ -131,6 +131,13 @@ check('toolRequest shows the approval card before the reply body, says it is wai
   s.ev(text('Hi')); s.ev(request('7', 'write_file', 'notes.txt', { content: 'abc' }));
   return same(s.kinds(), ['approval', 'body']) && s.log.approvals[0].id === '7' && s.log.approvals[0].content === 'abc'
     && s.log.status[s.log.status.length - 1] === 'WAITING FOR YOUR APPROVAL...' && s.world.mode === 'processing';
+});
+check('p235: an approval card is shown even to a reader who scrolled up; nothing else forces the scroll', () => {
+  const s = setup();
+  s.ev(text('Hi')); s.ev(request('7', 'write_file', 'a.txt', { content: 'abc', auto: true })); s.ev(start('7'));
+  const quiet = !s.log.forced;
+  s.ev(request('8', 'write_file', 'notes.txt', { content: 'abc' })); s.ev(text('x'));
+  return quiet && s.log.forced === 1;
 });
 check('a request that a chat grant allowed shows no card and does not say it is waiting, and its chip appears at toolStart', () => {
   const s = setup();

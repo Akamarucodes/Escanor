@@ -1,4 +1,6 @@
-import { afterDelete } from '../src/chat-state.js';
+import { afterDelete, followScroll } from '../src/chat-state.js';
+
+import { readFileSync } from 'node:fs';
 
 const chat = (id) => ({ id, title: 't' + id, msgs: [] });
 const checks = [];
@@ -38,6 +40,48 @@ check('the input arrays are not modified', () => {
   const cs = [chat(2), chat(1)], op = [1, 2];
   afterDelete(cs, op, 2, 2);
   return same(ids(cs), [2, 1]) && same(op, [1, 2]);
+});
+
+// ---------------------------------------------------------------- following a reply (P235)
+// a scrolling box as the page's: scrollTop is held between 0 and the furthest it can go; a scroll event comes later, when the test says
+function scroller() {
+  let top = 0, height = 1000; const on = [];
+  const box = {
+    clientHeight: 400,
+    get scrollHeight() { return height; },
+    get scrollTop() { return top; },
+    set scrollTop(v) { top = Math.max(0, Math.min(v, height - 400)); },
+    addEventListener(type, fn) { if (type === 'scroll') on.push(fn); },
+  };
+  const event = () => on.forEach((f) => f());
+  return { box, grow: (by) => { height += by; }, scrollTo: (v) => { box.scrollTop = v; event(); }, quietly: (v) => { box.scrollTop = v; }, bounce: (v) => { top = v; event(); }, event, atEnd: () => top === height - 400 };
+}
+const following = () => { const s = scroller(); s.follow = followScroll(s.box); s.follow(); s.event(); return s; };
+check('p235: at the end, new text is followed', () => { const s = following(); s.grow(200); s.follow(); s.event(); s.grow(300); s.follow(); return s.atEnd(); });
+check('p235: scrolled up, even a little, the place is kept while text arrives', () => {
+  const s = following(); s.scrollTo(590); s.grow(200); s.follow(); s.grow(200); s.follow(); return s.box.scrollTop === 590;
+});
+check('p235: scrolled up and the next text is there before the scroll event: the place is still kept', () => {
+  const s = following(); s.quietly(300); s.grow(200); s.follow(); return s.box.scrollTop === 300;
+});
+check('p235: a scroll event that comes after more text has arrived does not end the following', () => {
+  const s = following(); s.grow(200); s.follow(); s.grow(200); s.event(); s.follow(); return s.atEnd();
+});
+check('p235: back near the end, it follows again', () => {
+  const s = following(); s.scrollTo(100); s.grow(200); s.follow(); s.scrollTo(770); s.grow(100); s.follow(); return s.atEnd();
+});
+check('p235: scrolling down but not yet near the end does not', () => {
+  const s = following(); s.scrollTo(100); s.grow(1000); s.scrollTo(500); s.follow(); return s.box.scrollTop === 500;
+});
+check('p235: the bounce of a trackpad past the end does not end the following', () => {
+  const s = following(); s.bounce(640); s.bounce(600); s.grow(200); s.follow(); return s.atEnd();
+});
+check('p235: force shows the end wherever the reader is, and following goes on from there', () => {
+  const s = following(); s.scrollTo(100); s.follow(true); const shown = s.atEnd(); s.grow(200); s.follow(); return shown && s.atEnd();
+});
+check('p235: the page follows a reply through followScroll, and passes force on', () => {
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  return /followScroll\(\$\("scroll"\)\)/.test(main) && /scrollToEnd: function \(force\) \{ follow\(force === true\); \}/.test(main);
 });
 
 let failed = 0;

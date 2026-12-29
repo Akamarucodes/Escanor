@@ -25,3 +25,8 @@ export function afterDelete(chats, open, active, id) {
   }
   return { chats: rest, open: tabs, active: next, needNew: false };
 }
+
+/* Following a reply as it arrives (P235): returns follow(force), which shows the end of `box`. */
+export function followScroll(box) {
+  return function () { box.scrollTop = box.scrollHeight; };
+}
