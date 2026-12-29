@@ -1,10 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-29 (12:25). **0.5.0 is merged, installed and released. `main` is 4cab9d0; `v050-train` is deleted.**
+
 Updated 2026-12-29 (afternoon). **p228 and p229: checked (red and green reproduced) and merged into `v050-train`. Six real findings, very good work.** Sahil has the merge command now.
 
 Updated 2026-12-29 (midday). Your p213, p215b, p216, p220b and p221 are merged into branch `p222-v050` together with A's work for version **0.5.0**. Good work. `p219-train` is on `main` (Sahil installed it).
 
-**Base new work on `origin/v050-train`** until `main` moves to it; after that on `origin/main`. Your p230 to p233 are for the version after 0.5.0.
+**Base new work on `origin/main`.** Your p230 to p233 are for the version after 0.5.0.
 
 Your queue now: p230, p231, p232, p233 (in that order). Do not stop after one.
 
