@@ -257,6 +257,7 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
   .app { grid-template-columns: minmax(0, 1fr); }
   .rail { position: absolute; z-index: 5; inset: 0 auto 0 0; width: 264px; max-width: 86%; transform: translateX(-102%); transition: transform 0.25s ease; }
   .app.open .rail { transform: none; }
+  .app:not(.open) .rail { pointer-events: none; } /* P228: the second click of a double click must not reach the sidebar while it slides away */
   .rail-toggle { display: grid; }
   .scroll { padding: 8px 14px; }
   .composer-wrap { padding: 8px 14px 12px; }

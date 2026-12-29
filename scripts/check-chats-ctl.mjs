@@ -975,6 +975,32 @@ await check('P224: a suggested title that arrives later does not replace a name 
   return c.title === 'Mine';
 });
 
+// ---- P228: second pair of eyes on P224
+await check('P228: the Enter or Escape that ends an IME composition in WebKit (keyCode 229, isComposing false) does not end the rename', async () => {
+  const t = await renaming(); twice(t, 0); const f = typeName(t, 0, 'Nihon');
+  fire(f, 'keydown', { key: 'Enter', keyCode: 229, isComposing: false }); fire(f, 'keydown', { key: 'Escape', keyCode: 229, isComposing: false }); await settle();
+  return box(t, 0) === f && t.callsOf('rename_chat').length === 0;
+});
+await check('P228: the same Escape does not empty the search box', async () => {
+  const t = await renaming(); t.search.value = 'third'; fire(t.search, 'input'); fire(t.search, 'keydown', { key: 'Escape', keyCode: 229, isComposing: false });
+  return t.search.value === 'third';
+});
+await check('P228: a name box that was not typed in does not put the old name back over a title that arrived meanwhile', async () => {
+  for (const leave of [(f) => fire(f, 'blur'), (f) => fire(f, 'keydown', { key: 'Enter' })]) {
+    const t = setup({ now: clock(), hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat', [])], open: [7], active: 7 });
+    const c = t.ctl.state().chats[0];
+    t.ctl.autoTitle(c, 'plan my week'); t.ctl.polishTitle(c); await settle();
+    twice(t, 0); t.held.suggest_title.resolve('Week Plan'); await settle(); leave(box(t, 0)); await settle();
+    if (c.title !== 'Week Plan' || !same(t.titles(), ['Week Plan']) || t.callsOf('rename_chat').some((x, i, all) => i === all.length - 1 && x[1].title !== 'Week Plan')) return false;
+  }
+  return true;
+});
+await check('P228: in a narrow window the sidebar that is sliding away takes no clicks, so the second click of a double click cannot open an unseen name box or ask to delete', async () => {
+  const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+  const narrow = css.slice(css.indexOf('@media (max-width: 760px)'), css.indexOf('@media (prefers-reduced-motion: reduce) { .orbzone'));
+  return /\.app:not\(\.open\) \.rail \{ pointer-events: none; \}/.test(narrow);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
