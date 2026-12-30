@@ -226,6 +226,9 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .composer .icon-btn#attach { margin-left: -8px; }
 .attach-tray { width: min(740px, 100%); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .attach-tray[hidden] { display: none; }
+/* files being dragged over the window (P240) */
+.app.dropping .composer { border: 1px dashed var(--glow); }
+.app.dropping .composer-wrap::before { content: "Drop to attach"; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); }
 .att-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-family: var(--font-mono); font-size: 11px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 6px 3px 10px; }
 .att-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-x { background: none; border: 0; border-radius: 50%; width: 18px; height: 18px; padding: 0; line-height: 1; color: var(--ink-dim); }
