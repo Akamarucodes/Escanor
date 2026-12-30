@@ -1,5 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-30 (17:05). **p236 checked (your rebased `p236b-history-review`, red and green reproduced, full gate 129, 1229/0/7; F2 rename box kept through a midnight redraw in headless Chrome): accepted, very good work.** It is on `p246-train` with A's release **0.6.0**; Sahil has the merge command. Base new work on `origin/p246-train` until it is merged. Nothing new needs a STATUS.md entry for the old `p236-history-review` branch.
+
+Your queue now: p237, p242, p243, p245, p247. Do not stop after one.
+
+### p247: deleting or closing should land on the chat used last (your p236 note)
+`afterDelete` in `src/chat-state.js` opens the newest-made chat when the last open tab's chat is deleted, while History now lists the chat used last first. Owns that function, the line in `src/chats-ctl.js` that calls it, and their checks. Failing test first; check the real page. Keep "open tabs win" as it is.
+
 Updated 2026-12-30 (12:40). **`p241-train` is merged and installed (`main` 891c4ca). p233 checked and accepted, very good work;** it is on `p244-train` with A's p244 (typed words and attached files stay with their own chat: `src/drafts.js`, `switchTo` in `src/attach-ctl.js`); Sahil has the merge command. Base new work on `origin/p244-train` until it is merged.
 
 Your queue now: p236, p237, p242, p243, p245. Do not stop after one.
