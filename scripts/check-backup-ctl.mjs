@@ -92,7 +92,7 @@ await check('index.html has the Settings box with its two buttons, a hidden file
   /<button[^>]*id="chatBackupRestore"[^>]*>Restore chats<\/button>/.test(html) && /<input[^>]*id="chatBackupFile"[^>]*type="file"[^>]*hidden/.test(html) && /id="chatBackupStatus"[^>]*role="status"/.test(html));
 await check('the browser version hides this box (it adds its own)', () => DESKTOP_ONLY_BOXES.includes('chatBackupBox'));
 await check('main.js wires the box, and reloads the chats through the chat list', () =>
-  /createBackupController\(\{[\s\S]{0,500}chatBackupSave[\s\S]{0,500}reload: function \(\) \{ return chatsCtl\.load\(\); \}/.test(main));
+  /createBackupController\(\{[\s\S]{0,500}chatBackupSave[\s\S]{0,500}reload: chatsCtl\.load,/.test(main));
 await check('lib.rs registers the two commands', () => /backup::backup_chats,/.test(lib) && /backup::restore_chats,/.test(lib));
 
 let failed = 0;

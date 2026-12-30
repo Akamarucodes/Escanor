@@ -323,13 +323,22 @@ impl Store {
         tx.commit().map_err(err)
     }
 
-    /// Adds the chats of a backup as new chats (P231).
-    pub fn add_chats(&self, _chats: &[StoredChat]) -> R<()> {
-        Err("not built yet".to_string())
+    /// Adds the chats of a backup as new chats (P231). Nothing saved is changed.
+    /// One transaction: when a message cannot be saved, nothing is added. The first of the list gets the highest id, because the newest is shown first.
+    pub fn add_chats(&self, chats: &[StoredChat]) -> R<()> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        for chat in chats.iter().rev() {
+            let id = self.create_chat(&chat.title)?;
+            for msg in &chat.msgs {
+                self.add_message(id, msg)?;
+            }
+            // The database stamps the chat with "now" for each message (P234); a restored chat keeps the file's time, or none.
+            self.set_used_ms(id, chat.at)?;
+        }
+        tx.commit().map_err(err)
     }
 
     /// Sets when a chat was last written in (P234), or that no time is known.
-    #[cfg(test)]
     pub fn set_used_ms(&self, id: i64, at: Option<i64>) -> R<()> {
         self.conn.execute("UPDATE chats SET used_ms = ?1 WHERE id = ?2", params![at, id]).map(|_| ()).map_err(err)
     }

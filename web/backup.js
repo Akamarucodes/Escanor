@@ -2,7 +2,8 @@
    { app: "escanor-web-chats", version: 1, chats: [{ id, title, at?, msgs: [{ r, t, steps, ev, imgs? }] }] } and holds nothing else; at (P234) is when the chat was last written in; imgs (P208) is only on a
    message of yours that has pictures, each { name, dataUrl }. Reading it is strict: a size
    limit, known fields only at every level, and every value built fresh, so nothing else from the file reaches the store. A refusal says where and why and
-   never repeats what the file holds (an unknown field's name is shown, cut short). web/store.js exports and adds the chats, web/boot.js has the buttons. */
+   never repeats what the file holds (an unknown field's name is shown, cut short). The desktop app reads and writes the same file (src-tauri/src/backup.rs).
+   web/store.js exports and adds the chats, web/boot.js has the buttons. */
 
 export const BACKUP_APP = "escanor-web-chats";
 export const BACKUP_VERSION = 1;
@@ -46,11 +47,12 @@ function knownFields(object, allowed, where) {
   });
 }
 
-/* The only `ev` the browser version saves is the mark of a reply that was cut off. */
+/* The only `ev` the browser version saves is the mark of a reply that was cut off. A desktop backup also carries its cards (tests, an analysis): the page
+   cannot show them, so they are left out and only the mark is kept (P231). */
 function readEv(ev, damaged) {
   if (ev === undefined || ev === null) return null;
-  if (!isObject(ev) || Object.keys(ev).join() !== "cut" || CUTS.indexOf(ev.cut) === -1) throw new Error(damaged + "its ev field is not one this page saves.");
-  return { cut: ev.cut };
+  if (!isObject(ev)) throw new Error(damaged + "its ev field is not one this page saves.");
+  return CUTS.indexOf(ev.cut) === -1 ? null : { cut: ev.cut };
 }
 
 function readMessage(m, number, chatNumber) {
