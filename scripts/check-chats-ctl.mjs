@@ -77,7 +77,7 @@ function setup(opts = {}) {
   ctl = createChats({
     search,
     now: opts.now,
-    invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; }, body }, history, tabbar,
+    invoke, doc: { createElement: (tag) => node(tag, focusLog), get activeElement() { return ui.activeEl; }, body, defaultView: opts.win }, history, tabbar,
     busy: () => ui.busy, setBusy: (on) => { ui.busy = on; effects.push('busy:' + on); },
     // like the page's setView: it switches the view and redraws the list and the tabs (they mark the current chat only in the chat view)
     view: () => ui.view, setView: (v) => { ui.view = v; effects.push('setView:' + v); ctl.renderRail(); ctl.renderTabs(); },
@@ -1090,6 +1090,33 @@ await check('p234: a chat renamed by hand keeps its day', async () => {
   box.value = 'Renamed'; fire(box, 'input'); fire(box, 'keydown', { key: 'Enter' });
   t.ctl.searchAgain();
   return same(t.titles(), ['Used today', 'Used yesterday', 'Renamed', 'No time']) && same(headings(t), ['Today', 'Yesterday', 'Previous 30 days', 'Older']);
+});
+// ---- P236: review of history by day
+const oldChat = () => ({ chats: [stamped(2, 'Used today', DAY(29, 9)), Object.assign(chat(1, 'Old talk', [{ r: 'u', t: 'q' }, { r: 'b', t: 'a' }]), { at: DAY(1) })], open: [1], active: 1 });
+await check('P236: a Retry that fails takes the reply away and brings it back: the chat stays on its old day, as the saved one does', async () => {
+  const t = await daySetup(oldChat()); const c = t.ctl.state().chats.find((x) => x.id === 1);
+  const old = c.msgs.splice(1); t.ctl.searchAgain(); const during = c.at;
+  c.msgs.push(...old); t.ctl.searchAgain();
+  return during === DAY(1) && c.at === DAY(1) && same(t.titles(), ['Used today', 'Old talk']) && same(headings(t), ['Today', 'Previous 30 days']);
+});
+await check('P236: the new reply of a Retry that works, and an edited question, move the chat under Today', async () => {
+  const t = await daySetup(oldChat()); const c = t.ctl.state().chats.find((x) => x.id === 1);
+  c.msgs.splice(1); t.ctl.searchAgain(); c.msgs.push({ r: 'b', t: 'better' }); t.ctl.searchAgain();
+  const u = await daySetup(oldChat()); const d = u.ctl.state().chats.find((x) => x.id === 1);
+  d.msgs.splice(0, 2, { r: 'u', t: 'q2' }); u.ctl.searchAgain();
+  return same(t.titles(), ['Old talk', 'Used today']) && same(u.titles(), ['Old talk', 'Used today']);
+});
+await check('P236: several lines added between two looks count, and are not counted again', async () => {
+  const t = await daySetup(oldChat()); const c = t.ctl.state().chats.find((x) => x.id === 1);
+  c.msgs.push({ r: 'u', t: 'x' }, { r: 'b', t: 'y' }); t.ctl.searchAgain(); const moved = c.at;
+  c.at = 5; const old = c.msgs.splice(2); c.msgs.push(...old.slice(0, 1)); t.ctl.searchAgain();
+  return moved === DAY(29, 17) && c.at === 5;
+});
+await check('P236: coming back to the window after midnight draws the headings again', async () => {
+  const back = []; const now = dayClock();
+  const t = setup({ now, win: { addEventListener: (type, fn) => { if (type === 'focus') back.push(fn); } } }); await t.loaded(dayState());
+  now.set(DAY(30, 8)); back.forEach((fn) => fn());
+  return back.length === 1 && same(headings(t), ['Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older']);
 });
 await check('p234: the headings are drawn by the style sheet from data-day, and the x stays level with its row under one', async () => {
   const css = readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');

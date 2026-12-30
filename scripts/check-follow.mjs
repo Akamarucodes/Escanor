@@ -52,6 +52,29 @@ check('p235: the icons added under a finished reply are shown to a reader who is
   return /addActions: function \(el, saved\) \{ el\.appendChild\([^\n]*\); follow\(false\); \},/.test(main);
 });
 
+// ---------------------------------------------------------------- P236: a line saved by Live redraws the list
+// main.js's own renderMsgs, run against the scrolling box; drawing a list makes it taller
+function drawing() {
+  const s = scroller(); const follow = followScroll(s.box);
+  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+  const source = /function renderMsgs\(keepEditor\) \{[\s\S]*?\n  \}/.exec(main)[0];
+  const chat = { id: 1, msgs: [{ r: 'u', t: 'q' }] };
+  const parts = { scroll: s.box, msgs: {}, viewChat: { classList: { toggle() {} } } };
+  let more = 0;
+  const draw = new Function('chatsCtl', '$', 'drawMessages', 'follow', 'document', 'chipEl', 'testResultEl', 'evidenceEl', 'renderMarkdown', 'busy', 'msgActions', 'msgTools', 'welcome', 'drafts', source + '; return renderMsgs;')(
+    { current: () => chat }, (id) => parts[id], () => { s.grow(more); }, follow, {}, null, null, null, null, false, {}, {}, { show() {} }, { show() {} });
+  return Object.assign(s, { draw: (by, keepEditor) => { more = by; draw(keepEditor); s.event(); } });
+}
+check('P236: a line saved by Live does not take a reader who scrolled up back to the end', () => {
+  const s = drawing(); s.draw(0); s.scrollTo(200); s.draw(100, true); s.draw(100, true); return s.box.scrollTop === 200;
+});
+check('P236: a line saved by Live is followed by a reader who is at the end', () => {
+  const s = drawing(); s.draw(0); s.draw(100, true); s.draw(100, true); return s.atEnd();
+});
+check('P236: any other redraw shows the end, and Live lines are followed from there again', () => {
+  const s = drawing(); s.draw(0); s.scrollTo(200); s.draw(100); const shown = s.atEnd(); s.draw(100, true); return shown && s.atEnd();
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
