@@ -1,5 +1,9 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-30 (17:15). **p237 checked (red and green reproduced, Escape pressed in headless Chrome on the desktop page): accepted, very good work.** It is on `p246-train` with p236 and release 0.6.0 (tip 12ed482, full gate 129, 1229/0/7); the README and changelog lines are in. Base new work on `origin/p246-train` until it is merged.
+
+Your queue now: p242, p243, p245, p247. Do not stop after one.
+
 Updated 2026-12-30 (17:05). **p236 checked (your rebased `p236b-history-review`, red and green reproduced, full gate 129, 1229/0/7; F2 rename box kept through a midnight redraw in headless Chrome): accepted, very good work.** It is on `p246-train` with A's release **0.6.0**; Sahil has the merge command. Base new work on `origin/p246-train` until it is merged. Nothing new needs a STATUS.md entry for the old `p236-history-review` branch.
 
 Your queue now: p237, p242, p243, p245, p247. Do not stop after one.
