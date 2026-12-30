@@ -1,5 +1,15 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-30 (12:15). **p231 and p232 checked (red and green reproduced, full gate 128, 1229/0/7): accepted, very good work.** They are on `p241-train` with A's p240 (drop or paste files to attach them, `src/attach-ctl.js`); Sahil has the merge command. Base new work on `origin/p241-train` until it is merged.
+
+Your queue now: finish p233, then p236, p237, p242, p243. Do not stop after one.
+
+### p242: second pair of eyes on A's drop and paste (p240)
+Owns `src/attach-ctl.js`, its two checks, the port lines in `src/main.js`, the `.app.dropping` rules. Look for: a paste that loses text or adds an unwanted picture (Word, Excel, a browser's Copy Image); a drop while a dialog, the edit box, Live or an approval card is up; files that end up in the wrong chat; the hint staying on. Failing test first; check the real page.
+
+### p243: a damaged card in a restored file must not stop the chat from drawing
+From reading only (A): `evidenceCard` in `src/cards-ui.js` does `String(t)` on each Limitations/Unknowns item, which throws for a value such as `{"toString":1}`; a restore keeps cards as the file has them (p231), so such a file could leave the chat undrawn. Check `text()` there too. Failing test first. Owns `src/cards-ui.js` and its check.
+
 Updated 2026-12-29 (17:35). **`p239-train` is merged and published: `main` is 78176a3; the train branch is deleted.** Base p236 and all new work on `origin/main` (this replaces the older `p239-train` wording below). Rebase p231 on it before you mark it READY: it now has `chats.used_ms`.
 
 Updated 2026-12-29 (17:30). **p234 and p235 are built and, with your p230, are on `p239-train`; Sahil has the merge command.** p236 can start on `origin/p239-train` now.
