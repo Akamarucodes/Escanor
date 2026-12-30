@@ -885,3 +885,17 @@ files beyond the task's: two older checks, both because of their pretend page, n
 src/main.js: no change was needed (renderMsgs calls drawMessages as before).
 changelog: A long chat answers faster: a new message no longer redraws all the others.
 not verified: not measured or seen in the desktop app (WebKit) or on a Mac; Live lines and Read aloud only through the checks; no screen reader.
+
+## p233 READY
+branch: p233-rename (on main 78176a3)   tip: 8fdb441e3d23bb5d558c5426d31dc7a9806d8947
+red: 51c05cb6412ffb2e17b07c46d28e05f057472f86    green: 8fdb441e3d23bb5d558c5426d31dc7a9806d8947
+at red:   node scripts/check-chats-ctl.mjs -> 7 check(s) failed ; node scripts/check-web-store.mjs -> 2 check(s) failed
+at green: node scripts/check-chats-ctl.mjs -> all 170 checks passed ; node scripts/check-web-store.mjs -> all 89 checks passed
+gate: GATE PASSED: 125 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+(1) a typed name is sent with byHand: true; web/shim.js then renames that chat in place. Automatic names behave as before. No Rust change: the desktop app ignores the field (renamed a chat in the Linux build, the database has the new name).
+(2) narrow window (760 px and below): each History row has a rename button, and the x is visible there too (most such windows are touch screens). Above 760 px the button is display:none, so it is not on screen or in the Tab order.
+seen in headless Chrome: two tabs -> one chat "Mine" with the other tab's messages; 390 px touch: tap the button, the sidebar stays open, type, Enter, saved; x still asks first; no page errors.
+files beyond the task's: src/styles.css and the button in src/chats-ctl.js (for (2)).
+choice to know: the desktop window's smallest width is 900 px, so (2) shows in the browser version only. The tooltip still says "Double-click to rename".
+changelog: In the browser version you can now rename a chat on a phone, and a rename from a second tab no longer makes a second chat.
+not verified: not on a real phone; no screen reader; not on a Mac.
