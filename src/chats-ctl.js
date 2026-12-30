@@ -36,17 +36,20 @@ export function createChats(o) {
 
   var query = ""; /* what is searched for, lower case; "" shows every chat */
   var drawn = [], drawnDays = []; /* the chats the history rows stand for, in row order, and the day headings on those rows */
-  var counts = new WeakMap(); /* how many messages each chat held when it was last looked at (P234) */
+  var looked = new WeakSet(), seen = new WeakSet(); /* the chats and the messages that were here at an earlier look (P234, P236) */
 
   function holds(text) { return String(text || "").toLowerCase().indexOf(query) >= 0; }
   function matches(c) { return holds(c.title) || c.msgs.some(function (m) { return holds(m.r === "u" ? splitMessage(m.t).text : m.t); }); }
-  /* P234: a chat whose messages changed since it was last looked at was written in now; the app keeps the same time when it saves the message */
-  function stamp() {
-    chats.forEach(function (c) {
-      if (counts.has(c) && counts.get(c) !== c.msgs.length) c.at = now();
-      counts.set(c, c.msgs.length);
-    });
+  /* P234: a chat that gained a message since it was last looked at was written in now; the app keeps the same time when it saves the message.
+     P236: messages taken out, or put back as they were when a Retry fails, are not new: the app saved nothing and kept the old time */
+  function note(c) {
+    var added = false;
+    for (var i = c.msgs.length - 1; i >= 0 && !seen.has(c.msgs[i]); i--) { seen.add(c.msgs[i]); added = true; }
+    var again = looked.has(c);
+    looked.add(c);
+    return added && again;
   }
+  function stamp() { chats.forEach(function (c) { if (note(c)) c.at = now(); }); }
   /* the newest chat, while empty, is the one being started (New chat and the start of the app open it again), so it counts as today */
   function usedAt(c, time) { return !c.msgs.length && c === chats[0] ? time : c.at || 0; }
   /* the chats the history list shows, the one used last first: its rows are numbered by this list, not by all the chats (chats keeps the order they were made in) */
@@ -272,7 +275,7 @@ export function createChats(o) {
     o.setBusy(true);
     return o.invoke("create_chat", { title: "New chat" }).then(function (id) {
       o.stopSpeech();
-      var c = { id: id, title: "New chat", msgs: [] }; counts.set(c, 0); chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
+      var c = { id: id, title: "New chat", msgs: [] }; note(c); chats.unshift(c); if (onlyTab) open = [c.id]; else open.push(c.id); active = c.id;
       o.setBusy(false); clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
     }).catch(function (e) { o.setBusy(false); o.log("create_chat failed", e); o.setStatus(newChatFailure(e)); });
   }
@@ -350,7 +353,7 @@ export function createChats(o) {
   function load() {
     return o.invoke("load_state").then(function (st) {
       chats = st.chats;
-      chats.forEach(function (c) { counts.set(c, c.msgs.length); });
+      chats.forEach(note);
       open = st.open.filter(function (id) { return !!byId(id); });
       active = st.active;
       if (!byId(active)) active = open.length ? open[open.length - 1] : null;
@@ -372,6 +375,10 @@ export function createChats(o) {
     if (active === newest.id && open.length === 1 && open[0] === newest.id) { o.focusInput(); return; }
     open = [newest.id]; active = newest.id; persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
   }
+
+  /* P236: a day may have passed while the window was in the background: the headings are drawn again when it is used again */
+  var win = o.doc.defaultView;
+  if (win && win.addEventListener) win.addEventListener("focus", searchAgain);
 
   return {
     load: load, startFresh: startFresh, current: current, openChat: openChat, closeTab: closeTab, newChat: newChat, autoTitle: autoTitle, polishTitle: polishTitle,

@@ -164,7 +164,8 @@ import { followScroll } from "./follow.js";
     drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true, tools: msgTools });
     drafts.show(c.id);
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
-    $("scroll").scrollTop = $("scroll").scrollHeight;
+    /* P236: keepEditor is the redraw for a line saved by Live: a reader who scrolled up keeps the place */
+    if (keepEditor === true) follow(false); else $("scroll").scrollTop = $("scroll").scrollHeight;
     if (!c.msgs.length) welcome.show(c.id);
   }
   function setView(v) {
