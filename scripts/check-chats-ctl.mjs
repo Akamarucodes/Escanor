@@ -949,7 +949,39 @@ await check('P224: two key presses on a row do not start a rename; F2 does', asy
 });
 await check('P224: Enter saves the new name on the row, on its tab and in the app', async () => {
   const t = await renaming(); twice(t, 0); fire(typeName(t, 0, '  Trip   to Goa '), 'keydown', { key: 'Enter' }); await settle();
-  return same(t.titles(), ['Trip to Goa', 'Second chat', 'First chat']) && t.tabTitles().includes('Trip to Goa') && same(t.callsOf('rename_chat'), [['rename_chat', { id: 3, title: 'Trip to Goa' }]]);
+  return same(t.titles(), ['Trip to Goa', 'Second chat', 'First chat']) && t.tabTitles().includes('Trip to Goa') && same(t.callsOf('rename_chat'), [['rename_chat', { id: 3, title: 'Trip to Goa', byHand: true }]]);
+});
+// ---- P233: a typed name says it was typed; a narrow window gets a button for renaming
+await check('P233: a name typed by hand is sent as typed by hand, one made by the app is not', async () => {
+  const t = await renaming(); twice(t, 0); fire(typeName(t, 0, 'Mine'), 'keydown', { key: 'Enter' }); await settle();
+  const c = chat(9, 'New chat'); const u = setup(); await u.loaded({ chats: [c], open: [9], active: 9 }); u.ctl.autoTitle(u.ctl.state().chats[0], 'budget'); await settle();
+  return t.callsOf('rename_chat')[0][1].byHand === true && u.callsOf('rename_chat').length === 1 && !('byHand' in u.callsOf('rename_chat')[0][1]);
+});
+const pen = (t, i) => t.rowEl(i).children[2];
+await check('P233: every row has a rename button after the chat and its x, named for the chat', async () => {
+  const t = await renaming();
+  return [['Third chat', 0], ['Second chat', 1], ['First chat', 2]].every(([name, i]) => !!pen(t, i) && pen(t, i).className === 'hist-ren' && pen(t, i).type === 'button' && pen(t, i).getAttribute('aria-label') === 'Rename ' + name)
+    && t.rowEl(0).children[1].className === 'hist-del';
+});
+await check('P233: the rename button turns the row into the name box without opening the chat or closing the sidebar', async () => {
+  const t = await renaming(); const before = t.ctl.state().active, closes = t.effects.filter((e) => e[0] === 'closeRail').length;
+  const ev = fire(pen(t, 1), 'click', { detail: 1 });
+  return ev.stopped && box(t, 1).tag === 'input' && box(t, 1).value === 'Second chat' && t.focused() === box(t, 1) && t.ctl.state().active === before
+    && t.effects.filter((e) => e[0] === 'closeRail').length === closes;
+});
+await check('P233: after Enter the cursor is on the chat, and the new button carries the new name', async () => {
+  const t = await renaming(); fire(pen(t, 0), 'click', { detail: 1 }); fire(typeName(t, 0, 'Goa'), 'keydown', { key: 'Enter' }); await settle();
+  return t.focused() === box(t, 0) && box(t, 0).tag === 'button' && pen(t, 0).getAttribute('aria-label') === 'Rename Goa';
+});
+await check('P233: a suggested title also renames the button', async () => {
+  const t = setup({ hold: { suggest_title: true } }); await t.loaded({ chats: [chat(7, 'New chat')], open: [7], active: 7 });
+  const mine = t.ctl.state().chats[0]; t.ctl.autoTitle(mine, 'sort out my week'); t.ctl.polishTitle(mine); await settle(); t.held.suggest_title.resolve('Weekly Plan'); await settle();
+  return mine.title === 'Weekly Plan' && pen(t, 0).getAttribute('aria-label') === 'Rename Weekly Plan' && t.rowEl(0).children[1].getAttribute('aria-label') === 'Delete Weekly Plan';
+});
+const styles = (await import('node:fs')).readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');
+await check('P233: the rename button is only on screen in a narrow window, where the x is then visible too', () => {
+  const at = styles.indexOf('.history .hist-ren { display: none; }'), narrow = /@media \(max-width: 760px\) \{\s*\.history \.hist-ren \{[^}]*display: block[^}]*\}\s*\.history \.hist-del \{[^}]*opacity: 1/.exec(styles);
+  return at > -1 && !!narrow && narrow.index > at;
 });
 await check('P224: Escape keeps the old name and does not reach the page', async () => {
   const t = await renaming(); twice(t, 0); const ev = fire(typeName(t, 0, 'Other'), 'keydown', { key: 'Escape' });

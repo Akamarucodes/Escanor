@@ -308,6 +308,22 @@ await checkTabs('two tabs that started in the same empty chat keep two conversat
   await send(a, id, 'more A'); await send(b, id, 'more B');
   return same(saved(t.store), ['from A: from A / answer A / more A', 'from B: from B / answer B / more B']);
 });
+// P233: a name the person typed is for the chat they see; only a name the page made itself is kept to the tab's own copy
+await checkTabs('P233: a name typed in a tab that is behind renames the chat where it is: no second chat', async (t) => {
+  const id = t.store.createChat('Notes'); t.store.addMessage(id, user('one'));
+  const a = t.tab(), b = t.tab(); await a('load_state'); await b('load_state');
+  await send(a, id, 'two A');
+  await b('rename_chat', { id, title: 'Mine', byHand: true });
+  return same(saved(t.store), ['Mine: one / two A']);
+});
+await checkTabs('P233: after such a rename the tab that is behind still writes its own messages to a copy, under the new name', async (t) => {
+  const id = t.store.createChat('Notes'); t.store.addMessage(id, user('one'));
+  const a = t.tab(), b = t.tab(); await a('load_state'); await b('load_state');
+  await send(a, id, 'two A');
+  await b('rename_chat', { id, title: 'Mine', byHand: true });
+  await send(b, id, 'two B'); await send(a, id, 'three A');
+  return same(saved(t.store), ['Mine: one / two A / three A', 'Mine: one / two B']);
+});
 await checkTabs('a chat with messages opened in two tabs: the second to write gets its own copy of what it had seen', async (t) => {
   const id = t.store.createChat('Notes'); t.store.addMessage(id, user('one'));
   const a = t.tab(), b = t.tab(); await a('load_state'); await b('load_state');
