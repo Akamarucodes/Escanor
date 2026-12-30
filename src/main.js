@@ -252,7 +252,12 @@ import { followScroll } from "./follow.js";
     busy: function () { return busy; },
     focusInput: function () { $("input").focus(); },
     loadImage: loadImage,
-    log: function (m, e) { console.error(m, e); }
+    log: function (m, e) { console.error(m, e); },
+    page: document, input: $("input"), zone: $("app"),
+    blocked: function () { return settingsModal.isOpen() || $("app").inert === true; },
+    show: function () { if (view !== "chat") setView("chat"); },
+    rename: function (f, name) { return new File([f], name, { type: f.type }); },
+    later: function (fn, ms) { return setTimeout(fn, ms); }, cancel: function (id) { clearTimeout(id); }
   });
   /* Retry and Edit message (P181): the rules are in send-ctl.js, the buttons and the edit box in msgs-ui.js */
   var msgActions = { retry: function () { sender.retry(); toBox(); }, edit: editLast };

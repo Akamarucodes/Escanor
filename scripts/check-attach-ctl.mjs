@@ -65,12 +65,24 @@ function setup(opts = {}) {
   const button = node('button');
   const doc = { createElement: (tag) => node(tag) };
   const loadImage = opts.loadImage || ((f) => { loaded.push(f.name); return Promise.resolve({ dataUrl: JPEG, width: 4, height: 3 }); });
-  const ctl = createAttach({ doc, tray, fileInput, button, busy: () => ui.busy, focusInput: () => { focus.push('input'); }, loadImage, log: (m, e) => { logs.push([m, String(e)]); } });
+  // P240: the page (where files are dropped), the message box (where they are pasted), the element that shows the drop hint, and hand-run timers
+  const page = node('page'); const input = node('textarea'); page.appendChild(input);
+  const classes = new Set(); const zone = { classList: { add: (c) => classes.add(c), remove: (c) => classes.delete(c), contains: (c) => classes.has(c) } };
+  const timers = new Map(); let timerId = 0; const shown = []; ui.blocked = false;
+  const later = (fn, ms) => { timers.set(++timerId, { fn, ms }); return timerId; };
+  const cancel = (id) => { timers.delete(id); };
+  const runTimers = () => { const due = [...timers.values()]; timers.clear(); due.forEach((t) => t.fn()); };
+  const ctl = createAttach({ doc, tray, fileInput, button, busy: () => ui.busy, focusInput: () => { focus.push('input'); }, loadImage, log: (m, e) => { logs.push([m, String(e)]); },
+    page, input, zone, blocked: () => ui.blocked, show: () => { shown.push('chat'); }, rename: (f, name) => ({ name, size: f.size, type: f.type, text: f.text }), later, cancel });
   const pick = (files) => { fileInput.files = files; fileInput.value = files.length ? 'C:\\fakepath\\picked' : ''; fire(fileInput, 'change'); };
   const chips = () => tray.querySelectorAll('att-chip').map((c) => c.textContent);
   const note = () => { const n = tray.querySelectorAll('attach-note')[0]; return n ? n.textContent : null; };
   const names = () => ctl.list().map((a) => a.name);
-  return { ctl, ui, tray, fileInput, button, focus, logs, loaded, pick, chips, note, names, doc };
+  const data = (files, types, text) => ({ files, types: types || ['Files'], dropEffect: 'unset', getData: (k) => (k === 'text/plain' ? text || '' : '') });
+  const over = (dataTransfer) => fire(input, 'dragover', { dataTransfer });
+  const drop = (files, types) => fire(input, 'drop', { dataTransfer: data(files, types) });
+  const paste = (files, text) => fire(input, 'paste', { clipboardData: data(files, text ? ['text/plain', 'Files'] : ['Files'], text) });
+  return { ctl, ui, tray, fileInput, button, focus, logs, loaded, pick, chips, note, names, doc, page, input, shown, timers, runTimers, data, over, drop, paste, hint: () => classes.has('dropping') };
 }
 
 const A = () => textFile('a.txt', 'hello');
@@ -221,6 +233,58 @@ await check('the tray is drawn with createElement and textContent only (a file n
   return label.tag === 'span' && label.textContent === '<b>x</b>.txt · 2 chars' && !/innerHTML/.test(JSON.stringify(Object.keys(s.tray)));
 });
 await check('the note is its own block under the chips (class attach-note, a div)', async () => { const s = setup(); s.pick([A()]); await settle(); s.pick([A()]); await settle(); const n = s.tray.querySelectorAll('attach-note')[0]; return !!n && n.tag === 'div' && s.tray.children[s.tray.children.length - 1] === n; });
+
+// ---- drop files on the window (P240) ----
+await check('files dragged over the window: the page takes them (no opening the file), the cursor says copy, and the drop hint shows', () => {
+  const s = setup(); const d = s.data([]); const ev = s.over(d); return ev.defaultPrevented === true && d.dropEffect === 'copy' && s.hint() === true;
+});
+await check('dragged text (no files) is left to the page: nothing prevented, no hint', () => {
+  const s = setup(); const d = s.data([], ['text/plain']); const ev = s.over(d); return ev.defaultPrevented === false && d.dropEffect === 'unset' && s.hint() === false;
+});
+await check('the hint goes when the drag stops arriving, and a later dragover restarts the wait (one timer, longer than the 550 ms a browser may leave between two)', () => {
+  const s = setup(); s.over(s.data([])); s.over(s.data([])); const t = [...s.timers.values()];
+  if (!(t.length === 1 && t[0].ms > 550 && s.hint())) return false;
+  s.runTimers(); return s.hint() === false;
+});
+await check('dropped files are attached like picked ones, the hint goes and the cursor goes to the message box', async () => {
+  const s = setup(); s.over(s.data([])); const ev = s.drop([A(), pictureFile('p.png')]); await settle();
+  return ev.defaultPrevented === true && same(s.chips(), ['a.txt · 5 chars×', 'p.png · image×']) && s.hint() === false && same(s.focus, ['input']);
+});
+await check('dropping on the Skills map opens the chat, so the files are seen', async () => { const s = setup(); s.drop([A()]); await settle(); return same(s.shown, ['chat']); });
+await check('the same limits hold for dropped files', async () => { const s = setup(); s.drop([A(), B(), C(), D()]); await settle(); return same(s.names(), ['a.txt', 'b.txt', 'c.txt']) && /up to 3 files/.test(s.note() || ''); });
+await check('a drop while an answer is being made adds nothing and says why; the note goes by itself', async () => {
+  const s = setup({ busy: true }); const ev = s.drop([A()]); await settle();
+  const said = ev.defaultPrevented && s.ctl.list().length === 0 && /after this answer/i.test(s.note() || '');
+  s.runTimers(); return said === true && s.tray.hidden === true && s.note() === null;
+});
+await check('while a dialog is open over the app: no hint, the cursor refuses, and nothing is added (nor is the file opened)', async () => {
+  const s = setup(); s.ui.blocked = true; const d = s.data([]); const o = s.over(d); const ev = s.drop([A()]); await settle();
+  return o.defaultPrevented && d.dropEffect === 'none' && s.hint() === false && ev.defaultPrevented && s.ctl.list().length === 0;
+});
+await check('a picture dragged from inside the app is not attached again; after that drag ends, a file from outside is', async () => {
+  const s = setup(); fire(s.input, 'dragstart'); s.over(s.data([])); const hinted = s.hint(); s.drop([pictureFile('own.png')]); await settle();
+  const own = s.ctl.list().length; fire(s.input, 'dragend'); s.drop([A()]); await settle();
+  return hinted === false && own === 0 && same(s.names(), ['a.txt']);
+});
+await check('if the end of an inside drag never arrives, moving the mouse is enough to accept outside files again', async () => {
+  const s = setup(); fire(s.input, 'dragstart'); fire(s.input, 'mousemove'); s.drop([A()]); await settle(); return same(s.names(), ['a.txt']);
+});
+
+// ---- paste into the message box (P240) ----
+await check('a pasted screenshot is attached, and a second one too (each gets its own name)', async () => {
+  const s = setup(); const ev = s.paste([pictureFile('image.png')]); await settle(); s.paste([pictureFile('image.png')]); await settle();
+  return ev.defaultPrevented === true && same(s.chips(), ['pasted-1.png · image×', 'pasted-2.png · image×']);
+});
+await check('a paste that carries text as well as a picture (spreadsheet cells) stays a normal text paste', async () => {
+  const s = setup(); const ev = s.paste([pictureFile('image.png')], 'a\tb\n1\t2'); await settle(); return ev.defaultPrevented === false && s.ctl.list().length === 0;
+});
+await check('copied files whose text is only their names are attached under their own names', async () => {
+  const s = setup(); const ev = s.paste([A(), B()], 'a.txt\rb.txt'); await settle(); return ev.defaultPrevented === true && same(s.names(), ['a.txt', 'b.txt']);
+});
+await check('pasted text alone is left alone', () => { const s = setup(); const ev = s.paste([], 'hello'); return ev.defaultPrevented === false && s.ctl.list().length === 0; });
+await check('a picture pasted while an answer is being made is not added, and the tray says why', async () => {
+  const s = setup({ busy: true }); s.paste([pictureFile('image.png')]); await settle(); return s.ctl.list().length === 0 && /after this answer/i.test(s.note() || '');
+});
 
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
