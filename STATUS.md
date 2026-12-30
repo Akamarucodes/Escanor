@@ -917,3 +917,12 @@ also changed: the renderMsgs line in scripts/check-msgs-wiring.mjs (the scroll i
 overlap: p233 also changes src/chats-ctl.js, p231b also changes src/main.js.
 changelog: History: a failed Retry no longer moves a chat to Today, headings catch up after midnight, and Live lines no longer pull the chat to the end while you read above.
 not verified: the desktop app on a Mac; a real Live conversation (the browser test added the lines through liveChat.add with a temporary hook in the built copy only); two tabs; a real clock change.
+
+## p236 READY (replaces the p236 block above: rebuilt on the new main, use p236b)
+branch: p236b-history-review (from origin/main 895c3bc)   tip: cbf8bb69a06ea4c3bd376bb0d1fa840168b42c44
+red: a0900fca87cfb7eb277d6e6c0df2390715f66a7b    green: cbf8bb69a06ea4c3bd376bb0d1fa840168b42c44
+at red:   node scripts/check-follow.mjs -> 1 check(s) failed ; node scripts/check-chats-ctl.mjs -> 3 check(s) failed
+at green: node scripts/check-follow.mjs -> all 13 checks passed ; node scripts/check-chats-ctl.mjs -> all 174 checks passed
+gate: GATE PASSED: 127 steps (node scripts/check-all.mjs --js-only; no Rust changed)   macOS CI: not run (see rule 7)
+why rebuilt: p244 added drafts.show to renderMsgs; the old p236 branch merged cleanly but its new check-follow test threw "drafts is not defined". The old branch p236-history-review can be deleted.
+browser checks repeated on this base: same results. Findings, changelog line and "not verified" are as above.
