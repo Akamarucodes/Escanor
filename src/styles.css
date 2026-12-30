@@ -67,6 +67,14 @@ button { cursor: pointer; }
 .history li[data-day] .hist-del { top: calc(50% + 13px); }
 .history li[data-day] .hist-confirm { flex-wrap: nowrap; }
 .history .hist-rename { flex: 1; min-width: 0; font: inherit; font-size: 13px; color: var(--ink); background: var(--panel-2); border: 1px solid var(--ink-dim); border-radius: 7px; padding: 6px 9px; }
+/* P233: renaming in a narrow window, where the first tap closes the sidebar so that there is no second click. Both buttons are visible there: most such windows are touch screens. */
+.history .hist-ren { display: none; }
+@media (max-width: 760px) {
+  .history .hist-ren { display: block; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; text-align: center; border-radius: 5px; font-size: 13px; line-height: 1; }
+  .history .hist-del { right: 30px; opacity: 1; }
+  .hist-row > button:first-child { padding-right: 58px; }
+  .history li[data-day] .hist-ren { top: calc(50% + 13px); }
+}
 .hist-confirm { display: flex; align-items: center; gap: 6px; padding: 6px 10px; font-size: 12px; color: var(--ink); width: 100%; }
 .hist-confirm span { flex: 1; min-width: 0; }
 .history .hist-confirm button { width: auto; padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--ink); }

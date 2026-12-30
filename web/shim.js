@@ -73,9 +73,10 @@ export function createShim(o) {
       return state;
     },
     create_chat: function (a) { var id = store.createChat(a.title); seen.set(id, []); return id; },
+    /* P233: a name the person typed is for the chat on their screen: that chat is renamed. A name the page made itself keeps to what this tab has seen (p149c). */
     rename_chat: function (a) {
       var from = real(a.id);
-      noteMove(a.id, from, store.renameChat(from, a.title, seen.get(from)));
+      noteMove(a.id, from, store.renameChat(from, a.title, a.byHand === true ? undefined : seen.get(from)));
     },
     add_message: function (a) {
       var from = real(a.chatId), to = store.addMessage(from, a.msg, seen.get(from));
