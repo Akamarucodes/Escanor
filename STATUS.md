@@ -845,3 +845,27 @@ choice to know: like the cards, U+200C/U+200D are marked too, so an emoji or Hin
 for A (SECURITY.md, if you want it): "In a code block, characters that cannot be seen are marked <U+XXXX>; the block's Copy button copies the code with them in it."
 changelog: Code in a reply now has a Copy button, and hidden characters in it are shown.
 not verified: not run in the app on a Mac (clipboard in WKWebView); no real screen reader.
+
+## p231 READY
+branch: p231b-desktop-backup (on main 78176a3)   tip: e596fbc2abf59b9beed0e9ee84ed3504fc3c08cf
+ignore branch p231-desktop-backup: it was pushed before p234 landed (no force-push, so the rebased work has a new name).
+red: 1662e962d5fd5dc3934672091b81e84170328921 (stubs), 13abdfa11ebc473a79a11241deef58c1fc615a81 (chat times)    green: e596fbc2abf59b9beed0e9ee84ed3504fc3c08cf
+at red (13abdfa): node scripts/check-backup-ctl.mjs -> 15 check(s) failed ; node scripts/check-web-backup.mjs -> 1 check(s) failed
+  Rust, 10 failing in backup::tests: a_backup_never_replaces_a_file, a_chat_that_holds_a_saved_key_is_not_written_to_a_file, a_damaged_message_is_refused_whole, a_file_from_the_browser_version_is_read, a_file_that_is_not_a_backup_is_refused_in_words, a_restore_brings_back_every_message_as_new_chats_in_the_same_order_and_changes_nothing_else, a_restore_keeps_each_chats_time_and_gives_none_where_the_file_has_none, a_time_that_is_not_one_is_refused, the_desktop_file_is_the_browser_format, what_is_written_fits_the_browser_versions_limits
+  (a_restore_that_fails_part_way_adds_nothing and the_date_in_a_file_name_cannot_point_anywhere_else pass against the stubs, as they only expect refusal.)
+  With the code but without time handling, 3 failed: the two time tests and the round trip. So the times are what they test.
+at green: node scripts/check-backup-ctl.mjs -> all 16 checks passed ; node scripts/check-web-backup.mjs -> all 65 checks passed
+gate: GATE PASSED: 128 steps ; test result: ok. 1229 passed; 0 failed; 7 ignored (full gate, Linux)   macOS CI: not run (see rule 7)
+no new crate or plugin.
+seen in the real app (debug build, Linux, virtual screen): Restore opened the file chooser; a browser file with one dated and one undated chat gave "Added 2 chats (3 messages)", History showed them under Older without a restart, used_ms was the file's time and NULL; Download wrote escanor-chats-2026-12-30.json (mode 600) and web parseBackup accepted it. Headless Chrome: the browser version restores that desktop file, and does not show the desktop box.
+files beyond the task's: web/backup.js (the browser refused a desktop file that had any card; it now drops the card and keeps only the cut mark) and web/boot.js (hides the desktop box), with their check. src-tauri/src/store.rs also has two test-only and one small helper (fail_messages_holding, set_used_ms).
+choices to know:
+- A restore keeps the desktop cards as the file has them, so a file someone else made can show a made-up card. read_evidence only opens Escanor's own analyses folder.
+- After a restore the chat list is loaded again from the database: a message that had failed to save would leave the screen.
+- Restoring the same file twice adds the chats twice (as in the browser).
+- A file with half of a two-part character (the browser can hold one) restores with a replacement mark instead of being refused.
+for A (SECURITY.md): "Settings > Chat backup writes your chats, with what their cards show (file names, test output), into a file in Downloads that only your account can read. A chat that holds a saved API key is not written. The file is not encrypted: keep it private, and restore only files you made."
+for A (README): "Chat backup: Settings can download your chats to a file and restore them, in the app and in the browser version, and a file moves between the two."
+for A: the published web page accepts a desktop file with cards only after it is deployed again (web-pages.yml is started by hand, so it is a CI run; I did not start it).
+changelog: Settings can now download your chats to a file and restore them, in the desktop app too.
+not verified: not run on a Mac (file chooser in WKWebView, any macOS question about the Downloads folder); no backup near 256 MB tried; no screen reader.
