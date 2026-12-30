@@ -5,6 +5,7 @@ mod live_cmd;
 mod navguard;
 mod api_key;
 mod api_key_cmd;
+mod backup;
 mod rea;
 mod reader;
 mod agent;
@@ -63,6 +64,8 @@ pub fn run() {
             store::load_state,
             store::create_chat,
             store::rename_chat,
+            backup::backup_chats,
+            backup::restore_chats,
             store::add_message,
             store::replace_last,
             store::set_tabs,

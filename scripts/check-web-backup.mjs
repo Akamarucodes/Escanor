@@ -118,17 +118,19 @@ check('the chats must be a list, each chat an object with a text title and a lis
   /Chat 1 is damaged: it has no list of messages/.test(refusal(file([{ title: 'T' }])) || '') &&
   /Chat 1 is damaged: its number is not a whole number/.test(refusal(oneChat({ id: '1' })) || '') &&
   parseBackup(oneChat({ id: 7 })).chats.length === 1);
-check('a message must be an object with role u or b, text, a list of text steps, and ev that is null or a cut the page saves', () =>
+check('a message must be an object with role u or b, text, a list of text steps, and ev that is null or an object', () =>
   /Message 1 of chat 1 is damaged: it is not an object/.test(refusal(file([{ title: 'T', msgs: [5] }])) || '') &&
   /Message 1 of chat 1 is damaged: its role is not u or b/.test(refusal(oneMsg({ r: 'x' })) || '') &&
   /Message 1 of chat 1 is damaged: it has no text/.test(refusal(oneMsg({ t: 5 })) || '') &&
   /Message 1 of chat 1 is damaged: its steps are not a list of text/.test(refusal(oneMsg({ steps: 'x' })) || '') &&
   /Message 1 of chat 1 is damaged: its steps are not a list of text/.test(refusal(oneMsg({ steps: [1] })) || '') &&
   /Message 1 of chat 1 is damaged: its ev field is not one this page saves/.test(refusal(oneMsg({ ev: 'x' })) || '') &&
-  /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { rows: [1] } })) || '') &&
-  /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { cut: 'weird' } })) || '') &&
-  /ev field is not one this page saves/.test(refusal(oneMsg({ ev: [] })) || ''));
-check('an ev that is a cut plus anything else is refused', () => /ev field is not one this page saves/.test(refusal(oneMsg({ ev: { cut: 'failed', rows: [1] } })) || ''));
+  /ev field is not one this page saves/.test(refusal(oneMsg({ ev: [] })) || '') &&
+  /ev field is not one this page saves/.test(refusal(oneMsg({ ev: 5 })) || ''));
+check('p231: the card of a desktop backup (tests, an analysis) is left out and only a cut mark is kept, so nothing else from the file is stored', () => {
+  const read = (ev) => parseBackup(oneMsg({ r: 'b', ev })).chats[0].msgs[0].ev;
+  return same(read({ cut: 'failed', rows: [1], tests: [{}] }), { cut: 'failed' }) && read({ rows: [1], bundle: { path: '/x' } }) === null && read({ cut: 'weird' }) === null && read({ __proto__x: 1 }) === null;
+});
 check('a message with ev missing, null, or a cut of failed or stopped is accepted; ev missing reads as null', () => {
   const read = (m) => parseBackup(file([{ title: 'T', msgs: [m] }])).chats[0].msgs[0];
   return same(read({ r: 'u', t: 'a', steps: [] }), { r: 'u', t: 'a', steps: [], ev: null }) && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'failed' } }).ev.cut === 'failed' && read({ r: 'b', t: 'a', steps: [], ev: { cut: 'stopped' } }).ev.cut === 'stopped';

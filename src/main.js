@@ -17,6 +17,7 @@ import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
 import { createAttach } from "./attach-ctl.js";
 import { createChats } from "./chats-ctl.js";
+import { createBackupController } from "./backup-ctl.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
 import { drawMessages, actionRow, openEditor, markReading } from "./msgs-ui.js";
@@ -136,6 +137,13 @@ import { followScroll } from "./follow.js";
     setStatus: setStatus,
     log: function (m, e) { console.error(m, e); },
     stopSpeech: stopSpeech
+  });
+  /* Settings > Chat backup: the logic is in backup-ctl.js, the reading and writing in backup.rs */
+  createBackupController({
+    download: $("chatBackupSave"), restore: $("chatBackupRestore"), input: $("chatBackupFile"), status: $("chatBackupStatus"),
+    invoke: function (c, a) { return T.invoke(c, a); }, busy: function () { return busy; },
+    reload: chatsCtl.load, now: function () { return new Date(); },
+    log: function (m, e) { console.error(m, e); }
   });
   function chipEl(label, done) { return chipCard(document, label, done); }
   function testResultEl(v) { return testResultCard(document, v); }

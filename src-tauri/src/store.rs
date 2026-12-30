@@ -323,6 +323,34 @@ impl Store {
         tx.commit().map_err(err)
     }
 
+    /// Adds the chats of a backup as new chats (P231). Nothing saved is changed.
+    /// One transaction: when a message cannot be saved, nothing is added. The first of the list gets the highest id, because the newest is shown first.
+    pub fn add_chats(&self, chats: &[StoredChat]) -> R<()> {
+        let tx = self.conn.unchecked_transaction().map_err(err)?;
+        for chat in chats.iter().rev() {
+            let id = self.create_chat(&chat.title)?;
+            for msg in &chat.msgs {
+                self.add_message(id, msg)?;
+            }
+            // The database stamps the chat with "now" for each message (P234); a restored chat keeps the file's time, or none.
+            self.set_used_ms(id, chat.at)?;
+        }
+        tx.commit().map_err(err)
+    }
+
+    /// Sets when a chat was last written in (P234), or that no time is known.
+    pub fn set_used_ms(&self, id: i64, at: Option<i64>) -> R<()> {
+        self.conn.execute("UPDATE chats SET used_ms = ?1 WHERE id = ?2", params![at, id]).map(|_| ()).map_err(err)
+    }
+
+    /// Tests only: from now on a message holding `text` cannot be saved.
+    #[cfg(test)]
+    pub fn fail_messages_holding(&self, text: &str) {
+        self.conn
+            .execute_batch(&format!("CREATE TRIGGER fail_msg BEFORE INSERT ON messages WHEN instr(NEW.text, '{text}') > 0 BEGIN SELECT RAISE(ABORT, 'no'); END;"))
+            .unwrap();
+    }
+
     /// Deletes one chat with all its messages and removes it from the saved open tabs.
     /// Returns false (and changes nothing) when no chat has this id. Facts and analyses are never touched.
     /// One transaction: when any step fails, the chat, its messages and the tabs all stay as they were, so the error is true.

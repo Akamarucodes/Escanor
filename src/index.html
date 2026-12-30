@@ -93,6 +93,13 @@
     <div class="setupbox" id="setupBox"></div>
     <h3>Activity</h3>
     <div id="actionLog"></div>
+    <h3>Chat backup</h3>
+    <div class="keypanel" id="chatBackupBox">
+      <div class="kp-row"><button type="button" class="kp-save" id="chatBackupSave">Download chats</button><button type="button" class="kp-remove" id="chatBackupRestore">Restore chats</button></div>
+      <input id="chatBackupFile" type="file" accept=".json,application/json" hidden aria-label="Backup file to restore">
+      <div class="kp-hint" id="chatBackupStatus" role="status"></div>
+      <div class="kp-hint">Download puts your chats into a file in the Downloads folder, the same kind the browser version makes. Restore adds the chats of such a file and removes nothing. Saved analyses, settings and API keys are not in it.</div>
+    </div>
   </div>
 </div>
   </body>
