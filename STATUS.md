@@ -899,3 +899,21 @@ files beyond the task's: src/styles.css and the button in src/chats-ctl.js (for 
 choice to know: the desktop window's smallest width is 900 px, so (2) shows in the browser version only. The tooltip still says "Double-click to rename".
 changelog: In the browser version you can now rename a chat on a phone, and a rename from a second tab no longer makes a second chat.
 not verified: not on a real phone; no screen reader; not on a Mac.
+
+## p236 READY
+branch: p236-history-review (from origin/main 78176a3)   tip: 1489b88574bbf16356890f7c85a5f8b8890206e1
+red: 853bae9387c07b72d4580e370e74c4047e5de302    green: 1489b88574bbf16356890f7c85a5f8b8890206e1
+at red:   node scripts/check-follow.mjs -> 1 check(s) failed ; node scripts/check-chats-ctl.mjs -> 3 check(s) failed
+at green: node scripts/check-follow.mjs -> all 13 checks passed ; node scripts/check-chats-ctl.mjs -> all 168 checks passed
+gate: GATE PASSED: 125 steps (node scripts/check-all.mjs --js-only; no Rust changed)   macOS CI: not run (see rule 7)
+findings (all three in A's p234/p235, fixed):
+ 1. A line saved by Live took a reader who had scrolled up back to the end.
+ 2. A Retry that failed (old answer put back) moved an old chat under "Today" on screen, while the saved time stayed old.
+ 3. After midnight the headings stayed as they were when the window was used again.
+checked on the real web page (headless Chrome), main against this branch: (1) scroll position 5527 -> 6841 on main, 5527 -> 5527 here; (2) "Older" -> "Today" on main, stays "Older" here; (3) headings redrawn on a focus event with the page clock moved 36 h (this branch).
+also tried, no fault found: following a streamed reply (5 cases); by reading the code, row x / rename / delete / search act by chat id.
+left as is: deleting the last open tab opens the newest-made chat, not the top one of History; a chat from a restored file with a time in the future stays under "Today".
+also changed: the renderMsgs line in scripts/check-msgs-wiring.mjs (the scroll is now conditional).
+overlap: p233 also changes src/chats-ctl.js, p231b also changes src/main.js.
+changelog: History: a failed Retry no longer moves a chat to Today, headings catch up after midnight, and Live lines no longer pull the chat to the end while you read above.
+not verified: the desktop app on a Mac; a real Live conversation (the browser test added the lines through liveChat.add with a temporary hook in the built copy only); two tabs; a real clock change.
