@@ -105,6 +105,7 @@
     "check:attach": "node scripts/check-attach.mjs",
     "check:attach-ctl": "node scripts/check-attach-ctl.mjs",
     "check:attach-wiring": "node scripts/check-attach-wiring.mjs",
+    "check:drafts": "node scripts/check-drafts.mjs",
     "check:map-ctl": "node scripts/check-map-ctl.mjs",
     "check:map-wiring": "node scripts/check-map-wiring.mjs",
     "check:approval-ctl": "node scripts/check-approval-ctl.mjs",

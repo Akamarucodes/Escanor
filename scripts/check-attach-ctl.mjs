@@ -286,6 +286,32 @@ await check('a picture pasted while an answer is being made is not added, and th
   const s = setup({ busy: true }); s.paste([pictureFile('image.png')]); await settle(); return s.ctl.list().length === 0 && /after this answer/i.test(s.note() || '');
 });
 
+// ---- each chat keeps its own files (P244) ----
+await check('files chosen in one chat are not in another, and are there again on return', async () => {
+  const s = setup(); s.ctl.switchTo(1); s.pick([A()]); await settle(); s.ctl.switchTo(2);
+  const away = [s.chips(), s.ctl.list().length, s.tray.hidden]; s.pick([B()]); await settle(); const two = s.names(); s.ctl.switchTo(1);
+  return same(away, [[], 0, true]) && same(two, ['b.txt']) && same(s.chips(), ['a.txt · 5 chars×']) && s.tray.hidden === false;
+});
+await check('the chat that is first shown keeps what was chosen before', async () => { const s = setup(); s.pick([A()]); await settle(); s.ctl.switchTo(1); return same(s.names(), ['a.txt']); });
+await check('a file still being read when the chat changes lands in the chat where it was chosen, and the other chat can send', async () => {
+  const s = setup(); const x = slowFile('x.txt', 'xx'); s.ctl.switchTo(1); s.pick([x]); await settle(); s.ctl.switchTo(2);
+  const away = [s.ctl.loading(), s.ctl.ready(), s.note()]; x.release(); await settle(); const two = s.names(); s.ctl.switchTo(1);
+  return same(away, [false, true, null]) && same(two, []) && same(s.names(), ['x.txt']) && s.ctl.ready() === true;
+});
+await check('returning to a chat whose file is still being read says so', async () => {
+  const s = setup(); const x = slowFile('x.txt', 'xx'); s.ctl.switchTo(1); s.pick([x]); await settle(); s.ctl.switchTo(2); s.ctl.switchTo(1);
+  return s.ctl.loading() === true && /reading/i.test(s.note() || '');
+});
+await check('a problem found while away is told on return, once', async () => {
+  const s = setup(); const x = slowFile('x.txt', 'xx'); s.ctl.switchTo(1); s.pick([x, textFile('e.txt', '', 0)]); await settle(); s.ctl.switchTo(2);
+  x.release(); await settle(); const away = s.note(); s.ctl.switchTo(1); const back = s.note(); s.ctl.switchTo(2); s.ctl.switchTo(1);
+  return away === null && /e\.txt is empty/.test(back || '') && s.note() === null;
+});
+await check('take() hands over only the files of the chat on screen', async () => {
+  const s = setup(); s.ctl.switchTo(1); s.pick([A()]); await settle(); s.ctl.switchTo(2); s.pick([B()]); await settle();
+  const got = s.ctl.take().map((a) => a.name); s.ctl.switchTo(1); return same(got, ['b.txt']) && same(s.names(), ['a.txt']);
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
