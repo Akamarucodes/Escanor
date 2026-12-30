@@ -20,6 +20,7 @@ If you find a security problem, please do not post the details in a public issue
 - **The run-tests card lists what will run.** The run-tests card lists every `*.test.js` file in the chat's folder with its size, and the run starts only those files; Node's own file discovery is not used. With no test file, or a test file whose path has a pattern character such as `*` or `[` (Node would read it as a pattern and could run other files), the call is refused before you are asked.
 - **The window asks the web for nothing of its own.** The interface fonts ship inside the app, and a content-security policy allows only the app's own files, `data:` and `blob:` images and Tauri's IPC. Model requests, REA downloads and voice downloads are made by the app itself and are listed in the README under "What leaves your Mac".
 - **Saved data stays on your Mac.** Chats (with the shrunk copy of each picture you attach), facts and the activity log are stored in a local database. The newest picture in a chat is sent again with each later message in that chat, also after a restart, to a model that can read pictures. What you delete is overwritten in the database file; copies made before, such as Time Machine backups, are not touched. The app sends your messages (and any file or picture you attach) to the model provider you chose, using your own key. After the first reply of a new chat, one more request sends the first 400 characters of your first message to the same provider to get a title. The name you can type in Settings for the opening line is kept in the window's local storage and is not sent.
+- **Chat backup.** Settings > Chat backup writes your chats, with what their cards show (file names, test output), into a file in Downloads that only your account can read. A chat that holds a saved API key is not written. Restoring adds chats and removes none.
 
 ## Known limits
 
@@ -44,6 +45,7 @@ These are real gaps in the current version. They are listed so you can decide wh
 - **The download is universal, but the Intel half is untested.** The release disk image contains Apple Silicon and Intel binaries, but the Intel half has not been run on an Intel Mac.
 - **Claude and OpenAI have not been tried with a live paid key.** The provider entries are present, but their end-to-end chat behavior still needs a real paid-key check.
 - **Tool results go to the model as they are.** Text read from a folder you analyze is passed to the model and could contain instructions aimed at it. The Allow card is the control, so read each one.
+- **A backup file is not encrypted.** Keep it private, and restore only files you made: a file from someone else can show made-up replies and cards. A key you have removed from Settings is not recognised, so look through a backup before you share it.
 
 ## Web version
 

@@ -6,9 +6,14 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
-- Drop files on the window to attach them, or paste a screenshot into the message box. The limits are the same as for the paperclip.
+- Drop files on the window to attach them, or paste a screenshot into the message box. The limits are the same as for the paperclip (e2f992e).
+- **Settings > Chat backup** in the desktop app: download your chats to a file in Downloads and restore them. It is the same file the browser version makes, so chats can move between the two; the browser version leaves out the cards of test results and analyses, and needs the web page published again to read a desktop file that has them (e596fbc).
 - A **Copy** button on every code block. Characters that cannot be seen are marked on screen, and Copy takes the code as it is (67743d2).
 - History is grouped by day: Today, Yesterday, Previous 7 days, Previous 30 days and Older, with the chat you used last first. Chats from before this update show under Older until you write in them, because no time was saved for them. The database moves to version 6, so an earlier app will not open it without the backup made at install (4d36d69).
+
+### Changed
+
+- A long chat answers faster: a new message no longer redraws all the others (929a623).
 
 ### Fixed
 
