@@ -229,7 +229,7 @@ function editing() {
 check('P196: redrawn with keepEditor, the edit box stays where it is, with its text, and is never taken off the page', () => {
   const g = editing(); g.msgs.push({ r: 'u', t: 'said' }, { r: 'b', t: 'heard', steps: [] }); g.redraw({ keepEditor: true }); g.redraw({ keepEditor: true });
   return g.box.children.length === 6 && g.box.children[2] === g.bubble && g.input.value === 'half typed' && !g.box.removed.includes(g.bubble)
-    && [0, 1, 3, 4, 5].map((i) => g.box.children[i].textContent).join('|') === 'q1|a1|a2|said|heard';
+    && [0, 1, 3, 4, 5].map((i) => g.box.children[i].textContent).join('|') === 'q1|MD:a1|MD:a2|said|heard'; /* the replies drawn before are kept (P232), the two new lines are written now */
 });
 check('P196: any other redraw closes the box, and so does a redraw after its question was replaced', () => {
   const a = editing(); a.redraw({}); const b = editing(); b.msgs.splice(2, 2, { r: 'u', t: 'new q' }); b.redraw({ keepEditor: true });
@@ -354,6 +354,96 @@ check('P202: a press hands over the reply box the buttons belong to, for the voi
   const row = r.box.children[1], box = r.box.children[0]; row.previousElementSibling = box; const b = readIn(row); b.parentNode = row;
   b.listeners.click();
   return got.asked[0][1] === box;
+});
+
+// ---- P232: a redraw keeps what has not changed, so that adding one message does not build and lay out every other one again
+// one list element that is drawn into again and again; `made` counts the answers written, `b` and `r` are the bubbles and the rows of buttons
+function page() {
+  const box = node('div'), made = [];
+  const base = { chipEl: (s) => { const n = node('div'); n.className = 'card-chip'; return n; }, testResultEl: () => node('div'), evidenceEl: () => node('div'),
+    renderMarkdown: (p, text) => { made.push(text); p.textContent = 'MD:' + text; } };
+  const tools = { copy: () => Promise.resolve(true), retry() {}, edit() {} };
+  const clickable = { createElement: (tag) => listen(node(tag)) };
+  const paint = (msgs, over = {}) => { m.drawMessages({ doc: clickable, box, msgs, tools, ...base, ...over }); return [...box.children]; };
+  const bubbles = () => box.children.filter((c) => /^msg /.test(c.className));
+  const rowAfter = (i) => { const at = box.children.indexOf(bubbles()[i]), next = box.children[at + 1]; return next && /^msg-tools/.test(next.className) ? next : null; };
+  return { box, made, paint, bubbles, rowAfter, tools };
+}
+const talk = () => [q('one'), a('two'), q('three'), a('four')];
+
+check('P232: one more message leaves the elements of the others in place and writes only the new answer', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const before = g.bubbles(); g.made.length = 0;
+  msgs.push(q('five'), a('six')); g.paint(msgs); const after = g.bubbles();
+  return after.length === 6 && before.every((el, i) => after[i] === el) && g.made.join() === 'six' && after[5].textContent === 'MD:six';
+});
+check('P232: an element that stays is not taken off the list or put in again', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const first = g.bubbles()[0]; let moved = 0;
+  const insert = g.box.insertBefore, append = g.box.appendChild;
+  g.box.insertBefore = (c, at) => { if (c === first) moved++; return insert(c, at); };
+  g.box.appendChild = (c) => { if (c === first) moved++; return append(c); };
+  msgs.push(q('five')); g.paint(msgs);
+  return moved === 0 && !g.box.removed.includes(first);
+});
+check('P232: the row of buttons of a message whose buttons did not change stays too', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const row = g.rowAfter(0);
+  msgs.push(q('five')); g.paint(msgs);
+  return !!row && g.rowAfter(0) === row;
+});
+check('P232: a new question takes Retry and Edit message from the one before and gives the reply before it its row', () => {
+  const g = page(), msgs = talk(), actions = { retry() {}, edit() {} };
+  g.paint(msgs, { actions }); const was = labels(g.rowAfter(2)), none = g.rowAfter(3);
+  msgs.push(q('five')); g.paint(msgs, { actions });
+  return was === 'Retry,Edit message,Copy' && none === null && labels(g.rowAfter(2)) === 'Copy' && labels(g.rowAfter(3)) === 'Copy' && labels(g.rowAfter(4)) === 'Retry,Edit message,Copy'
+    && g.box.children.filter((c) => c.className === 'msg-actions').length === 1 && g.box.children[g.box.children.length - 1].className === 'msg-actions';
+});
+check('P232: a second reply to the last question takes its Retry away', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); msgs.push(a('again')); g.paint(msgs);
+  return labels(g.rowAfter(2)) === 'Edit message,Copy';
+});
+check('P232: a message that was replaced is drawn again, and what follows a removed one goes', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const before = g.bubbles(); g.made.length = 0;
+  msgs.splice(2, 2, q('asked again')); g.paint(msgs); const after = g.bubbles();
+  return after.length === 3 && after[0] === before[0] && after[1] === before[1] && after[2] !== before[2] && after[2].textContent === 'asked again' && g.made.length === 0
+    && !g.box.children.includes(before[3]) && g.box.children.length === 6;
+});
+check('P232: a message changed in place is drawn again: its text, steps, card and pictures each count', () => {
+  const g = page(), msgs = [q('one'), a('two')]; g.paint(msgs);
+  const changed = (change, i) => { const old = g.bubbles()[i]; change(); g.paint(msgs); return g.bubbles()[i] !== old; };
+  return changed(() => { msgs[1].t = 'other'; }, 1) && changed(() => { msgs[1].steps = ['s']; }, 1) && changed(() => { msgs[1].ev = { cut: 'failed' }; }, 1)
+    && changed(() => { msgs[0].imgs = [{ name: 'a.png', dataUrl: 'u' }]; }, 0) && !changed(() => {}, 0) && !changed(() => {}, 1);
+});
+check('P232: another chat replaces everything, also what other code put on the list', () => {
+  const g = page(); g.paint(talk()); const old = [...g.box.children];
+  g.box.appendChild(node('streaming-reply'));
+  const now = g.paint([q('other'), a('chat')]);
+  return now.length === 4 && now.every((el) => !old.includes(el)) && !now.some((el) => el.tag === 'streaming-reply');
+});
+check('P232: what other code put on the list goes, also when the messages stay', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const reply = node('div'); reply.className = 'msg bot'; g.box.appendChild(reply);
+  return !g.paint(msgs).includes(reply) && g.bubbles().length === 4;
+});
+check('P232: a row that stays shows which reply is being read now', () => {
+  const got = reader(), g = page(), msgs = talk(), tools = { ...g.tools, read: got.read, reading: () => got.reading };
+  g.paint(msgs, { tools }); const b = readIn(g.rowAfter(1)); const off = b.getAttribute('aria-pressed');
+  got.reading = msgs[1]; g.paint(msgs, { tools });
+  return off === 'false' && readIn(g.rowAfter(1)) === b && b.getAttribute('aria-pressed') === 'true' && b.title === 'Stop reading';
+});
+check('P232: a row is made again when it is to call other functions', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const row = g.rowAfter(0);
+  g.paint(msgs, { tools: { ...g.tools } });
+  return g.rowAfter(0) !== row;
+});
+check('P232: a question that was open in the edit box is drawn again when the box is closed', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const bubble = g.bubbles()[2];
+  bubble.editing = msgs[2]; bubble.textContent = ''; bubble.appendChild(node('textarea'));
+  g.paint(msgs);
+  return g.bubbles()[2] !== bubble && g.bubbles()[2].textContent === 'three';
+});
+check('P232: a line added around an open edit box leaves the box and the other messages in place', () => {
+  const g = page(), msgs = talk(); g.paint(msgs); const before = g.bubbles(), box = before[2];
+  box.editing = msgs[2]; box.textContent = ''; box.appendChild(node('textarea'));
+  msgs.push(q('said aloud')); g.made.length = 0; g.paint(msgs, { keepEditor: true }); const after = g.bubbles();
+  return after.length === 5 && before.every((el, i) => after[i] === el) && !g.box.removed.includes(box) && box.children[0].tag === 'textarea' && g.made.length === 0;
 });
 
 const css = (await import('node:fs')).readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8');

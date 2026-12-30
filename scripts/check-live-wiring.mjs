@@ -41,6 +41,8 @@ function node(tag) {
   const n = { tag, className: '', children: [], own: '',
     get textContent() { return n.own; }, set textContent(v) { n.own = String(v); n.children = []; },
     appendChild(c) { n.children.push(c); return c; }, setAttribute() {}, addEventListener() {},
+    removeChild(c) { n.children = n.children.filter((x) => x !== c); return c; },
+    insertBefore(c, at) { const i = n.children.indexOf(at); if (i < 0) n.children.push(c); else n.children.splice(i, 0, c); return c; },
     querySelector(sel) { for (const c of n.children) { if ('.' + c.className === sel) return c; const found = c.querySelector(sel); if (found) return found; } return null; } };
   return n;
 }
