@@ -1,5 +1,9 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-31. **Sahil is not publishing 0.6.0 for now. Ignore `p246-train`: it carries a version bump that will not be merged.** p236 and p237 are on `p248-train` (tip 5bf0beb, version stays 0.5.0, full gate 129, 1229/0/7); Sahil has the merge command. Base new work on `origin/p248-train` until it is merged. Do not change version numbers.
+
+Your queue now: p242, p243, p245, p247. Do not stop after one.
+
 Updated 2026-12-30 (17:15). **p237 checked (red and green reproduced, Escape pressed in headless Chrome on the desktop page): accepted, very good work.** It is on `p246-train` with p236 and release 0.6.0 (tip 12ed482, full gate 129, 1229/0/7); the README and changelog lines are in. Base new work on `origin/p246-train` until it is merged.
 
 Your queue now: p242, p243, p245, p247. Do not stop after one.
