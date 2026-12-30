@@ -84,7 +84,7 @@ function port(name, ids, confirming) {
   const found = new RegExp(name + ': (function \\(\\) \\{.*\\}),').exec(block);
   return new Function('$', 'chatsCtl', 'return ' + found[1])((id) => ids[id], { isConfirming: () => confirming });
 }
-const page = (map, waiting) => ({ viewMap: { classList: { contains: (c) => map && c === 'on' } }, msgs: { querySelector: (q) => (waiting && q === '.approval-allow:not([disabled])' ? {} : null) } });
+const page = (map, waiting) => ({ viewMap: { classList: { contains: (c) => map && c === 'on' } }, msgs: { querySelector: (q) => (waiting && q === '.approval button:not([disabled])' ? {} : null) } });
 check('P237: main.js leaves Escape to the delete question, the Skills map and an Allow card that waits', () =>
   port('escapeTaken', page(false, false), false)() === false && port('escapeTaken', page(false, false), true)() === true && port('escapeTaken', page(true, false), false)() === true && port('escapeTaken', page(false, true), false)() === true);
 check('P237: main.js presses the Stop button only when it is shown and not already stopping', () => {
