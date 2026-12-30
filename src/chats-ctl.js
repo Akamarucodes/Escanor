@@ -135,7 +135,11 @@ export function createChats(o) {
     var d = o.doc.createElement("button"); d.type = "button"; d.className = "hist-del"; d.textContent = "×";
     d.setAttribute("aria-label", "Delete " + c.title);
     d.addEventListener("click", function (ev) { ev.stopPropagation(); if (o.busy()) return; confirming = c.id; renderRail(); focusRow(shown().indexOf(c), "no"); });
-    li.chatId = c.id; li.appendChild(b); li.appendChild(d);
+    /* P233: in a narrow window the first tap closes the sidebar, so a second click cannot be made: this button renames there (styles.css shows it only then) */
+    var r = o.doc.createElement("button"); r.type = "button"; r.className = "hist-ren"; r.textContent = "✎";
+    r.setAttribute("aria-label", "Rename " + c.title);
+    r.addEventListener("click", function (ev) { ev.stopPropagation(); startRename(c.id); });
+    li.chatId = c.id; li.appendChild(b); li.appendChild(d); li.appendChild(r);
   }
 
   /* P224: the name box of a row. Enter or leaving it saves, Escape does not. */
@@ -169,14 +173,14 @@ export function createChats(o) {
     if (save && typed !== opened && name && name !== c.title && byId(c.id) === c) {
       c.title = name; delete c.ask;
       retitle(o.tabbar.querySelectorAll(".tab"), c);
-      saveTitle(c);
+      saveTitle(c, true);
     }
     li.textContent = ""; fillRow(li, c);
     if (byKey && li.children[0].focus) li.children[0].focus();
   }
 
-  /* the two buttons of a row: the chat and its x, or Delete and Cancel while it asks */
-  function rowButtons(li) { return li.children[0].className === "hist-confirm" ? [li.children[0].children[1], li.children[0].children[2]] : [li.children[0], li.children[1]]; }
+  /* the buttons of a row: the chat, its x and its rename button, or Delete and Cancel while it asks */
+  function rowButtons(li) { return li.children[0].className === "hist-confirm" ? [li.children[0].children[1], li.children[0].children[2]] : [li.children[0], li.children[1], li.children[2]]; }
 
   /* P215: called when messages were added or taken back. The list is drawn again only when it would look different: other chats match the search, the chat
      written in moves up (P234), or a heading changed (the day turned over). The keyboard cursor stays on the button it was on, or goes to the search box
@@ -284,7 +288,13 @@ export function createChats(o) {
     clearSearch(); persistTabs(); o.setView("chat"); o.renderMessages(); o.focusInput();
   }
 
-  function saveTitle(c) { o.invoke("rename_chat", { id: c.id, title: c.title }).catch(function (e) { o.log("rename_chat failed", e); }); }
+  /* byHand (P233): the person typed this name. The browser version then renames that very chat; a name the app made itself stays with what this tab
+     has seen (web/shim.js). The desktop app takes no notice of it. */
+  function saveTitle(c, byHand) {
+    var args = { id: c.id, title: c.title };
+    if (byHand) args.byHand = true;
+    o.invoke("rename_chat", args).catch(function (e) { o.log("rename_chat failed", e); });
+  }
 
   /* the first message that says something names a chat (title.js draftTitle); polishTitle may improve the name later. A greeting only gives "Short chat" (P223). */
   function autoTitle(c, text) {
@@ -324,6 +334,7 @@ export function createChats(o) {
       var name = item.children[0], button = item.children[1];
       name.textContent = c.title;
       button.setAttribute("aria-label", button.getAttribute("aria-label").split(" ")[0] + " " + c.title);
+      if (item.children[2]) item.children[2].setAttribute("aria-label", "Rename " + c.title); /* a history row; a tab has two parts */
     });
   }
 
