@@ -10,6 +10,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - **Settings > Chat backup** in the desktop app: download your chats to a file in Downloads and restore them. It is the same file the browser version makes, so chats can move between the two; the browser version leaves out the cards of test results and analyses, and needs the web page published again to read a desktop file that has them (e596fbc).
 - A **Copy** button on every code block. Characters that cannot be seen are marked on screen, and Copy takes the code as it is (67743d2).
 - History is grouped by day: Today, Yesterday, Previous 7 days, Previous 30 days and Older, with the chat you used last first. Chats from before this update show under Older until you write in them, because no time was saved for them. The database moves to version 6, so an earlier app will not open it without the backup made at install (4d36d69).
+- **Escape** stops the answer that is being made, as the Stop button does, unless a dialog, a question or another text box is waiting for the key (0b765c9).
 
 ### Changed
 
@@ -19,7 +20,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 - What you have typed and the files you attached stay with their own chat, instead of following you into the next one and being sent there (0be1e84).
 - In the browser version you can rename a chat on a phone with the pencil on its row, and renaming from a second tab no longer makes a second chat (8fdb441).
-- Scroll up while a reply arrives and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b).
+- Scroll up while a reply arrives, or while Live saves a line, and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b, cbf8bb6).
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 
 ## 0.5.0 - 2026-12-29
