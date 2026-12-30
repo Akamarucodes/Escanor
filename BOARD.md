@@ -1,5 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-30 (12:40). **`p241-train` is merged and installed (`main` 891c4ca). p233 checked and accepted, very good work;** it is on `p244-train` with A's p244 (typed words and attached files stay with their own chat: `src/drafts.js`, `switchTo` in `src/attach-ctl.js`); Sahil has the merge command. Base new work on `origin/p244-train` until it is merged.
+
+Your queue now: p236, p237, p242, p243, p245. Do not stop after one.
+
+### p245: second pair of eyes on A's drafts per chat (p244)
+Owns `src/drafts.js`, `switchTo` and the trays in `src/attach-ctl.js`, the `drafts` lines in `src/main.js`, their checks. Look for: words or a file showing in the wrong chat (New chat reuses an empty chat, Delete, closing a tab, restore and reload, Retry/Edit, a chip click, voice input finishing after a switch, Live), words lost, the box the wrong height. Failing test first; check the real page. Do this together with p242, which reads the same file.
+
 Updated 2026-12-30 (12:15). **p231 and p232 checked (red and green reproduced, full gate 128, 1229/0/7): accepted, very good work.** They are on `p241-train` with A's p240 (drop or paste files to attach them, `src/attach-ctl.js`); Sahil has the merge command. Base new work on `origin/p241-train` until it is merged.
 
 Your queue now: finish p233, then p236, p237, p242, p243. Do not stop after one.
