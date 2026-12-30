@@ -415,7 +415,10 @@ import { followScroll } from "./follow.js";
     search: function () {
       if (railIsNarrow()) $("app").classList.add("open"); else if ($("app").classList.contains("rail-collapsed")) toggleRail($("app"), $("brandToggle"), railStorage(), false);
       $("histSearch").focus();
-    }
+    },
+    /* P237: what Escape is meant for before it is meant for Stop: a delete question, the Skills map, an Allow card nobody has answered */
+    escapeTaken: function () { return chatsCtl.isConfirming() || $("viewMap").classList.contains("on") || !!$("msgs").querySelector(".approval button:not([disabled])"); },
+    stop: function () { var b = $("stop"); if (b.hidden || b.disabled) return false; b.click(); return true; },
   });
   $("navChat").addEventListener("click", function () { setView("chat"); $("app").classList.remove("open"); });
   $("navMap").addEventListener("click", function () { setView("map"); $("app").classList.remove("open"); });
