@@ -16,6 +16,7 @@ import { armReveal } from "./reveal.js";
 import { applyRail, readCollapsed, toggleRail } from "./rail.js";
 import { loadImage } from "./image.js";
 import { createAttach } from "./attach-ctl.js";
+import { createDrafts } from "./drafts.js";
 import { createChats } from "./chats-ctl.js";
 import { createBackupController } from "./backup-ctl.js";
 import { createRun } from "./run-ctl.js";
@@ -161,6 +162,7 @@ import { followScroll } from "./follow.js";
   function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
     drawMessages({ doc: document, box: box, msgs: c.msgs, chipEl: chipEl, testResultEl: testResultEl, evidenceEl: evidenceEl, renderMarkdown: renderMarkdown, actions: busy ? null : msgActions, keepEditor: keepEditor === true, tools: msgTools });
+    drafts.show(c.id);
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     $("scroll").scrollTop = $("scroll").scrollHeight;
     if (!c.msgs.length) welcome.show(c.id);
@@ -267,6 +269,12 @@ import { followScroll } from "./follow.js";
     rename: function (f, name) { return new File([f], name, { type: f.type }); },
     later: function (fn, ms) { return setTimeout(fn, ms); }, cancel: function (id) { clearTimeout(id); }
   });
+  /* Each chat keeps its own typed words and chosen files (P244) */
+  function sizeInput() {
+    var i = $("input"); i.style.height = "auto";
+    if (i.value && i.scrollHeight) i.style.height = Math.min(i.scrollHeight, 140) + "px"; /* the hidden chat view measures 0 */
+  }
+  var drafts = createDrafts({ input: $("input"), attach: attachCtl, resize: sizeInput });
   /* Retry and Edit message (P181): the rules are in send-ctl.js, the buttons and the edit box in msgs-ui.js */
   var msgActions = { retry: function () { sender.retry(); toBox(); }, edit: editLast };
   /* Copy under a message (P199): false when the clipboard refuses, so the button does not show that it copied */

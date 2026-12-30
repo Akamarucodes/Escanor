@@ -6,6 +6,7 @@
    readAttachment, a picture through loadImage), checked against the limits of attach.js and shown in the tray as a chip with a
    remove button (and a thumbnail for a picture); a file that cannot be used, or that is not UTF-8, gets a note under the chips. send() on the page asks
    ready(), takes the files with take() and the tray empties.
+   Each chat has its own tray (P244): switchTo(id) shows the files of that chat, and a file still being read lands in the chat where it was chosen.
    A message is not sent while a chosen file is still being read: ready() says false and the tray says so (before, the file was left out of
    that message and then rode along with the NEXT one). The reading lock is always released, also when a file fails in an unexpected way.
    Everything it needs comes in as an argument:
@@ -18,7 +19,7 @@
      blocked()    true while a dialog is open over the app (a drop then does nothing); show() brings the chat into view
      rename(file, name)  the file under another name (every pasted screenshot is called image.png)
      later(fn, ms), cancel(id)  timers
-   It returns list() (a copy of the chosen files), take() (hands them over and empties the tray), ready() and loading(). */
+   It returns list() (a copy of the chosen files), take() (hands them over and empties the tray), ready(), loading() and switchTo(id). */
 
 import { readAttachment, addPending, chipText, ACCEPT } from "./attach.js";
 
@@ -30,33 +31,35 @@ var HINT_MS = 700, NOTE_MS = 4000;
 var PICTURE_ENDINGS = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
 
 export function createAttach(o) {
-  var pending = [], reading = 0, notes = [], shownNote = "";
+  /* one tray per chat: the chosen files, how many picks are being read, their problems, and the problems not yet seen */
+  function newTray() { return { list: [], reading: 0, notes: [], unseen: "" }; }
+  var here = newTray(), trays = new Map(), chat = null, shownNote = "";
   var inside = false, hintTimer = null, noteTimer = null, pasted = 0;
 
   /* the note is the one asked for; while a file is being read and none is asked for, the "Reading" note */
   function render(note) {
-    var tray = o.tray; tray.textContent = "";
-    pending.forEach(function (a) {
+    var tray = o.tray, mine = here; tray.textContent = "";
+    mine.list.forEach(function (a) {
       var chip = o.doc.createElement("span"); chip.className = "att-chip";
       if (a.kind === "image") { var th = o.doc.createElement("img"); th.className = "att-thumb"; th.alt = ""; th.src = a.dataUrl; chip.appendChild(th); }
       var lab = o.doc.createElement("span"); lab.textContent = chipText(a); chip.appendChild(lab);
       var x = o.doc.createElement("button"); x.type = "button"; x.className = "att-x"; x.textContent = "×"; x.setAttribute("aria-label", "Remove " + a.name);
-      x.addEventListener("click", function () { pending = pending.filter(function (p) { return p !== a; }); render(); o.focusInput(); });
+      x.addEventListener("click", function () { mine.list = mine.list.filter(function (p) { return p !== a; }); render(); o.focusInput(); });
       chip.appendChild(x); tray.appendChild(chip);
     });
-    var shown = note || (reading ? READING : "");
+    var shown = note || (mine.reading ? READING : "");
     shownNote = shown;
     if (shown) { var n = o.doc.createElement("div"); n.className = "attach-note"; n.textContent = shown; tray.appendChild(n); }
-    tray.hidden = !pending.length && !shown;
+    tray.hidden = !mine.list.length && !shown;
   }
 
-  function readOne(file) {
+  function readOne(file, into) {
     return readAttachment(file, function (f) { return f.text(); }, o.loadImage).then(function (r) {
-      if (!r.ok) { notes.push(r.error); return; }
-      var added = addPending(pending, r.att);
-      if (added.error) { notes.push(added.error); return; }
-      pending = added.list;
-      if (r.att.unreadable) notes.push(r.att.name + " has characters that could not be read. If they matter, save it as UTF-8 and attach it again.");
+      if (!r.ok) { into.notes.push(r.error); return; }
+      var added = addPending(into.list, r.att);
+      if (added.error) { into.notes.push(added.error); return; }
+      into.list = added.list;
+      if (r.att.unreadable) into.notes.push(r.att.name + " has characters that could not be read. If they matter, save it as UTF-8 and attach it again.");
     });
   }
 
@@ -68,16 +71,30 @@ export function createAttach(o) {
 
   function add(files) {
     if (!files.length) return;
-    if (!reading) notes = [];
-    reading++; render();
-    function finish() { reading--; render(reading ? "" : notes.join(" ")); }
+    var into = here;
+    if (!into.reading) into.notes = [];
+    into.reading++; render();
+    function finish() {
+      into.reading--;
+      var said = into.reading ? "" : into.notes.join(" ");
+      if (into === here) render(said); else if (said) into.unseen = said;
+    }
     files.reduce(function (chain, file) {
-      return chain.then(function () { return readOne(file); });
+      return chain.then(function () { return readOne(file, into); });
     }, Promise.resolve()).then(finish, function (e) {
       o.log("reading the attached files failed", e);
-      notes.push("Could not read the files.");
+      into.notes.push("Could not read the files.");
       finish();
     });
+  }
+
+  function switchTo(id) {
+    if (id === chat) return;
+    if (chat !== null) { trays.set(chat, here); here = trays.get(id) || newTray(); }
+    chat = id;
+    var said = here.unseen;
+    here.unseen = "";
+    render(said);
   }
 
   function hasFiles(data) { return !!data && Array.prototype.indexOf.call(data.types || [], "Files") >= 0; }
@@ -139,9 +156,10 @@ export function createAttach(o) {
   o.fileInput.addEventListener("change", onPick);
 
   return {
-    list: function () { return pending.slice(); },
-    take: function () { var out = pending; pending = []; render(); return out; },
-    ready: function () { if (!reading) return true; render(STILL_READING); return false; },
-    loading: function () { return reading > 0; }
+    list: function () { return here.list.slice(); },
+    take: function () { var out = here.list; here.list = []; render(); return out; },
+    ready: function () { if (!here.reading) return true; render(STILL_READING); return false; },
+    loading: function () { return here.reading > 0; },
+    switchTo: switchTo
   };
 }

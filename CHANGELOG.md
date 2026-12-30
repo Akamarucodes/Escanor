@@ -17,6 +17,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- What you have typed and the files you attached stay with their own chat, instead of following you into the next one and being sent there.
 - Scroll up while a reply arrives and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b).
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 

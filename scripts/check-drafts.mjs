@@ -27,7 +27,7 @@ check('the files are switched with the words, once for each change of chat', () 
 const main = readFileSync('src/main.js', 'utf8');
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
 check('main.js builds it from the message box and the attach controller', () => /import \{ createDrafts \} from "\.\/drafts\.js";/.test(main) && /var drafts = createDrafts\(\{ input: \$\("input"\), attach: attachCtl, resize: sizeInput \}\);/.test(main));
-check('main.js tells it which chat is on screen where the messages are drawn', () => /function renderMsgs\(keepEditor\) \{\s*var c = chatsCtl\.current\(\), box = \$\("msgs"\);\s*drafts\.show\(c\.id\);/.test(main));
+check('main.js tells it which chat is on screen where the messages are drawn', () => /tools: msgTools \}\);\s*drafts\.show\(c\.id\);\s*\$\("viewChat"\)/.test(main));
 check('a box in the hidden chat view is not sized to nothing', () => /function sizeInput\(\) \{[^}]*"auto";\s*if \(i\.value && i\.scrollHeight\)/.test(main));
 check('package.json lists check:drafts', () => pkg.scripts['check:drafts'] === 'node scripts/check-drafts.mjs');
 
