@@ -24,6 +24,10 @@
    drawMessages with keepEditor: true (a line saved by Live, P196) draws the list around an open box without taking it off the page,
    so its text and the cursor stay; if a newer question has come by then, Send calls stale() instead of send(), as an edit always
    changes the last question.
+   A redraw keeps the elements of what has not changed where they are (P232), so that one more message does not build and lay out the whole
+   chat again. A bubble is kept while its message is the same object with the same text, steps, card and pictures; a row of buttons while it
+   would get the same buttons for the same text and functions. Anything else on the list, an open edit box's bubble when it is not to be
+   kept included, is taken off.
    Scrolling and the "chatting" class stay with the caller. */
 
 import { splitMessage, chipText } from "./attach.js";
@@ -37,43 +41,81 @@ function copyableText(m) {
 }
 
 export function drawMessages(o) {
-  var doc = o.doc, box = o.box, kept = null, passed = false;
-  if (o.keepEditor) Array.prototype.forEach.call(box.children, function (c) { if (c.editing && o.msgs.indexOf(c.editing) >= 0) kept = c; });
-  if (!kept) box.textContent = "";
-  else Array.prototype.slice.call(box.children).forEach(function (c) { if (c !== kept) box.removeChild(c); });
+  var doc = o.doc, box = o.box, bubbles = new Map(), rows = new Map(), kept = null, want = [];
+  /* what the last draw left on the page, by the message it was made from */
+  Array.prototype.forEach.call(box.children, function (c) {
+    if (c.editing) { if (o.keepEditor && o.msgs.indexOf(c.editing) >= 0) kept = c; }
+    else if (c.bubbleOf) bubbles.set(c.bubbleOf.msg, c);
+    else if (c.toolsOf) rows.set(c.toolsOf.msg, c);
+  });
   var actions = o.actions && o.msgs.some(function (m) { return m.r === "u"; }) ? o.actions : null;
-  function place(el) { if (kept && !passed) box.insertBefore(el, kept); else box.appendChild(el); }
+  var asked = lastQuestion(o.msgs), single = o.msgs.length - asked <= 2;
   o.msgs.forEach(function (m, i) {
-    if (kept && m === kept.editing) { passed = true; return; }
-    var el = doc.createElement("div");
-    if (m.r === "u") {
-      el.className = "msg user";
-      var parts = splitMessage(m.t);
-      if (!parts.files.length && !parts.images.length) el.textContent = m.t;
-      else {
-        if (parts.text) { var tx = doc.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
-        (m.imgs || []).forEach(function (im) { var pic = doc.createElement("img"); pic.className = "msg-img"; pic.alt = im.name; pic.src = im.dataUrl; el.appendChild(pic); });
-        var row = doc.createElement("div");
-        parts.images.concat(parts.files).forEach(function (f) { var chip = doc.createElement("span"); chip.className = "att-chip"; var lab = doc.createElement("span"); lab.textContent = chipText(f) + (f.kind === "image" && !(m.imgs && m.imgs.length) ? " · not saved" : ""); chip.appendChild(lab); row.appendChild(chip); });
-        el.appendChild(row);
-      }
-    }
-    else {
-      el.className = "msg bot";
-      (m.steps || []).forEach(function (s) { el.appendChild(o.chipEl(s, true)); });
-      var bits = messageParts(m.ev);
-      bits.tests.forEach(function (tv) { el.appendChild(o.testResultEl(tv)); });
-      var p = doc.createElement("div"); p.className = "md"; o.renderMarkdown(p, m.t); el.appendChild(p);
-      if (bits.evidence) el.appendChild(o.evidenceEl(bits.evidence));
-      if (bits.note) { var cn = doc.createElement("div"); cn.className = "cut-note"; cn.textContent = bits.note; el.appendChild(cn); }
-    }
-    place(el);
+    if (kept && m === kept.editing) { want.push(kept); return; }
+    var old = bubbles.get(m);
+    want.push(old && sameMessage(old.bubbleOf, m) ? old : bubble(o, m));
     /* the last reply has its actions in the row below, which is always shown */
     if (!o.tools || (actions && m.r !== "u" && i === o.msgs.length - 1)) return;
-    var tools = toolsRow(doc, o.tools, o.msgs, i);
-    if (tools) place(tools);
+    /* everything a row of buttons depends on: the buttons it gets, the text Copy gives and whose functions it calls */
+    var key = [m.r === "u" && i === asked, single, copyableText(m), !!o.tools.read].join("\n");
+    var row = rows.get(m);
+    if (row && row.toolsOf.key === key && row.toolsOf.tools === o.tools) markRow(row, o.tools);
+    else {
+      row = toolsRow(doc, o.tools, o.msgs, i);
+      if (row) row.toolsOf = { msg: m, key: key, tools: o.tools };
+    }
+    if (row) want.push(row);
   });
-  if (actions) box.appendChild(actionRow(doc, actions, o.msgs));
+  if (actions) want.push(actionRow(doc, actions, o.msgs));
+  show(box, want);
+}
+
+/* one message as an element, with a note of what it was made from */
+function bubble(o, m) {
+  var doc = o.doc, el = doc.createElement("div");
+  if (m.r === "u") {
+    el.className = "msg user";
+    var parts = splitMessage(m.t);
+    if (!parts.files.length && !parts.images.length) el.textContent = m.t;
+    else {
+      if (parts.text) { var tx = doc.createElement("div"); tx.className = "att-text"; tx.textContent = parts.text; el.appendChild(tx); }
+      (m.imgs || []).forEach(function (im) { var pic = doc.createElement("img"); pic.className = "msg-img"; pic.alt = im.name; pic.src = im.dataUrl; el.appendChild(pic); });
+      var row = doc.createElement("div");
+      parts.images.concat(parts.files).forEach(function (f) { var chip = doc.createElement("span"); chip.className = "att-chip"; var lab = doc.createElement("span"); lab.textContent = chipText(f) + (f.kind === "image" && !(m.imgs && m.imgs.length) ? " · not saved" : ""); chip.appendChild(lab); row.appendChild(chip); });
+      el.appendChild(row);
+    }
+  }
+  else {
+    el.className = "msg bot";
+    (m.steps || []).forEach(function (s) { el.appendChild(o.chipEl(s, true)); });
+    var bits = messageParts(m.ev);
+    bits.tests.forEach(function (tv) { el.appendChild(o.testResultEl(tv)); });
+    var p = doc.createElement("div"); p.className = "md"; o.renderMarkdown(p, m.t); el.appendChild(p);
+    if (bits.evidence) el.appendChild(o.evidenceEl(bits.evidence));
+    if (bits.note) { var cn = doc.createElement("div"); cn.className = "cut-note"; cn.textContent = bits.note; el.appendChild(cn); }
+  }
+  el.bubbleOf = { msg: m, r: m.r, t: m.t, ev: m.ev, imgs: (m.imgs || []).length, steps: (m.steps || []).join("\n") };
+  return el;
+}
+
+/* whether a message still says what its element was made from */
+function sameMessage(made, m) {
+  return made.r === m.r && made.t === m.t && made.ev === m.ev && made.imgs === (m.imgs || []).length && made.steps === (m.steps || []).join("\n");
+}
+
+function markRow(row, tools) {
+  Array.prototype.forEach.call(row.children, function (b) { if (b.reply) markReadButton(b, tools.reading ? tools.reading() : null); });
+}
+
+/* Makes `want` the box's children. An element that is in its place already is not touched, so the page does not lay it out again. */
+function show(box, want) {
+  var stays = new Set(want), here = Array.prototype.slice.call(box.children);
+  if (!here.some(function (c) { return stays.has(c); })) box.textContent = "";
+  else here.forEach(function (c) { if (!stays.has(c)) box.removeChild(c); });
+  want.forEach(function (el, i) {
+    if (box.children[i] === el) return;
+    if (box.children[i]) box.insertBefore(el, box.children[i]); else box.appendChild(el);
+  });
 }
 
 /* a row of buttons; #msgs is a live region, and the buttons are not news when the chat is drawn (P203) */

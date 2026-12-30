@@ -229,7 +229,7 @@ function editing() {
 check('P196: redrawn with keepEditor, the edit box stays where it is, with its text, and is never taken off the page', () => {
   const g = editing(); g.msgs.push({ r: 'u', t: 'said' }, { r: 'b', t: 'heard', steps: [] }); g.redraw({ keepEditor: true }); g.redraw({ keepEditor: true });
   return g.box.children.length === 6 && g.box.children[2] === g.bubble && g.input.value === 'half typed' && !g.box.removed.includes(g.bubble)
-    && [0, 1, 3, 4, 5].map((i) => g.box.children[i].textContent).join('|') === 'q1|a1|a2|said|heard';
+    && [0, 1, 3, 4, 5].map((i) => g.box.children[i].textContent).join('|') === 'q1|MD:a1|MD:a2|said|heard'; /* the replies drawn before are kept (P232), the two new lines are written now */
 });
 check('P196: any other redraw closes the box, and so does a redraw after its question was replaced', () => {
   const a = editing(); a.redraw({}); const b = editing(); b.msgs.splice(2, 2, { r: 'u', t: 'new q' }); b.redraw({ keepEditor: true });
