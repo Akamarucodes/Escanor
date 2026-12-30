@@ -926,3 +926,16 @@ at green: node scripts/check-follow.mjs -> all 13 checks passed ; node scripts/c
 gate: GATE PASSED: 127 steps (node scripts/check-all.mjs --js-only; no Rust changed)   macOS CI: not run (see rule 7)
 why rebuilt: p244 added drafts.show to renderMsgs; the old p236 branch merged cleanly but its new check-follow test threw "drafts is not defined". The old branch p236-history-review can be deleted.
 browser checks repeated on this base: same results. Findings, changelog line and "not verified" are as above.
+
+## p237 READY
+branch: p237-escape-stops (from origin/main 895c3bc)   tip: 0b765c93bb772a2127392413a1dea271d1eb7671
+red: 651d0bea6c5c44aee7a0dd1d0dcb1e6498009085    green: 0b765c93bb772a2127392413a1dea271d1eb7671
+at red:   node scripts/check-shortcuts.mjs -> 4 of 17 checks FAILED
+at green: node scripts/check-shortcuts.mjs -> all 17 checks passed
+gate: GATE PASSED: 127 steps (node scripts/check-all.mjs --js-only; no Rust changed)   macOS CI: not run (see rule 7)
+note: two RED commits (53013cb, then 651d0be). The second changes how the test looks for an Allow card, because check-approval-wiring forbids the card's button classes in main.js.
+what Escape does: presses Stop. It leaves the key alone for a dialog, the delete question, the Skills map, a waiting Allow card, any text box except the message box, IME composition, a held key and modifiers. It is used up (preventDefault) only when it stopped something.
+checked on the real web page (headless Chrome, fake model): stops from the message box, the Stop button and after a click in the chat; does not stop with words or nothing in the search box, with a delete question, Settings, the Skills map, a waiting card (put in by the test) or a composing input method; stops on the next Escape.
+README proposal: in the Chat row, after "Command+K to search": "Escape to stop an answer".
+changelog: Escape stops the answer that is being made, as the Stop button does.
+not verified: the desktop app (also whether a Mac full screen window stays); a real Allow card from a real tool call; a real Hindi or Japanese input method; the narrow sidebar slid open (Escape there stops the answer).
