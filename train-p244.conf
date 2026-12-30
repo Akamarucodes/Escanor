@@ -7,7 +7,7 @@ COMMITS="7"
 CONF_GATE_STEPS=129
 CONF_CARGO_PASSED=1237   # no Rust change since p241
 WEB_CHANGED=yes
-B_CODE="p233-rename 8fdb441e3d23bb5d558c5426d31dc7a9806d8947 scripts/check-chats-ctl.mjs scripts/check-web-store.mjs src/chats-ctl.js src/styles.css web/shim.js"
+B_CODE="p233-rename 8fdb441e3d23bb5d558c5426d31dc7a9806d8947 scripts/check-chats-ctl.mjs scripts/check-web-store.mjs src/chats-ctl.js web/shim.js"
 PROOFS="js-red|07d286d358dbdbcf4a4fe722162f0b7fd07f5013|check-drafts.mjs|7 check(s) failed
 js-red|07d286d358dbdbcf4a4fe722162f0b7fd07f5013|check-attach-ctl.mjs|6 check(s) failed
 js-pass|0be1e84b3c3934bd2f69aa7bbf3c5cbe285711c4|check-drafts.mjs|all 11 checks passed
