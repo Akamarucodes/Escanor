@@ -869,3 +869,19 @@ for A (README): "Chat backup: Settings can download your chats to a file and res
 for A: the published web page accepts a desktop file with cards only after it is deployed again (web-pages.yml is started by hand, so it is a CI run; I did not start it).
 changelog: Settings can now download your chats to a file and restore them, in the desktop app too.
 not verified: not run on a Mac (file chooser in WKWebView, any macOS question about the Downloads folder); no backup near 256 MB tried; no screen reader.
+
+## p232 READY
+branch: p232-append-only (on main 78176a3)   tip: 929a623786f3b58f0123e13ca66e06e1850634fc
+red: 826e54145ebcf54d3d3c12c2d564c82223b327f8    green: 929a623786f3b58f0123e13ca66e06e1850634fc
+at red:   node scripts/check-msgs-ui.mjs -> 6 check(s) failed (the other 7 new P232 checks guard behaviour that must not change, so they pass before too)
+at green: node scripts/check-msgs-ui.mjs -> all 61 checks passed
+gate: GATE PASSED: 125 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+measured (500 message chat, headless Chrome 1100x760, web build, three runs, until painted, medians), main -> branch:
+  add one message: 131 -> 46 ms ; CPU slowed 4x: 543 -> 235 ms
+  open the long chat: 91 -> 89 ms ; 4x: 438 -> 434 ms. Switch to a short chat: 12 -> 13 ms ; 4x: 72 -> 63 ms.
+seen: the same 17 actions (send, Retry, edit box open/Escape/Cancel/send, switching with the box open, a failed send and Retry, code Copy, picture view, new chat, reload) give the same #msgs HTML on main and on the branch, no page errors.
+what changes for the user: an element that stays also keeps its state across a redraw (an opened list in an evidence card stays open, a focused button stays focused), and the live region is given only what is new.
+files beyond the task's: two older checks, both because of their pretend page, not the app: check-msgs-ui P196 now expects the replies drawn earlier to be kept; check-live-wiring's pretend element got removeChild and insertBefore.
+src/main.js: no change was needed (renderMsgs calls drawMessages as before).
+changelog: A long chat answers faster: a new message no longer redraws all the others.
+not verified: not measured or seen in the desktop app (WebKit) or on a Mac; Live lines and Read aloud only through the checks; no screen reader.
