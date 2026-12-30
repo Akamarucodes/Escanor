@@ -1,5 +1,9 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-31 (00:15). **`p248-train` is merged and installed: `main` is 5bf0beb (version 0.5.0); the train branch is deleted.** p236 and p237 are in. Base all new work on `origin/main`. No 0.6.0 release for now; do not change version numbers.
+
+Your queue now: p242, p243, p245, p247. Do not stop after one.
+
 Updated 2026-12-31. **Sahil is not publishing 0.6.0 for now. Ignore `p246-train`: it carries a version bump that will not be merged.** p236 and p237 are on `p248-train` (tip 5bf0beb, version stays 0.5.0, full gate 129, 1229/0/7); Sahil has the merge command. Base new work on `origin/p248-train` until it is merged. Do not change version numbers.
 
 Your queue now: p242, p243, p245, p247. Do not stop after one.
