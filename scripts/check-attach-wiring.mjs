@@ -8,6 +8,8 @@ const msgsUi = (() => { try { return readFileSync('src/msgs-ui.js', 'utf8'); } c
 const sendCtl = (() => { try { return readFileSync('src/send-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const ctl = (() => { try { return readFileSync('src/attach-ctl.js', 'utf8'); } catch (e) { return ''; } })();
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+const conf = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+const css = readFileSync('src/styles.css', 'utf8');
 
 const importLine = (src, from) => (src.match(new RegExp('import\\s*\\{([^}]*)\\}\\s*from\\s*"\\./' + from.replace('.', '\\.') + '"')) || [null, ''])[1];
 const imports = (src, from, name) => new RegExp('\\b' + name + '\\b').test(importLine(src, from));
@@ -28,6 +30,9 @@ const checks = [
   ['send-ctl.js: send stops while an answer is being made or a chosen file is still being read, before it takes anything (tested in check-send-ctl.mjs)', /function send\(text, opts\) \{\s*text = \(text \|\| ""\)\.trim\(\);\s*if \(o\.busy\(\) \|\| !o\.attach\.ready\(\)\) return;\s*var atts = o\.attach\.list\(\);\s*if \(!text && !atts\.length\) return;/.test(sendCtl)],
   ['send-ctl.js: send hands the files over with attach.take() after the title and the message text are made, and nowhere else', /titleSource\(text, atts\);[^\n]*formatMessage\(text, atts\);\s*o\.attach\.take\(\);/.test(sendCtl) && (sendCtl.match(/o\.attach\.take\(\)/g) || []).length === 1 && /attach: attachCtl,/.test(main)],
   ['send-ctl.js: the controller is asked about the files only through ready, list and take, and main.js asks it nothing itself', JSON.stringify([...new Set(sendCtl.match(/o\.attach\.(\w+)/g) || [])].sort()) === JSON.stringify(['o.attach.list', 'o.attach.ready', 'o.attach.take']) && !/attachCtl\./.test(main)],
+  ['P240: the app window leaves dropped files to the page (dragDropEnabled false; with the native handler on, the page gets no drop)', (conf.app.windows.find((w) => w.label === 'main') || {}).dragDropEnabled === false],
+  ['P240: main.js gives the controller the page, the message box, the hint element, the dialog test, the chat view, a rename and timers', /page: document, input: \$\("input"\), zone: \$\("app"\),\s*blocked: function \(\) \{ return settingsModal\.isOpen\(\) \|\| \$\("app"\)\.inert === true; \},\s*show: function \(\) \{ if \(view !== "chat"\) setView\("chat"\); \},\s*rename: function \(f, name\) \{ return new File\(\[f\], name, \{ type: f\.type \}\); \},\s*later: function \(fn, ms\) \{ return setTimeout\(fn, ms\); \}, cancel: function \(id\) \{ clearTimeout\(id\); \}/.test(main)],
+  ['P240: the drop hint has a style', /\.app\.dropping \.composer-wrap::before \{[^}]*content: "Drop to attach"/.test(css)],
   ['package.json lists check:attach-ctl and check:attach-wiring', pkg.scripts['check:attach-ctl'] === 'node scripts/check-attach-ctl.mjs' && pkg.scripts['check:attach-wiring'] === 'node scripts/check-attach-wiring.mjs'],
 ];
 
