@@ -135,6 +135,22 @@ await check('a reader who scrolled up (8 pixels or more) is left where they are'
   return [492, 100, 0].every((at) => { const { host, scroller } = view(at, 1000); addReplyNote(doc, scroller, host, 'c'); return scroller.scrollTop === at && host.children.length === 1; });
 });
 
+// ---------- p243: a restored backup keeps a card as the file has it, and a file can hold a value that cannot be turned into text ----------
+// JSON.parse gives an object whose own toString is a number: String() of it throws, and the throw left the whole chat undrawn.
+const BAD = () => JSON.parse('{"toString":1}');
+await check('p243: a Limitations or Unknowns item that cannot be turned into text is shown empty, the other items are drawn', async () => {
+  const t = tree(evidenceCard(doc, { rows: [], limitations: ['a', BAD(), [BAD()]], unknowns: [BAD()] }));
+  return t.includes('summary "Limitations (3)"') && t.includes('ul [li "a", li, li]') && t.includes('summary "Unknowns (1)"');
+});
+await check('p243: such a value in a row, the confidence, coverage, authority or file path does not throw and the rest of the card is drawn', async () => {
+  const t = tree(evidenceCard(doc, { confidence: BAD(), rows: [[BAD(), 'v'], ['k', BAD()]], coverage: BAD(), authority: 'A', bundle: { path: BAD(), bytes: 5 } }));
+  return t.includes('span.v "v"') && t.includes('span.k "k"') && t.includes('Authority: A') && t.includes('Full evidence file: ');
+});
+await check('p243: such a value in a saved test result does not throw', async () => {
+  const t = tree(testResultCard(doc, { ok: true, headline: BAD(), output: BAD(), note: 'n' }));
+  return t.includes('div.test-result.pass') && t.includes('div.test-note "n"');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
