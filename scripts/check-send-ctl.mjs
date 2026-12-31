@@ -52,6 +52,7 @@ function setup(over = {}) {
   const seen = { run: null, agentArgs: null };
   const ctl = m.createSender({
     busy: () => state.busy,
+    live: () => over.live === true,
     setBusy: (on) => { state.busy = on; log.push('busy:' + on); },
     attach: { ready: () => over.ready !== false, list: () => atts, take: () => { log.push('take'); return atts; } },
     view: () => state.view,
@@ -98,9 +99,25 @@ await check('p219: a finished answer that was kept asks for the chat title, afte
 await check('p219: a stopped or failed answer, or one with nothing kept, asks for no title', async () => (await ended('stopped')).length === 0 && (await ended('failed')).length === 0 && (await ended('done', false)).length === 0);
 
 // ---- sends that do nothing
-await check('a send while an answer is being made does nothing at all', () => {
+await check('p252: a send while an answer is being made sends nothing and says why on the status line', () => {
   const s = setup({ busy: true }); s.send('hello');
-  return s.log.length === 0 && s.chat.msgs.length === 0;
+  return same(s.log, ['status:NOT SENT: WAIT FOR THE ANSWER TO FINISH']) && s.chat.msgs.length === 0;
+});
+await check('p252: while Live holds the chat it says to end Live first', () => {
+  const s = setup({ busy: true, live: true }); s.send('hello');
+  return same(s.log, ['status:NOT SENT: END LIVE FIRST']) && s.chat.msgs.length === 0;
+});
+await check('p252: chosen files with no words are also said to be not sent, and stay in the tray', () => {
+  const s = setup({ busy: true, atts: [FILE] }); s.send('');
+  return same(s.log, ['status:NOT SENT: WAIT FOR THE ANSWER TO FINISH']);
+});
+await check('p252: with nothing to send it stays quiet, so the status of the run is left alone', () => {
+  const s = setup({ busy: true }); s.send(''); s.send('  \n '); s.send(undefined);
+  return s.log.length === 0;
+});
+await check('p252: nothing is sent later by itself: when the answer has ended the chat is as it was', async () => {
+  const s = setup({ busy: true }); s.send('hello'); s.state.busy = false; await settle();
+  return s.chat.msgs.length === 0 && s.invokes.length === 0;
 });
 await check('a send while a chosen file is still being read does nothing at all', () => {
   const s = setup({ ready: false }); s.send('hello');
