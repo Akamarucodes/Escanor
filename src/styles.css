@@ -180,6 +180,17 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .md h4 { font-size: 15px; }
 .md ul, .md ol { padding-left: 22px; }
 .md li + li { margin-top: 4px; }
+.md li > ul, .md li > ol { margin-top: 4px; }
+.md .md-table { overflow-x: auto; }
+.md table { border-collapse: collapse; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.md th { background: var(--panel-2); font-weight: 600; }
+.md .al-l { text-align: left; }
+.md .al-c { text-align: center; }
+.md .al-r { text-align: right; }
+.md blockquote { margin-left: 0; margin-right: 0; border-left: 2px solid var(--line); padding-left: 12px; color: var(--ink-dim); }
+.md blockquote > * { margin: 0; }
+.md blockquote > * + * { margin-top: 10px; }
 .md pre { background: var(--void); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
 .md code { font-family: var(--font-mono); font-size: 12.5px; }
 .md :not(pre) > code { background: var(--void); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }

@@ -136,11 +136,65 @@ fn strip_block_marker(line: &str) -> &str {
 }
 
 /// Turns a markdown reply into plain text that sounds right when spoken: no markup, no code, no URLs.
+// The ">" marks of a quoted line, however deep, are not words.
+fn strip_quote(line: &str) -> &str {
+    let mut rest = line.trim_start();
+    while let Some(after) = rest.strip_prefix('>') {
+        rest = after.trim_start();
+    }
+    rest
+}
+
+// The rule under a table's heading: cells of dashes, each with an optional colon at either end.
+fn is_table_rule(line: &str) -> bool {
+    let line = line.trim();
+    line.contains('|')
+        && line.trim_matches('|').split('|').all(|cell| {
+            let cell = cell.trim();
+            let cell = cell.strip_prefix(':').unwrap_or(cell);
+            let cell = cell.strip_suffix(':').unwrap_or(cell);
+            !cell.is_empty() && cell.chars().all(|c| c == '-')
+        })
+}
+
+// A table row as it is said: its cells with commas between them. "\|" and a pipe inside code are part of a cell.
+fn table_row(line: &str) -> String {
+    let mut cells = vec![String::new()];
+    let mut in_tick = false;
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                if let (Some(cell), Some(pipe)) = (cells.last_mut(), chars.next()) {
+                    cell.push(pipe);
+                }
+            }
+            '|' if !in_tick => cells.push(String::new()),
+            _ => {
+                in_tick ^= c == '`';
+                if let Some(cell) = cells.last_mut() {
+                    cell.push(c);
+                }
+            }
+        }
+    }
+    cells.iter().map(|c| c.trim()).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 pub fn speakable_text(markdown: &str) -> String {
     let mut pieces: Vec<String> = Vec::new();
     let mut in_code = false;
-    for line in markdown.lines() {
-        if line.trim_start().starts_with("```") {
+    let mut quoted_code = false;
+    let mut in_table = false;
+    let mut lines = markdown.lines().peekable();
+    while let Some(line) = lines.next() {
+        // Inside code that is not quoted, a ">" is part of the code, so "> ```" there does not end it.
+        let line = if in_code && !quoted_code { line.trim_start() } else {
+            quoted_code = line.trim_start().starts_with('>');
+            strip_quote(line)
+        };
+        if line.starts_with("```") {
+            in_table = false;
             if !in_code {
                 pieces.push("The code is shown on screen.".to_string());
             }
@@ -150,7 +204,19 @@ pub fn speakable_text(markdown: &str) -> String {
         if in_code {
             continue;
         }
-        let text = replace_bare_urls(&strip_links(strip_block_marker(line)));
+        let row;
+        in_table = in_table && line.contains('|');
+        if !in_table && line.contains('|') && lines.peek().is_some_and(|next| is_table_rule(strip_quote(next))) {
+            lines.next();
+            in_table = true;
+        }
+        let said = if in_table {
+            row = table_row(line);
+            row.as_str()
+        } else {
+            strip_block_marker(line)
+        };
+        let text = replace_bare_urls(&strip_links(said));
         let text = text.replace("**", "").replace("__", "").replace(['*', '`'], "");
         let text = text.trim();
         if text.is_empty() {
@@ -697,6 +763,12 @@ mod tests {
     fn a_table_is_read_row_by_row_without_its_pipes_and_rule_line() {
         let md = "| Name | Age |\n|:-----|----:|\n| Asha | 31 |\nBo | 4";
         assert_eq!(speakable_text(md), "Name, Age. Asha, 31. Bo, 4.");
+    }
+
+    #[test]
+    fn a_quote_mark_inside_code_does_not_end_the_code_and_quoted_code_is_not_read() {
+        assert_eq!(speakable_text("```\n> ```\nsecret\n```\nDone."), "The code is shown on screen. Done.");
+        assert_eq!(speakable_text("> ```\n> secret\n> ```\n> Done."), "The code is shown on screen. Done.");
     }
 
     #[test]

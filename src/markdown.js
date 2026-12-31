@@ -92,8 +92,122 @@ export function parseInline(s) {
   return out;
 }
 
+// Quotes inside quotes and lists inside lists nest this far; deeper lines stay in the last level.
+var MAX_DEPTH = 6;
+// A wider or longer table than this stays text: short rows are filled out, so a few characters each could ask for many cells.
+var MAX_COLUMNS = 50;
+var MAX_CELLS = 10000;
+
+var QUOTE = /^\s{0,3}>/;
+// The second \s* is only tried after a language name: two of them side by side would take the square of a long run of spaces.
+var FENCE = /^(\s*)```\s*(?:([A-Za-z0-9_+-]+)\s*)?$/;
+var HEADING = /^(#{1,6})\s+([\s\S]*)$/;
+var RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
+// The text of a line is taken with [\s\S] and not ".": "." stops at U+2028 and U+2029, which the line split does not.
+var BULLET = /^(\s*)[-*]\s+(\S[\s\S]*)$/;
+var NUMBER = /^(\s*)(\d+)[.)]\s+(\S[\s\S]*)$/;
+
+function width(indent) { return indent.replace(/\t/g, "    ").length; }
+
+function listLine(line) {
+  var m = BULLET.exec(line);
+  if (m) return { type: "ul", indent: width(m[1]), text: m[2] };
+  m = NUMBER.exec(line);
+  if (m) return { type: "ol", indent: width(m[1]), number: Math.min(parseInt(m[2], 10), 1000000), text: m[3] };
+  return null;
+}
+
+// The list that starts at lines[i]. Lines indented two or more past its first line are a list inside the item above them.
+function listAt(lines, i, level) {
+  var first = listLine(lines[i]);
+  var block = { type: first.type, items: [] };
+  if (first.type === "ol") block.start = first.number;
+  var sub = [], m, n;
+  while (i < lines.length && (m = listLine(lines[i]))) {
+    if (level < MAX_DEPTH && block.items.length && m.indent >= first.indent + 2) {
+      var j = i + 1;
+      while (j < lines.length && (n = listLine(lines[j])) && n.indent >= first.indent + 2) j++;
+      sub[block.items.length - 1] = listsIn(lines.slice(i, j), level + 1);
+      i = j;
+      continue;
+    }
+    if (m.type !== block.type) break;
+    block.items.push(parseInline(m.text));
+    i++;
+  }
+  if (sub.length) block.sub = sub;
+  return { block: block, next: i };
+}
+
+function listsIn(lines, level) {
+  var out = [];
+  for (var i = 0; i < lines.length;) {
+    var list = listAt(lines, i, level);
+    out.push(list.block);
+    i = list.next;
+  }
+  return keepCounting(out);
+}
+
+// A numbered list, bullets, then another numbered list is one list with notes under its items: keep counting.
+function keepCounting(blocks) {
+  for (var n = 2; n < blocks.length; n++) {
+    if (blocks[n].type === "ol" && blocks[n - 1].type === "ul" && blocks[n - 2].type === "ol") {
+      blocks[n].start = blocks[n - 2].start + blocks[n - 2].items.length;
+    }
+  }
+  return blocks;
+}
+
+// A table row cut at its pipes; "\|" and a pipe inside `code` belong to their cell. One pass over the line.
+function splitRow(line) {
+  var s = line.trim();
+  var cells = [], cell = "", cut = false;
+  for (var i = 0; i < s.length; i++) {
+    var ch = s[i];
+    cut = false;
+    if (ch === "\\" && s[i + 1] === "|") { cell += "|"; i++; continue; }
+    if (ch === "`") {
+      var j = s.indexOf("`", i + 1); // fails only for the last backtick of a line, so the line is not rescanned
+      if (j > i) { cell += s.slice(i, j + 1).split("\\|").join("|"); i = j; continue; }
+    }
+    if (ch === "|") { cells.push(cell); cell = ""; cut = true; continue; }
+    cell += ch;
+  }
+  if (!cut) cells.push(cell);
+  if (s[0] === "|") cells.shift();
+  return cells.map(function (c) { return c.trim(); });
+}
+
+// The table whose heading is lines[i], or null. The line under the heading must be dashes, one cell for each heading.
+function tableAt(lines, i) {
+  var line = lines[i], rule = lines[i + 1];
+  if (rule === undefined || line.indexOf("|") < 0 || rule.indexOf("|") < 0) return null;
+  var marks = splitRow(rule);
+  if (!marks.length || marks.length > MAX_COLUMNS || !marks.every(function (c) { return /^:?-+:?$/.test(c); })) return null;
+  var head = splitRow(line);
+  if (head.length !== marks.length) return null;
+  var align = marks.map(function (c) {
+    var left = c[0] === ":", right = c[c.length - 1] === ":";
+    return left && right ? "c" : right ? "r" : left ? "l" : "";
+  });
+  var rows = [], next = i + 2;
+  while (next < lines.length && lines[next].indexOf("|") >= 0 && !startsBlock(lines[next]) && (rows.length + 1) * head.length <= MAX_CELLS) {
+    var cells = splitRow(lines[next]);
+    rows.push(head.map(function (_, k) { return parseInline(cells[k] || ""); }));
+    next++;
+  }
+  return { block: { type: "table", align: align, head: head.map(parseInline), rows: rows }, next: next };
+}
+
+function startsBlock(line) { return FENCE.test(line) || HEADING.test(line) || QUOTE.test(line) || !!listLine(line); }
+
 export function parseMarkdown(text) {
-  var lines = String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n");
+  return parseLines(String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n"), 0);
+}
+
+// depth: how many quotes these lines are inside.
+function parseLines(lines, depth) {
   var blocks = [];
   var para = [];
   var i = 0;
@@ -102,53 +216,64 @@ export function parseMarkdown(text) {
   }
   while (i < lines.length) {
     var line = lines[i];
-    var m = /^```\s*([A-Za-z0-9_+-]*)\s*$/.exec(line);
+    var m = FENCE.exec(line);
     if (m) {
       endPara();
-      var body = [];
+      // A fence at the margin ends only at the margin. An indented one (under a list item) ends about as deep as it began.
+      var indent = width(m[1]), body = [], end;
       i++;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) { body.push(lines[i]); i++; }
+      while (i < lines.length) {
+        end = /^(\s*)```\s*$/.exec(lines[i]);
+        if (end && (indent ? width(end[1]) <= indent + 3 : !end[1])) break;
+        body.push(indent ? unindent(lines[i], indent) : lines[i]);
+        i++;
+      }
       i++;
-      blocks.push({ type: "code", lang: m[1], text: body.join("\n") });
+      blocks.push({ type: "code", lang: m[2] || "", text: body.join("\n") });
       continue;
     }
     if (/^\s*$/.test(line)) { endPara(); i++; continue; }
-    m = /^(#{1,6})\s+(.*)$/.exec(line);
+    m = HEADING.exec(line);
     if (m) {
       endPara();
       blocks.push({ type: "h", level: m[1].length, inline: parseInline(m[2].trim()) });
       i++;
       continue;
     }
-    if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) { endPara(); blocks.push({ type: "hr" }); i++; continue; }
-    if (/^\s*[-*]\s+\S/.test(line)) {
+    if (RULE.test(line)) { endPara(); blocks.push({ type: "hr" }); i++; continue; }
+    if (depth < MAX_DEPTH && QUOTE.test(line)) {
       endPara();
-      var items = [];
-      var mu;
-      while (i < lines.length && (mu = /^\s*[-*]\s+(\S.*)$/.exec(lines[i]))) { items.push(parseInline(mu[1])); i++; }
-      blocks.push({ type: "ul", items: items });
+      var inner = [];
+      while (i < lines.length && QUOTE.test(lines[i])) { inner.push(lines[i].replace(/^\s{0,3}> ?/, "")); i++; }
+      blocks.push({ type: "quote", blocks: parseLines(inner, depth + 1) });
       continue;
     }
-    if (/^\s*\d+[.)]\s+\S/.test(line)) {
+    if (listLine(line)) {
       endPara();
-      var nums = [];
-      var mo;
-      var first = Math.min(parseInt(/^\s*(\d+)/.exec(line)[1], 10), 1000000);
-      while (i < lines.length && (mo = /^\s*\d+[.)]\s+(\S.*)$/.exec(lines[i]))) { nums.push(parseInline(mo[1])); i++; }
-      blocks.push({ type: "ol", items: nums, start: first });
+      var list = listAt(lines, i, 1);
+      blocks.push(list.block);
+      i = list.next;
+      continue;
+    }
+    var table = tableAt(lines, i);
+    if (table) {
+      endPara();
+      blocks.push(table.block);
+      i = table.next;
       continue;
     }
     para.push(line);
     i++;
   }
   endPara();
-  // A numbered list, bullets, then another numbered list is one list with notes under its items: keep counting.
-  for (var n = 2; n < blocks.length; n++) {
-    if (blocks[n].type === "ol" && blocks[n - 1].type === "ul" && blocks[n - 2].type === "ol") {
-      blocks[n].start = blocks[n - 2].start + blocks[n - 2].items.length;
-    }
-  }
-  return blocks;
+  return keepCounting(blocks);
+}
+
+// Takes up to `by` columns of leading space off a line of code.
+function unindent(line, by) {
+  var at = 0;
+  for (var col = 0; col < by && (line[at] === " " || line[at] === "\t"); at++) col += line[at] === "\t" ? 4 : 1;
+  return line.slice(at);
 }
 
 function textWithBreaks(parent, s, d) {
@@ -254,13 +379,52 @@ function codeBlockEl(b, d) {
   return box;
 }
 
+function rowEl(cells, tag, align, d) {
+  var row = d.createElement("tr");
+  cells.forEach(function (cell, k) {
+    var el = d.createElement(tag);
+    if (align[k]) el.className = "al-" + align[k];
+    if (tag === "th") el.setAttribute("scope", "col");
+    inlineInto(el, cell, d);
+    row.appendChild(el);
+  });
+  return row;
+}
+
+// The box around the table is what scrolls sideways when the table is wider than the chat.
+function tableEl(b, d) {
+  var box = d.createElement("div");
+  box.className = "md-table";
+  var table = d.createElement("table");
+  var head = d.createElement("thead");
+  head.appendChild(rowEl(b.head, "th", b.align, d));
+  table.appendChild(head);
+  if (b.rows.length) {
+    var body = d.createElement("tbody");
+    b.rows.forEach(function (cells) { body.appendChild(rowEl(cells, "td", b.align, d)); });
+    table.appendChild(body);
+  }
+  box.appendChild(table);
+  return box;
+}
+
 function blockEl(b, d) {
   var el;
   if (b.type === "h") { el = d.createElement(b.level <= 2 ? "h3" : "h4"); inlineInto(el, b.inline, d); }
   else if (b.type === "ul" || b.type === "ol") {
     el = d.createElement(b.type);
     if (b.type === "ol" && b.start && b.start !== 1) el.setAttribute("start", String(b.start));
-    b.items.forEach(function (item) { var li = d.createElement("li"); inlineInto(li, item, d); el.appendChild(li); });
+    b.items.forEach(function (item, k) {
+      var li = d.createElement("li");
+      inlineInto(li, item, d);
+      if (b.sub && b.sub[k]) b.sub[k].forEach(function (child) { li.appendChild(blockEl(child, d)); });
+      el.appendChild(li);
+    });
+  } else if (b.type === "quote") {
+    el = d.createElement("blockquote");
+    b.blocks.forEach(function (child) { el.appendChild(blockEl(child, d)); });
+  } else if (b.type === "table") {
+    el = tableEl(b, d);
   } else if (b.type === "hr") {
     el = d.createElement("hr");
   } else if (b.type === "code") {
