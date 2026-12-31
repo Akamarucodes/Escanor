@@ -694,6 +694,19 @@ mod tests {
     }
 
     #[test]
+    fn a_table_is_read_row_by_row_without_its_pipes_and_rule_line() {
+        let md = "| Name | Age |\n|:-----|----:|\n| Asha | 31 |\nBo | 4";
+        assert_eq!(speakable_text(md), "Name, Age. Asha, 31. Bo, 4.");
+    }
+
+    #[test]
+    fn quote_marks_are_not_read_and_pipes_in_ordinary_text_are_kept() {
+        assert_eq!(speakable_text("> ## Note\n>> - take care"), "Note. take care.");
+        assert_eq!(speakable_text("Use a || b here."), "Use a || b here.");
+        assert_eq!(speakable_text("Cost: 3 > 2."), "Cost: 3 > 2.");
+    }
+
+    #[test]
     fn inline_code_keeps_its_text_without_backticks() {
         assert_eq!(speakable_text("Call `run_tests` now."), "Call run_tests now.");
     }

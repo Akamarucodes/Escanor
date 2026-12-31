@@ -87,6 +87,13 @@ const checks = [
     const line = (file) => readFileSync(file, 'utf8').split('\n').find((l) => l.startsWith('var HIDDEN = '));
     return !!line('src/tools-ui.js') && line('src/markdown.js') === line('src/tools-ui.js');
   })],
+  ['p254: a table is drawn as a table in a box that can scroll sideways', t(() => { const w = R('|a|b|\n|-|-|\n|1|2|').children[0]; const tb = w.children[0]; return w.tag === 'div' && w.className === 'md-table' && tb.tag === 'table' && same(tags(tb), ['thead', 'tbody']) && same(tags(tb.children[0].children[0]), ['th', 'th']) && same(tags(tb.children[1].children[0]), ['td', 'td']) && tb.children[1].textContent === '12' && tb.children[0].children[0].children[0].attrs.scope === 'col'; })],
+  ['p254: aligned columns carry a class on the heading and the cells', t(() => { const n = all(R('|a|b|c|\n|:-|:-:|-:|\n|1|2|3|')).filter((x) => x.tag === 'th' || x.tag === 'td'); return same(n.map((x) => x.className || ''), ['al-l', 'al-c', 'al-r', 'al-l', 'al-c', 'al-r']); })],
+  ['p254: a table with no rows has no tbody', t(() => same(tags(R('|a|b|\n|-|-|').children[0].children[0]), ['thead']))],
+  ['p254: markup in a cell stays text', t(() => { const b = R('|a|\n|-|\n|<img src=x>|'); return !all(b).some((n) => n.tag === 'img') && b.textContent.includes('<img src=x>'); })],
+  ['p254: a quote is a blockquote holding its blocks', t(() => { const q = R('> a\n> - b').children[0]; return q.tag === 'blockquote' && same(tags(q), ['p', 'ul']); })],
+  ['p254: a list inside an item is drawn inside that li', t(() => { const u = R('- a\n  - b\n- c').children[0]; return same(tags(u), ['li', 'li']) && same(tags(u.children[0]), ['#text', 'ul']) && u.children[0].children[1].textContent === 'b'; })],
+  ['p254: the style sheet draws tables and quotes', t(() => { const css = readFileSync('src/styles.css', 'utf8'); return /\.md \.md-table \{[^}]*overflow-x: auto/.test(css) && /\.md blockquote \{[^}]*border-left:/.test(css) && /\.md \.al-r \{ text-align: right; \}/.test(css); })],
 ];
 
 let failed = 0;
