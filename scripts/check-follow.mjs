@@ -44,7 +44,7 @@ check('p235: force shows the end wherever the reader is, and following goes on f
 });
 check('p235: the page follows a reply through followScroll, and passes force on', () => {
   const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  return /followScroll\(\$\("scroll"\)\)/.test(main) && /scrollToEnd: function \(force\) \{ follow\(force === true\); \}/.test(main);
+  return /followScroll\(\$\("scroll"\)[,)]/.test(main) && /scrollToEnd: function \(force\) \{ follow\(force === true\); \}/.test(main);
 });
 
 check('p235: the icons added under a finished reply are shown to a reader who is at the end', () => {
@@ -73,6 +73,56 @@ check('P236: a line saved by Live is followed by a reader who is at the end', ()
 });
 check('P236: any other redraw shows the end, and Live lines are followed from there again', () => {
   const s = drawing(); s.draw(0); s.scrollTo(200); s.draw(100); const shown = s.atEnd(); s.draw(100, true); return shown && s.atEnd();
+});
+
+// ---------------------------------------------------------------- p249: a button back to the latest message
+function jumping() {
+  let top = 0, height = 1000, focused = 0; const on = {}, press = [];
+  const box = {
+    clientHeight: 400,
+    get scrollHeight() { return height; },
+    get scrollTop() { return top; },
+    set scrollTop(v) { top = Math.max(0, Math.min(v, height - 400)); },
+    addEventListener(type, fn) { (on[type] = on[type] || []).push(fn); },
+  };
+  const button = { hidden: true, addEventListener(type, fn) { if (type === 'click') press.push(fn); } };
+  const event = (type) => (on[type] || []).forEach((f) => f());
+  const follow = followScroll(box, button, () => { focused++; });
+  follow(); event('scroll');
+  return { box, button, follow, event, grow: (by) => { height += by; }, scrollTo: (v) => { box.scrollTop = v; event('scroll'); },
+    click: (detail) => press.forEach((f) => f({ detail })), atEnd: () => top === height - 400, focused: () => focused };
+}
+check('p249: at the end there is no button', () => jumping().button.hidden === true);
+check('p249: a reader well above the end gets the button, and loses it on the way back down', () => {
+  const s = jumping(); s.scrollTo(100); const up = s.button.hidden === false; s.scrollTo(600); return up && s.button.hidden === true;
+});
+check('p249: a few lines up is not enough for the button; it comes when the reply has grown past that', () => {
+  const s = jumping(); s.scrollTo(560); const near = s.button.hidden === true; s.grow(100); s.follow(); return near && s.button.hidden === false && s.box.scrollTop === 560;
+});
+check('p249: pressing it shows the end, hides it, and the reply is followed again', () => {
+  const s = jumping(); s.scrollTo(100); s.click(1); const there = s.atEnd() && s.button.hidden === true; s.grow(300); s.follow(); return there && s.atEnd();
+});
+check('p249: after a key press the cursor goes to the message box; after a mouse click or a tap it is left alone', () => {
+  const s = jumping(); s.scrollTo(100); s.click(1); const byMouse = s.focused(); s.scrollTo(100); s.click(0); return byMouse === 0 && s.focused() === 1;
+});
+check('p249: a short chat drawn in place of a long one hides it, though no scroll event comes', () => {
+  const s = jumping(); s.scrollTo(0); s.grow(-600); s.follow(true); return s.button.hidden === true;
+});
+check('p249: a card opened or a picture loaded makes the chat longer without a scroll: the button is looked at again', () => {
+  return ['toggle', 'load'].every((type) => { const s = jumping(); s.grow(500); s.event(type); return s.button.hidden === false; });
+});
+check('p249: a change of the size of the chat area is looked at too', () => {
+  const seen = []; let watched = null;
+  globalThis.ResizeObserver = class { constructor(fn) { seen.push(fn); } observe(el) { watched = el; } };
+  try { const s = jumping(); s.grow(500); seen.forEach((fn) => fn()); return watched === s.box && s.button.hidden === false; } finally { delete globalThis.ResizeObserver; }
+});
+check('p249: the page has the button, hidden, named, above the message box, and gives it to followScroll', () => {
+  const read = (p) => readFileSync(new URL('../src/' + p, import.meta.url), 'utf8');
+  const html = read('index.html'), main = read('main.js'), css = read('styles.css');
+  return /<div class="composer-wrap">\s*<button class="to-end" id="toEnd" type="button" aria-label="Go to the latest message" title="Go to the latest message" hidden>/.test(html)
+    && /followScroll\(\$\("scroll"\), \$\("toEnd"\), function \(\) \{ \$\("input"\)\.focus\(\); \}\)/.test(main)
+    && /else follow\(true\);/.test(main)
+    && /\.composer-wrap \{ position: relative;/.test(css) && /\.to-end\[hidden\] \{ display: none; \}/.test(css);
 });
 
 let failed = 0;

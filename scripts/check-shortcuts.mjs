@@ -90,6 +90,10 @@ check('P237: main.js leaves Escape to the delete question, the Skills map and an
 check('P237: main.js presses the Stop button only when it is shown and not already stopping', () => {
   return [[false, false], [true, false], [false, true]].map(([hidden, disabled]) => { let clicks = 0; const did = port('stop', { stop: { hidden, disabled, click: () => { clicks++; } } })(); return [did, clicks]; }).join() === 'true,1,false,0,false,0';
 });
+check('p249: the Stop button says that Escape does the same', () => {
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  return /<button class="stop" id="stop"[^>]* title="Stop this answer \(Esc\)"/.test(html);
+});
 
 console.log(failed ? `${failed} of ${ran} checks FAILED` : `all ${ran} checks passed`);
 process.exit(failed ? 1 : 0);
