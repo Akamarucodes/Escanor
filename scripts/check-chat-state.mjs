@@ -52,6 +52,23 @@ check('p234: a chat with no saved time is Older; a time ahead of the clock is To
 check('p234: the days are counted on the calendar, across a month and a year', () =>
   says([[new Date(2026, 11, 31, 23, 59).getTime(), 'Yesterday'], [new Date(2026, 11, 25, 0, 0).getTime(), 'Previous 7 days']], new Date(2027, 0, 1, 0, 1).getTime()));
 
+// ---------------------------------------------------------------- p247: the chat that opens when no tab is left
+check('p247: with no tab left, pick() chooses which of the remaining chats opens; chats keeps its order', () => {
+  let asked = null;
+  const r = afterDelete([chat(3), chat(2), chat(1)], [3], 3, 3, (rest) => { asked = ids(rest); return rest[1]; });
+  return same(asked, [2, 1]) && same(r.open, [1]) && r.active === 1 && same(ids(r.chats), [2, 1]);
+});
+check('p247: while a tab is left, the tabs win and pick() is not asked', () => {
+  let asked = 0;
+  const r = afterDelete([chat(3), chat(2), chat(1)], [2, 3], 3, 3, (rest) => { asked++; return rest[1]; });
+  return asked === 0 && same(r.open, [2]) && r.active === 2;
+});
+check('p247: with no chat left, pick() is not asked', () => {
+  let asked = 0;
+  const r = afterDelete([chat(1)], [1], 1, 1, () => { asked++; });
+  return asked === 0 && r.needNew === true;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');

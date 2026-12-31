@@ -1123,6 +1123,26 @@ await check('p234: the headings are drawn by the style sheet from data-day, and 
   return /\.history li\[data-day\]::before \{[^}]*content: attr\(data-day\)/.test(css) && /\.history li\[data-day\] \.hist-del \{[^}]*top:/.test(css);
 });
 
+// ---------------------------------------------------------------- p247: deleting the last open chat lands on the chat used last
+const lastOpen = () => ({ chats: [stamped(3, 'On screen', DAY(29, 10)), stamped(2, 'Used long ago', DAY(1)), stamped(1, 'Used today', DAY(29, 9))], open: [3], active: 3 });
+const del = async (t, row) => { t.clickDel(row); fire(t.confirmBtn('yes'), 'click'); await settle(); };
+await check('p247: deleting the only open chat opens the chat used last, the one History lists first', async () => {
+  const t = await daySetup(lastOpen());
+  await del(t, 0);
+  return same(t.titles(), ['Used today', 'Used long ago']) && t.ctl.current().id === 1 && same(t.lastTabs(), { open: [1], active: 1 });
+});
+await check('p247: a newest chat that is still empty is listed first after the delete, so it is the one that opens', async () => {
+  const t = await daySetup({ chats: [stamped(3, 'On screen', DAY(29, 10)), Object.assign(chat(2, 'New chat', []), { at: DAY(1) }), stamped(1, 'Used today', DAY(29, 9))], open: [3], active: 3 });
+  await del(t, 0);
+  return t.titles()[0] === 'New chat' && t.ctl.current().id === 2 && same(t.lastTabs(), { open: [2], active: 2 });
+});
+await check('p247: with words in Search chats, the chat that opens is still the one used last of all chats', async () => {
+  const t = await daySetup(lastOpen());
+  t.search.value = 'screen'; fire(t.search, 'input');
+  await del(t, 0);
+  return t.ctl.current().id === 1;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
