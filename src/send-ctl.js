@@ -30,8 +30,8 @@
    messages the page knows of, and changes nothing when the saved chat holds another number (P195).
      addActions(el, saved)     puts Retry and Edit message under a finished reply; saved: there is a reply in the chat to copy
                                (an error shown in the place of an answer is not one, so it gets no Copy, P199)
-   send empties the message box; send(text, { keepDraft: true }) leaves it as it is, for text that did not come from the box
-   (a suggestion chip, P189).
+   send empties the message box and the files tray; send(text, { keepDraft: true }) leaves both as they are, for text that did
+   not come from the box (a suggestion chip, P189): the chosen files belong to what is being typed, not to it (P255).
    If something inside a send throws, the chat is given back and the status line says COULD NOT SEND with the reason (before, the
    lock stayed on and every later Send did nothing). */
 
@@ -125,7 +125,8 @@ export function createSender(o) {
   function send(text, opts) {
     text = (text || "").trim();
     if (o.busy() || !o.attach.ready()) return;
-    var atts = o.attach.list();
+    var keepDraft = !!opts && opts.keepDraft === true;
+    var atts = keepDraft ? [] : o.attach.list();
     if (!text && !atts.length) return;
     if (o.view() !== "chat") o.setView("chat");
     var c = o.chats.current();
@@ -133,13 +134,13 @@ export function createSender(o) {
     var job = lock(c);
     guard(job, "COULD NOT SEND: ", function () {
       o.clearActivity(); o.stopSpeech(); o.cancelMic();
-      var title = titleSource(text, atts); text = formatMessage(text, atts); o.attach.take();
+      var title = titleSource(text, atts); text = formatMessage(text, atts); if (!keepDraft) o.attach.take();
       o.chats.autoTitle(c, title);
       var imgs = atts.filter(function (a) { return a.kind === "image"; }).map(function (a) { return { name: a.name, dataUrl: a.dataUrl }; });
       c.msgs.push({ r: "u", t: text, imgs: imgs });
       o.renderMessages();
       keep("add_message", { chatId: c.id, msg: withPictures({ r: "u", t: text, steps: [], ev: null }, imgs) }, function () { return job.el; }, "your message");
-      if (!opts || opts.keepDraft !== true) o.composer.clear();
+      if (!keepDraft) o.composer.clear();
       answer(job, text);
     });
   }
