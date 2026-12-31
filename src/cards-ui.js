@@ -4,7 +4,9 @@
    on damaged data (a row that is not a pair, a list that is not a list, a size that is not a number): before P72 one such value in any saved chat
    made the whole app fail with "load_state failed" and show no chat. Damaged parts are skipped or shown as empty text; normal data is drawn as before. */
 
-function text(x) { return x === null || x === undefined ? "" : String(x); }
+/* p243: a restored backup keeps a card as the file has it, and String() throws for a value such as {"toString":1}: it is shown empty */
+function str(x) { try { return String(x); } catch (e) { return ""; } }
+function text(x) { return x === null || x === undefined ? "" : str(x); }
 function el(doc, tag, className, content) {
   var e = doc.createElement(tag);
   if (className) e.className = className;
@@ -61,7 +63,7 @@ export function evidenceCard(doc, ev) {
     var d = el(doc, "details", "ev-details");
     d.appendChild(el(doc, "summary", "", g[0] + " (" + list.length + ")"));
     var ul = el(doc, "ul");
-    list.forEach(function (t) { ul.appendChild(el(doc, "li", "", String(t))); });
+    list.forEach(function (t) { ul.appendChild(el(doc, "li", "", str(t))); });
     d.appendChild(ul); box.appendChild(d);
   });
   if (ev.bundle && typeof ev.bundle === "object" && ev.bundle.path) {
