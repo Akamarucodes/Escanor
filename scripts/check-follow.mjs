@@ -83,7 +83,8 @@ function jumping() {
     get scrollHeight() { return height; },
     get scrollTop() { return top; },
     set scrollTop(v) { top = Math.max(0, Math.min(v, height - 400)); },
-    addEventListener(type, fn) { (on[type] = on[type] || []).push(fn); },
+    /* a card's toggle and a picture's load do not bubble: only a listener on the way down hears them */
+    addEventListener(type, fn, capture) { if ((type === 'toggle' || type === 'load') && capture !== true) return; (on[type] = on[type] || []).push(fn); },
   };
   const button = { hidden: true, addEventListener(type, fn) { if (type === 'click') press.push(fn); } };
   const event = (type) => (on[type] || []).forEach((f) => f());

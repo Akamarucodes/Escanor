@@ -1129,7 +1129,8 @@ const del = async (t, row) => { t.clickDel(row); fire(t.confirmBtn('yes'), 'clic
 await check('p247: deleting the only open chat opens the chat used last, the one History lists first', async () => {
   const t = await daySetup(lastOpen());
   await del(t, 0);
-  return same(t.titles(), ['Used today', 'Used long ago']) && t.ctl.current().id === 1 && same(t.lastTabs(), { open: [1], active: 1 });
+  return same(t.titles(), ['Used today', 'Used long ago']) && t.ctl.current().id === 1 && same(t.lastTabs(), { open: [1], active: 1 })
+    && same(t.ctl.state().chats.map((c) => c.id), [2, 1]); // the order the chats were made in is kept
 });
 await check('p247: a newest chat that is still empty is listed first after the delete, so it is the one that opens', async () => {
   const t = await daySetup({ chats: [stamped(3, 'On screen', DAY(29, 10)), Object.assign(chat(2, 'New chat', []), { at: DAY(1) }), stamped(1, 'Used today', DAY(29, 9))], open: [3], active: 3 });
