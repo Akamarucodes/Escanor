@@ -11,6 +11,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - A **Copy** button on every code block. Characters that cannot be seen are marked on screen, and Copy takes the code as it is (67743d2).
 - History is grouped by day: Today, Yesterday, Previous 7 days, Previous 30 days and Older, with the chat you used last first. Chats from before this update show under Older until you write in them, because no time was saved for them. The database moves to version 6, so an earlier app will not open it without the backup made at install (4d36d69).
 - **Escape** stops the answer that is being made, as the Stop button does, unless a dialog, a question or another text box is waiting for the key (0b765c9).
+- Scroll up in a long chat and an arrow button appears above the message box; it takes you back to the latest message (f8911ee).
+- The Stop button's tooltip names the Escape key (f8911ee).
 
 ### Changed
 
@@ -22,6 +24,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - In the browser version you can rename a chat on a phone with the pencil on its row, and renaming from a second tab no longer makes a second chat (8fdb441).
 - Scroll up while a reply arrives, or while Live saves a line, and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b, cbf8bb6).
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
+- Deleting the last open chat opens the chat you used last, the one at the top of History, not the one made last (920f1a9).
+- A damaged result card in a restored backup no longer leaves its chat blank (24fc633).
 
 ## 0.5.0 - 2026-12-29
 
