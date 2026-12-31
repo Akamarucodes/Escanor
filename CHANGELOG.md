@@ -13,6 +13,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - **Escape** stops the answer that is being made, as the Stop button does, unless a dialog, a question or another text box is waiting for the key (0b765c9).
 - Scroll up in a long chat and an arrow button appears above the message box; it takes you back to the latest message (f8911ee).
 - The Stop button's tooltip names the Escape key (f8911ee).
+- Replies show tables, quotes and lists inside lists, and Read aloud says a table row by row without its pipes (5ac3a7d).
 
 ### Changed
 
@@ -26,6 +27,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 - Deleting the last open chat opens the chat you used last, the one at the top of History, not the one made last (920f1a9).
 - A damaged result card in a restored backup no longer leaves its chat blank (24fc633).
+- A reply holding a rare invisible line separator (U+2028 or U+2029) in a list line no longer freezes the window (5ac3a7d).
+- Code indented under a list item is shown as a code block with its Copy button (5ac3a7d).
+- A suggestion chip no longer sends the files you had attached for your own message (48561c1).
 - Voice input stays with the chat you spoke it in, and the message box keeps its height when you come back from the Skills map (8172714).
 
 ## 0.5.0 - 2026-12-29
