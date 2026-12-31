@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 
 let m;
 try {
@@ -17,6 +18,12 @@ const tx = (v) => ({ t: 'text', v });
 // busy machine also counts the wait for a free core, which made the 1.5 second guard fail on a loaded Linux box (p145).
 const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 const fastest = (run, clock = cpuMs) => Math.min(...[1, 2, 3].map(() => { const t0 = clock(); run(); return clock() - t0; }));
+// Parses in its own process, so a parser that never returns fails its check instead of hanging the whole run.
+const parsedApart = (text) => {
+  const code = "const src = require('node:fs').readFileSync('src/markdown.js', 'utf8'); import('data:text/javascript;base64,' + Buffer.from(src).toString('base64')).then((m) => process.stdout.write(JSON.stringify(m.parseMarkdown(JSON.parse(process.argv[1])))));";
+  const r = spawnSync(process.execPath, ['--max-old-space-size=128', '-e', code, JSON.stringify(text)], { timeout: 10000, encoding: 'utf8' });
+  return r.status === 0 ? JSON.parse(r.stdout) : null;
+};
 // A pretend clock and a run that takes the next of the given times, so the guard itself can be tested without waiting.
 const pretend = (times) => { let now = 0, n = 0; return { run: () => { now += times[n++]; }, clock: () => now, runs: () => n }; };
 const checks = [
@@ -91,6 +98,11 @@ const checks = [
   ['p254: a third level nests again', t(() => P('- a\n  - b\n    - c')[0].sub[0][0].sub[0][0].items[0][0].v === 'c')],
   ['p254: one space of indent is the same list, and a flat list has no sub', t(() => { const b = P('- a\n - b')[0]; return b.items.length === 2 && b.sub === undefined; })],
   ['p254: a thousand levels stop nesting after six, keep every item and do not overflow', t(() => { const text = Array.from({ length: 1000 }, (_, i) => ' '.repeat(2 * i) + '- x' + i).join('\n'); let count = 0, depth = 0; const go = (b, d) => { depth = Math.max(depth, d); count += b.items.length; (b.sub || []).forEach((s) => (s || []).forEach((c) => go(c, d + 1))); }; P(text).forEach((b) => go(b, 1)); return count === 1000 && depth === 6; })],
+  // p256: U+2028 and U+2029 are line ends to a regular expression's "." but not to the line split, so a list line that
+  // held one was never taken and the parser went round for ever (the window froze, again on every reopening of the chat).
+  ['p256: a bullet line holding U+2028 is parsed, with the character kept', t(() => same(parsedApart('- a\u2028b'), [{ type: 'ul', items: [[tx('a\u2028b')]] }]))],
+  ['p256: a numbered line holding U+2029 is parsed, with the character kept', t(() => same(parsedApart('1. a\u2029b'), [{ type: 'ol', items: [[tx('a\u2029b')]], start: 1 }]))],
+  ['p256: a heading holding U+2028 is still a heading', t(() => same(parsedApart('## a\u2028b'), [{ type: 'h', level: 2, inline: [tx('a\u2028b')] }]))],
 ];
 
 let failed = 0;
