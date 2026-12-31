@@ -126,6 +126,40 @@ check('p249: the page has the button, hidden, named, above the message box, and 
     && /\.composer-wrap \{ position: relative;/.test(css) && /\.to-end\[hidden\] \{ display: none; \}/.test(css);
 });
 
+// ---- p250: review of p249
+// the page's box while the Skills map is shown has no size, and writing scrollTop does nothing; shown again it has its old scrollTop
+function hideable() {
+  let top = 0, height = 1000, shown = true, resized = null; const on = [];
+  const box = {
+    get clientHeight() { return shown ? 400 : 0; }, get scrollHeight() { return shown ? height : 0; },
+    get scrollTop() { return shown ? top : 0; }, set scrollTop(v) { if (shown) top = Math.max(0, Math.min(v, height - 400)); },
+    addEventListener(type, fn) { if (type === 'scroll') on.push(fn); },
+  };
+  const button = { hidden: true, addEventListener() {} };
+  globalThis.ResizeObserver = class { constructor(fn) { resized = fn; } observe() {} };
+  let follow; try { follow = followScroll(box, button, () => {}); } finally { delete globalThis.ResizeObserver; }
+  follow(); on.forEach((f) => f());
+  return { button, follow, hide: () => { shown = false; resized(); }, show: () => { shown = true; on.forEach((f) => f()); resized(); }, scrollTo: (v) => { box.scrollTop = v; on.forEach((f) => f()); }, grow: (by) => { height += by; }, top: () => top, atEnd: () => top === height - 400 };
+}
+check('p250: a chat drawn while the chat view was hidden shows its end when the view comes back', () => {
+  const s = hideable(); s.scrollTo(100); s.hide(); s.grow(500); s.follow(true); s.show(); return s.atEnd() && s.button.hidden === true;
+});
+check('p250: that happens once: a later change of size leaves a reader who scrolled up alone', () => {
+  const s = hideable(); s.hide(); s.follow(true); s.show(); s.scrollTo(100); s.hide(); s.show(); return s.top() === 100;
+});
+check('p250: text that arrives while the view is hidden does not take a reader who had scrolled up back to the end', () => {
+  const s = hideable(); s.scrollTo(100); s.hide(); s.grow(200); s.follow(); s.show(); s.grow(200); s.follow(); return s.top() === 100 && s.button.hidden === false;
+});
+check('p250: pressing the button with a mouse leaves the cursor where it was (the message box), as it goes away', () => {
+  const on = {}; const button = { hidden: true, addEventListener: (type, fn) => { on[type] = fn; } };
+  followScroll({ clientHeight: 400, scrollHeight: 400, scrollTop: 0, addEventListener() {} }, button, () => {});
+  let prevented = false; if (on.mousedown) on.mousedown({ preventDefault: () => { prevented = true; } });
+  return prevented;
+});
+check('p250: an empty chat has no latest message, so no button, however short the window', () => {
+  return /#viewChat:not\(\.chatting\) \.to-end \{ display: none; \}/.test(readFileSync(new URL('../src/styles.css', import.meta.url), 'utf8'));
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
