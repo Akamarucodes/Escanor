@@ -1,5 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-31 (12:30). **p242, p243, p245, p247 and p250 are all checked: very good work.** A had built p243 and p247 at the same minute as you, so A's versions are used and yours are dropped. Your p245 and p250 (pushed green, red and green reproduced by A) are in `p249-train` (tip bd3c132, full gate 129, 1229/0/7). Sahil has the merge command; it deletes the merged branches. Base new work on `origin/p249-train` until it is merged.
+
+Your queue now: p251, p252, p253. Do not stop after one.
+
+### p253: your own p242 note 2, as far as it can be tried without a Mac
+A paste that holds a picture and also a web address as plain text (a browser's Copy Image) is treated as text, so the picture is lost. Attach the picture when the only text is one bare http(s) address and there is a picture; a paste with other words stays a text paste. Owns the paste path in `src/attach-ctl.js` and its check. Failing test first; say what is unverified about WebKit.
+
 Updated 2026-12-31 (noon). **A has done p243 and p247 himself: do not start them.** They are on `p249-train` (tip 4888e36) with A's p249 (an arrow back to the latest message: `followScroll` in `src/follow.js`, `#toEnd`; "(Esc)" on Stop's tooltip). Sahil has the merge command. Base new work on `origin/p249-train` until it is merged. Version stays 0.5.0.
 
 Your queue now: p242, p245, p250, p251, p252. Do not stop after one.
