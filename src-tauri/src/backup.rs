@@ -247,14 +247,23 @@ fn is_date(date: &str) -> bool {
     date.len() == 10 && date.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() })
 }
 
-/// Writes `text` into a new file in `dir` named after `date` (YYYY-MM-DD). An existing file is never replaced.
+/// Writes `text` into a new backup file in `dir` named after `date` (YYYY-MM-DD). An existing file is never replaced.
 /// The file holds whole chats, so only its owner may read it.
 pub fn write_new(dir: &Path, date: &str, text: &str) -> Result<PathBuf, String> {
+    write_dated(dir, "escanor-chats", "json", "backups", date, text)
+}
+
+/// The same for one chat saved as text (Settings > This chat).
+pub fn write_chat_text(dir: &Path, date: &str, text: &str) -> Result<PathBuf, String> {
+    write_dated(dir, "escanor-chat", "md", "saved chats", date, text)
+}
+
+fn write_dated(dir: &Path, stem: &str, ext: &str, what: &str, date: &str, text: &str) -> Result<PathBuf, String> {
     if !is_date(date) {
         return Err("The date for the file name is not one.".to_string());
     }
     for number in 1..=100 {
-        let name = if number == 1 { format!("escanor-chats-{date}.json") } else { format!("escanor-chats-{date}-{number}.json") };
+        let name = if number == 1 { format!("{stem}-{date}.{ext}") } else { format!("{stem}-{date}-{number}.{ext}") };
         let path = dir.join(name);
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -266,21 +275,12 @@ pub fn write_new(dir: &Path, date: &str, text: &str) -> Result<PathBuf, String> 
             Err(e) => return Err(format!("The file could not be made: {e}")),
         };
         if let Err(e) = file.write_all(text.as_bytes()).and_then(|()| file.sync_all()) {
-            let _ = std::fs::remove_file(&path); // half a backup is worse than none
+            let _ = std::fs::remove_file(&path); // half a file is worse than none
             return Err(format!("The file could not be written: {e}"));
         }
         return Ok(path);
     }
-    Err("There are already 100 backups with this date in the folder. Move or delete some, then try again.".to_string())
-}
-
-// Stubs (p251).
-pub fn write_chat_text(_dir: &Path, _date: &str, _text: &str) -> Result<PathBuf, String> {
-    Err("not made".to_string())
-}
-
-fn refuse_key_in_text(_text: &str, _keys: &[String]) -> Result<(), String> {
-    Ok(())
+    Err(format!("There are already 100 {what} with this date in the folder. Move or delete some, then try again."))
 }
 
 #[derive(Serialize)]
@@ -298,14 +298,41 @@ pub struct Added {
     pub messages: usize,
 }
 
+/// The saved API keys, to keep them out of every file.
+fn saved_keys() -> Vec<String> {
+    crate::provider::PROVIDERS.iter().filter_map(|p| crate::keystore::load_secret(crate::chat::KEYCHAIN_SERVICE, p.account).ok()).collect()
+}
+
+fn refuse_key_in_text(text: &str, keys: &[String]) -> Result<(), String> {
+    if keys.iter().any(|k| !k.is_empty() && text.contains(k.as_str())) {
+        return Err("This chat contains the API key you saved, so it was not put into a file.".to_string());
+    }
+    Ok(())
+}
+
+fn downloads(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path().download_dir().map_err(|e| format!("The Downloads folder was not found: {e}"))
+}
+
+#[derive(Serialize)]
+pub struct SavedText {
+    pub path: String,
+}
+
+/// Settings > This chat > Save as a text file. The window makes the Markdown (src/chat-text.js).
+#[tauri::command]
+pub async fn save_chat_text(app: tauri::AppHandle, date: String, text: String) -> Result<SavedText, String> {
+    refuse_key_in_text(&text, &saved_keys())?;
+    let path = write_chat_text(&downloads(&app)?, &date, &text)?;
+    Ok(SavedText { path: path.display().to_string() })
+}
+
 /// Settings > Chat backup > Download chats.
 #[tauri::command]
 pub async fn backup_chats(app: tauri::AppHandle, store: tauri::State<'_, Mutex<Store>>, date: String) -> Result<Saved, String> {
     let chats = store.lock().map_err(|e| e.to_string())?.load_state()?.chats;
-    let keys: Vec<String> = crate::provider::PROVIDERS.iter().filter_map(|p| crate::keystore::load_secret(crate::chat::KEYCHAIN_SERVICE, p.account).ok()).collect();
-    let made = make_backup(chats, &keys)?;
-    let dir = app.path().download_dir().map_err(|e| format!("The Downloads folder was not found: {e}"))?;
-    let path = write_new(&dir, &date, &made.text)?;
+    let made = make_backup(chats, &saved_keys())?;
+    let path = write_new(&downloads(&app)?, &date, &made.text)?;
     Ok(Saved { path: path.display().to_string(), chats: made.chats, messages: made.messages, too_large_for_web: made.text.len() > WEB_MAX_BYTES })
 }
 

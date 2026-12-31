@@ -243,6 +243,10 @@ export function createWebStore(opts) {
     });
     return chats;
   }
+  /* Whether `text` holds one of the saved keys (p251: a chat saved as text must hold none). */
+  function holdsKey(text) {
+    return PROVIDERS.some(function (p) { var k = readRaw(keyStorageKey(p.id)); return isText(k) && k !== "" && text.indexOf(k) !== -1; });
+  }
   /* Adds the chats as new chats with new numbers, so nothing saved is changed. The first of the list gets the highest number (loadState shows newest first). */
   function addChats(list) {
     if (!Array.isArray(list)) throw new Error("The chats to add must be a list.");
@@ -347,7 +351,7 @@ export function createWebStore(opts) {
     getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,
     keySaved: keySaved, saveKey: saveKey, removeKey: removeKey, loadKey: loadKey,
     keyStatus: keyStatus, saveSelectedKey: saveSelectedKey, removeSelectedKey: removeSelectedKey,
-    exportChats: exportChats, addChats: addChats,
+    exportChats: exportChats, addChats: addChats, holdsKey: holdsKey,
     /* the browser build runs no tools, so these two lists of the desktop app are always empty */
     listAnalyses: function () { return []; }, listActions: function () { return []; },
     defaultProviderId: DEFAULT_PROVIDER_ID

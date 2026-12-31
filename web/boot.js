@@ -45,6 +45,17 @@ export function showWebWelcome(doc) {
   for (var i = 0; i < chips.length && i < WEB_WELCOME.chips.length; i++) chips[i].textContent = WEB_WELCOME.chips[i];
 }
 
+/* Hands `text` to the browser as a file to download. */
+export function downloadFile(doc, win, name, text, type) {
+  var url = win.URL.createObjectURL(new win.Blob([text], { type: type })), link = doc.createElement("a");
+  link.setAttribute("href", url);
+  link.setAttribute("download", name);
+  doc.body.appendChild(link);
+  link.click();
+  link.remove();
+  win.setTimeout(function () { win.URL.revokeObjectURL(url); }, 10000);
+}
+
 /* Chat backup (p136): the browser keeps the chats only in its own storage, so Settings gets a box to download them as a file and to restore such a file as
    new chats. It is added here and not in src/index.html, so the desktop window does not change. Nothing from a file is ever shown as HTML or run. */
 export function addBackupBox(doc, win, store, opts) {
@@ -96,13 +107,8 @@ export function addBackupBox(doc, win, store, opts) {
       var text = makeBackup(chats);
       /* a file that Restore would refuse is not a backup, so it is read back before it is offered */
       try { parseBackup(text); } catch (e) { throw new Error("Restore would refuse this file. " + why(e)); }
-      var name = backupFileName(now()), url = win.URL.createObjectURL(new win.Blob([text], { type: "application/json" })), link = node("a");
-      link.setAttribute("href", url);
-      link.setAttribute("download", name);
-      doc.body.appendChild(link);
-      link.click();
-      link.remove();
-      win.setTimeout(function () { win.URL.revokeObjectURL(url); }, 10000);
+      var name = backupFileName(now());
+      downloadFile(doc, win, name, text, "application/json");
       say("Download started: " + name + " (" + countWords(chats) + ").");
     } catch (e) { say("No backup was made: " + why(e)); }
   });
@@ -162,7 +168,7 @@ export function boot(win) {
   } catch (e) { storage = blockedStorage(e); }
   var store = createWebStore({ storage: storage });
   hideWhenReady(win.document, win, store);
-  return installShim(win, createShim({ store: store }));
+  return installShim(win, createShim({ store: store, download: function (name, text) { downloadFile(win.document, win, name, text, "text/markdown;charset=utf-8"); } }));
 }
 
 if (typeof window !== "undefined") boot(window);

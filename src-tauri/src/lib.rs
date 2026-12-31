@@ -66,6 +66,7 @@ pub fn run() {
             store::rename_chat,
             backup::backup_chats,
             backup::restore_chats,
+            backup::save_chat_text,
             store::add_message,
             store::replace_last,
             store::set_tabs,

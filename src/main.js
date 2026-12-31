@@ -19,6 +19,7 @@ import { createAttach } from "./attach-ctl.js";
 import { createDrafts } from "./drafts.js";
 import { createChats } from "./chats-ctl.js";
 import { createBackupController } from "./backup-ctl.js";
+import { createChatTextController } from "./chat-text.js";
 import { createRun } from "./run-ctl.js";
 import { createSender } from "./send-ctl.js";
 import { drawMessages, actionRow, openEditor, markReading } from "./msgs-ui.js";
@@ -144,6 +145,12 @@ import { followScroll } from "./follow.js";
     download: $("chatBackupSave"), restore: $("chatBackupRestore"), input: $("chatBackupFile"), status: $("chatBackupStatus"),
     invoke: function (c, a) { return T.invoke(c, a); }, busy: function () { return busy; },
     reload: chatsCtl.load, now: function () { return new Date(); },
+    log: function (m, e) { console.error(m, e); }
+  });
+  /* Settings > This chat: the chat you are in as a Markdown file (chat-text.js); the app or the browser version writes it */
+  createChatTextController({
+    button: $("chatTextSave"), status: $("chatTextStatus"), chat: function () { return chatsCtl.current(); },
+    invoke: function (c, a) { return T.invoke(c, a); }, busy: function () { return busy; }, now: function () { return new Date(); },
     log: function (m, e) { console.error(m, e); }
   });
   function chipEl(label, done) { return chipCard(document, label, done); }

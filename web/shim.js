@@ -3,6 +3,7 @@
    answers the same commands:
    - chats, tabs, settings and keys come from the browser store (web/store.js), in the shapes the desktop commands give;
    - chat_agent runs chatAgent (web/agent.js) with the provider, key, workspace ID and master switch the store holds, and sends its events to the channel;
+   - save_chat_text downloads the Markdown the window made, with createShim's download(name, text);
    - stop_run stops that answer; there is never an Allow card waiting, so approve_tool and revoke_always_grant answer false;
    - what only the desktop app can do (speaking, recording, voice setup, Live voice, blocking tools, deleting analyses) is refused with the command named.
    Every answer is a promise, and a failure is a rejection with the message as text, as the desktop commands give it (Rust's Err(String)); invoke never
@@ -65,7 +66,18 @@ export function createShim(o) {
     }).then(function () { return said; });
   }
 
+  /* One chat as a Markdown file (p251): the window makes the text; here it is downloaded, unless it holds a saved key. */
+  function saveChatText(a) {
+    if (typeof o.download !== "function") throw unavailable("save_chat_text");
+    if (typeof a.text !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(String(a.date))) throw "save_chat_text needs a date and the text.";
+    if (store.holdsKey(a.text)) throw "This chat contains the API key you saved, so it was not put into a file.";
+    var name = "escanor-chat-" + a.date + ".md";
+    o.download(name, a.text);
+    return { download: name };
+  }
+
   var handlers = {
+    save_chat_text: saveChatText,
     load_state: function () {
       var state = store.loadState();
       moved.clear();
