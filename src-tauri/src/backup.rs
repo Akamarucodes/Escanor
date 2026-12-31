@@ -274,6 +274,15 @@ pub fn write_new(dir: &Path, date: &str, text: &str) -> Result<PathBuf, String> 
     Err("There are already 100 backups with this date in the folder. Move or delete some, then try again.".to_string())
 }
 
+// Stubs (p251).
+pub fn write_chat_text(_dir: &Path, _date: &str, _text: &str) -> Result<PathBuf, String> {
+    Err("not made".to_string())
+}
+
+fn refuse_key_in_text(_text: &str, _keys: &[String]) -> Result<(), String> {
+    Ok(())
+}
+
 #[derive(Serialize)]
 pub struct Saved {
     pub path: String,
@@ -499,6 +508,32 @@ mod tests {
             assert_eq!(std::fs::metadata(&first).unwrap().permissions().mode() & 0o777, 0o600);
         }
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // p251: one chat as a Markdown file, written the same way as a backup.
+    #[test]
+    fn a_chat_text_file_never_replaces_a_file_and_only_its_owner_reads_it() {
+        let dir = fresh_dir("text");
+        let first = write_chat_text(&dir, "2026-12-31", "# one\n").unwrap();
+        let second = write_chat_text(&dir, "2026-12-31", "# two\n").unwrap();
+        assert_eq!(first.file_name().unwrap(), "escanor-chat-2026-12-31.md");
+        assert_eq!(second.file_name().unwrap(), "escanor-chat-2026-12-31-2.md");
+        assert_eq!((std::fs::read_to_string(&first).unwrap(), std::fs::read_to_string(&second).unwrap()), ("# one\n".to_string(), "# two\n".to_string()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&first).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        assert!(write_chat_text(&dir, "../../evil", "x").is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_chat_text_that_holds_a_saved_key_is_refused_without_repeating_it() {
+        let keys = vec![String::new(), KEY.to_string()];
+        let said = refuse_key_in_text(&format!("my key is {KEY}"), &keys).err().unwrap_or_default();
+        assert_eq!(said, "This chat contains the API key you saved, so it was not put into a file.");
+        assert_eq!(refuse_key_in_text("nothing secret", &keys), Ok(()));
     }
 
     #[test]
