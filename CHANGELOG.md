@@ -26,6 +26,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 - Deleting the last open chat opens the chat you used last, the one at the top of History, not the one made last (920f1a9).
 - A damaged result card in a restored backup no longer leaves its chat blank (24fc633).
+- Voice input stays with the chat you spoke it in, and the message box keeps its height when you come back from the Skills map (8172714).
 
 ## 0.5.0 - 2026-12-29
 
