@@ -766,6 +766,12 @@ mod tests {
     }
 
     #[test]
+    fn a_table_ends_where_the_pipes_end_and_a_pipe_inside_code_stays_in_its_cell() {
+        assert_eq!(speakable_text("A | B\n--|--\n1 | 2\nThen.\nUse a || b here."), "A, B. 1, 2. Then. Use a || b here.");
+        assert_eq!(speakable_text("| `p || q` | x |\n|---|---|"), "p || q, x.");
+    }
+
+    #[test]
     fn a_quote_mark_inside_code_does_not_end_the_code_and_quoted_code_is_not_read() {
         assert_eq!(speakable_text("```\n> ```\nsecret\n```\nDone."), "The code is shown on screen. Done.");
         assert_eq!(speakable_text("> ```\n> secret\n> ```\n> Done."), "The code is shown on screen. Done.");

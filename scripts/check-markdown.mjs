@@ -108,6 +108,9 @@ const checks = [
   ['p257: a tab or a deeper indent works too, and the number goes on after it', t(() => same(P('- a\n\t```\n\tx\n\t```')[1], { type: 'code', lang: '', text: 'x' }) && P('1. a\n      ```\n      y\n      ```\n2. b')[2].start === 2)],
   ['p257: inside a fence at the margin, an indented fence is still part of the code', t(() => same(P('```\n  ```\nstill code\n```'), [{ type: 'code', lang: '', text: '  ```\nstill code' }]))],
   ['p256: a fence line with very many spaces and then other text parses in under 1.5 seconds', t(() => fastest(() => P('```' + ' '.repeat(150000) + '!')) < 1500)],
+  ['p254: a list right under a table is a list, not one more row', t(() => same(P('|a|b|\n|-|-|\n- x | y').map((b) => b.type), ['table', 'ul']))],
+  ['p254: a table stops at ten thousand cells and the rest stays text', t(() => { const b = P('|a|b|\n|-|-|\n' + '|1|2|\n'.repeat(6000)); return b[0].rows.length === 5000 && b[1].type === 'p'; })],
+  ['p254: inside an item too, numbers go on after bullets', t(() => same(P('- a\n  1. x\n  - y\n  1. z')[0].sub[0].map((b) => [b.type, b.start]), [['ol', 1], ['ul', undefined], ['ol', 2]]))],
 ];
 
 let failed = 0;
