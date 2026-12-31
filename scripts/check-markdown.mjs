@@ -107,6 +107,7 @@ const checks = [
   ['p257: an indented fence is a code block, and its indent is taken off the code', t(() => same(P('1. Run:\n   ```bash\n   npm i\n     -g x\n   ```\n2. Done').map((b) => b.type), ['ol', 'code', 'ol']) && same(P('1. Run:\n   ```bash\n   npm i\n     -g x\n   ```')[1], { type: 'code', lang: 'bash', text: 'npm i\n  -g x' }))],
   ['p257: a tab or a deeper indent works too, and the number goes on after it', t(() => same(P('- a\n\t```\n\tx\n\t```')[1], { type: 'code', lang: '', text: 'x' }) && P('1. a\n      ```\n      y\n      ```\n2. b')[2].start === 2)],
   ['p257: inside a fence at the margin, an indented fence is still part of the code', t(() => same(P('```\n  ```\nstill code\n```'), [{ type: 'code', lang: '', text: '  ```\nstill code' }]))],
+  ['p256: a fence line with very many spaces and then other text parses in under 1.5 seconds', t(() => fastest(() => P('```' + ' '.repeat(150000) + '!')) < 1500)],
 ];
 
 let failed = 0;
