@@ -157,7 +157,7 @@ import { followScroll } from "./follow.js";
   var welcome = createWelcome({ el: $("welcome"), storage: pageStorage(), now: function () { return new Date(); }, master: function () { return $("personaMaster").checked; } });
   function redrawWelcome() { var c = chatsCtl.current(); if (c && !c.msgs.length) welcome.show(c.id); }
   /* P235: while a reply arrives the chat follows it, unless the reader has scrolled up */
-  var follow = followScroll($("scroll"));
+  var follow = followScroll($("scroll"), $("toEnd"), function () { $("input").focus(); });
   /* The message list: drawing the messages is in msgs-ui.js; the class that moves the composer down and the scroll stay here. */
   function renderMsgs(keepEditor) {
     var c = chatsCtl.current(), box = $("msgs");
@@ -165,7 +165,7 @@ import { followScroll } from "./follow.js";
     drafts.show(c.id);
     $("viewChat").classList.toggle("chatting", c.msgs.length > 0);
     /* P236: keepEditor is the redraw for a line saved by Live: a reader who scrolled up keeps the place */
-    if (keepEditor === true) follow(false); else $("scroll").scrollTop = $("scroll").scrollHeight;
+    if (keepEditor === true) follow(false); else follow(true);
     if (!c.msgs.length) welcome.show(c.id);
   }
   function setView(v) {

@@ -211,7 +211,7 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .evidence footer button { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 13px; }
 .evidence footer button:hover { border-color: var(--glow-soft); color: var(--glow); }
 
-.composer-wrap { padding: 8px 20px 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 0 0 auto; }
+.composer-wrap { position: relative; padding: 8px 20px 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; flex: 0 0 auto; }
 .composer { width: min(740px, 100%); display: flex; align-items: flex-end; gap: 8px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 14px; padding: 8px 8px 8px 16px; }
 .composer:focus-within { border-color: var(--glow-soft); }
 .composer textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; outline: 0; padding: 7px 0; max-height: 140px; }
@@ -230,6 +230,10 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .stop:hover { border-color: var(--glow); }
 .stop:disabled { opacity: 0.45; cursor: default; }
 .send[hidden], .stop[hidden] { display: none; }
+/* p249: back to the latest message; it floats over the end of the chat, just above the composer */
+.to-end { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); display: grid; place-items: center; font-size: 16px; line-height: 1; cursor: pointer; }
+.to-end:hover { border-color: var(--glow-soft); color: var(--glow); }
+.to-end[hidden] { display: none; }
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); text-align: center; max-width: 740px; }
 .composer .icon-btn#attach { margin-left: -8px; }
 .attach-tray { width: min(740px, 100%); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
