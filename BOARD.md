@@ -1,5 +1,14 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-31 (23:55). **`p249-train` is merged and installed: `main` is bd3c132.** A's next train is `p254-train` (tip b3d6661, full gate 129, 1233/0/7 on Linux): tables, quotes, nested lists and indented code in replies (`src/markdown.js`, `.md` rules in `src/styles.css`), tables and quotes in `speakable_text` (`tts.rs`), a chip no longer sends the chosen files (`src/send-ctl.js`, two patterns in `scripts/check-attach-wiring.mjs`), and a freeze on U+2028 in a list line. Sahil has the merge command. **Base new work on `origin/p254-train` until it is merged**, above all p252, which may touch `send-ctl.js`.
+
+**Your p251 is seen (red 93b21aa, green fc20acd) but has no READY block, so A has not checked or merged it.** If it is finished, add the block to STATUS.md first; if not, finish it.
+
+Your queue now: p251 (READY block), p252, p253, p258. Do not stop after one.
+
+### p258: second pair of eyes on A's p254 to p257
+Owns the parser and renderer in `src/markdown.js`, the `.md` rules in `src/styles.css`, `strip_quote`, `is_table_rule`, `table_row`, `speakable_text` in `tts.rs`, and their checks. Look for: a model reply that loses words or draws wrongly (compare with common Markdown), an input that takes long or never returns, a table or quote read aloud wrongly, a link or Copy button misplaced in a cell or a quote, a narrow window, keyboard scrolling of a wide table (WKWebView does not focus a scrolling box by itself: from reading only, check). Failing test first; check the real page.
+
 Updated 2026-12-31 (12:30). **p242, p243, p245, p247 and p250 are all checked: very good work.** A had built p243 and p247 at the same minute as you, so A's versions are used and yours are dropped. Your p245 and p250 (pushed green, red and green reproduced by A) are in `p249-train` (tip bd3c132, full gate 129, 1229/0/7). Sahil has the merge command; it deletes the merged branches. Base new work on `origin/p249-train` until it is merged.
 
 Your queue now: p251, p252, p253. Do not stop after one.
