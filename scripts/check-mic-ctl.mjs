@@ -51,6 +51,7 @@ function setup(opts = {}) {
     composer: { read: () => composer.text, put: (t) => { composer.puts.push(t); composer.text = t; events.push('composer.put'); } },
     log: (...a) => logs.push(a),
     later: (fn) => timers.push(fn),
+    hold: opts.hold,
   });
   const lastStatus = () => status[status.length - 1];
   // Click, let the recorder start, click again, give the recorder's samples, wait for everything to finish.
@@ -369,6 +370,22 @@ await check('P201: a new take started before it was shown drops it: it does not 
   const { t } = await failedDuringReply();
   t.state.busy = false; t.ctl.click(); const n = t.status.length; t.tick();
   return t.status.length === n && t.timers.length === 0;
+});
+
+// P245: the text of a take belongs to the chat that was on screen when the take began.
+const place = () => { const p = { taken: 0, away: false, kept: '' }; p.hold = () => { p.taken++; return { keep: (change) => { if (!p.away) return false; p.kept = change(p.kept); return true; } }; }; return p; };
+await check('the place for the text is taken when the take starts, not when it ends', async () => {
+  const p = place(); const t = setup({ hold: p.hold }); t.ctl.click(); const atStart = p.taken; t.rec.startD.resolve(); await settle(); t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
+  return atStart === 1 && p.taken === 1 && t.composer.text === 'hello world';
+});
+await check('after a chat change the text goes to the chat the take began in, the box is left alone and the status line says so', async () => {
+  const p = place(); const t = setup({ hold: p.hold, composerText: 'other chat' }); t.ctl.click(); t.rec.startD.resolve(); await settle(); p.away = true; t.ctl.click(); t.rec.stopD.resolve(goodTake()); await settle();
+  return p.kept === 'hello world' && t.composer.puts.length === 0 && /chat where you started/i.test(t.lastStatus()) && t.ctl.state() === 'idle';
+});
+await check('if a reply is being made by then, that is said after it', async () => {
+  const p = place(); const t = setup({ hold: p.hold }); t.ctl.click(); t.rec.startD.resolve(); await settle(); p.away = true; t.ctl.click(); t.state.busy = true; t.rec.stopD.resolve(goodTake()); await settle();
+  const during = t.status.some((s) => /chat where you started/i.test(s)); t.state.busy = false; t.tick();
+  return during === false && /chat where you started/i.test(t.lastStatus());
 });
 
 let failed = 0;

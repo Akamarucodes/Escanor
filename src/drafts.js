@@ -14,6 +14,7 @@ export function createDrafts(o) {
       }
       shown = id;
       o.attach.switchTo(id);
-    }
+    },
+    hold: function () { return { keep: function () { return false; } }; }
   };
 }
