@@ -1,10 +1,10 @@
 /* Pure list logic for deleting a chat. No DOM, no Tauri: main.js passes in the current state and applies the result.
    Rules: the chat leaves the history and the open tabs; if it was the active chat, the tab on its left becomes active
-   (the new first tab when it was the first one); if no tab is left, the newest remaining chat opens; if no chat is
-   left at all, needNew tells the caller to create an empty one. An id that is not in the list changes nothing.
+   (the new first tab when it was the first one); if no tab is left, the remaining chat that pick(rest) returns opens
+   (the newest one without pick); if no chat is left at all, needNew tells the caller to create an empty one. An id that is not in the list changes nothing.
    The input arrays and chat objects are never modified. */
 
-export function afterDelete(chats, open, active, id) {
+export function afterDelete(chats, open, active, id, pick) {
   var known = chats.some(function (c) { return c.id === id; });
   if (!known) {
     return { chats: chats.slice(), open: open.slice(), active: active, needNew: false };
@@ -17,8 +17,8 @@ export function afterDelete(chats, open, active, id) {
     next = tabs.length ? tabs[Math.max(0, idx - 1)] : null;
   }
   if (!tabs.length && rest.length) {
-    tabs = [rest[0].id];
-    next = rest[0].id;
+    next = (pick ? pick(rest) : rest[0]).id;
+    tabs = [next];
   }
   if (!rest.length) {
     return { chats: [], open: [], active: null, needNew: true };

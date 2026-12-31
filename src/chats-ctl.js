@@ -51,13 +51,15 @@ export function createChats(o) {
   }
   function stamp() { chats.forEach(function (c) { if (note(c)) c.at = now(); }); }
   /* the newest chat, while empty, is the one being started (New chat and the start of the app open it again), so it counts as today */
-  function usedAt(c, time) { return !c.msgs.length && c === chats[0] ? time : c.at || 0; }
-  /* the chats the history list shows, the one used last first: its rows are numbered by this list, not by all the chats (chats keeps the order they were made in) */
-  function shown() {
+  function usedAt(c, time, newest) { return !c.msgs.length && c === (newest || chats[0]) ? time : c.at || 0; }
+  /* list, sorted in place with the chat used last first; newest is the chat made last (of all chats unless another is named) */
+  function byUse(list, newest) {
     stamp();
     var time = now();
-    return (query ? chats.filter(matches) : chats.slice()).sort(function (a, b) { return usedAt(b, time) - usedAt(a, time); });
+    return list.sort(function (a, b) { return usedAt(b, time, newest) - usedAt(a, time, newest); });
   }
+  /* the chats the history list shows, the one used last first: its rows are numbered by this list, not by all the chats (chats keeps the order they were made in) */
+  function shown() { return byUse(query ? chats.filter(matches) : chats.slice()); }
   /* for each row the heading it opens, or "" when it is of the same day as the row above */
   function dayMarks(list) {
     var time = now(), last = "";
@@ -207,7 +209,8 @@ export function createChats(o) {
     if (o.busy()) { renderRail(); focusRow(at, "del"); return; }
     o.invoke("delete_chat", { id: id }).then(function (found) {
       if (id === active) o.stopSpeech();
-      var r = afterDelete(chats, open, active, id);
+      /* p247: with no tab left, the chat that History will list first opens (a search does not narrow the choice) */
+      var r = afterDelete(chats, open, active, id, function (rest) { return byUse(rest.slice(), rest[0])[0]; });
       chats = r.chats; open = r.open; active = r.active;
       if (r.needNew) { renderRail(); renderTabs(); return newChat(); }
       refresh(); persistTabs(); focusRow(at, "row");
