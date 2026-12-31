@@ -939,3 +939,53 @@ checked on the real web page (headless Chrome, fake model): stops from the messa
 README proposal: in the Chat row, after "Command+K to search": "Escape to stop an answer".
 changelog: Escape stops the answer that is being made, as the Stop button does.
 not verified: the desktop app (also whether a Mac full screen window stays); a real Allow card from a real tool call; a real Hindi or Japanese input method; the narrow sidebar slid open (Escape there stops the answer).
+
+## p245 READY
+branch: p245-drafts (from origin/main 5bf0beb)   tip: c466c637f912534069e3b909bbde43bf8fc7f848
+red: 226d16214f7b0508f9a8b7022505f0631e82cfa1    green: c466c637f912534069e3b909bbde43bf8fc7f848
+at red:   node scripts/check-drafts.mjs -> 4 check(s) failed ; node scripts/check-mic-ctl.mjs -> 3 check(s) failed
+at green: node scripts/check-drafts.mjs -> all 17 checks passed ; node scripts/check-mic-ctl.mjs -> all 65 checks passed
+gate: GATE PASSED: 127 steps (node scripts/check-all.mjs --js-only, Linux)   macOS CI: not run (see rule 7)
+findings (both reproduced in headless Chrome on the desktop page with a pretend Tauri, then fixed):
+ 1. Voice input that finished after a chat switch put the text in the chat then on screen.
+ 2. A chat changed from the Skills map (closing a tab there) left the message box one line high for a four-line draft (37 px, now 107).
+choices to know: the text goes to the chat where the mic was started (as P244 does for a file being read), and the status line says so, after the reply if one is running.
+If that chat was deleted meanwhile, the text goes to the box on screen, so nothing spoken is lost.
+files beyond the task's: src/mic-ctl.js (takes the place when a take starts), one setView line in src/main.js, scripts/check-mic-ctl.mjs.
+changelog: Voice input stays with the chat you spoke it in, and the message box keeps its height when you come back from the Skills map.
+not verified: not on a Mac; the transcription was a pretend one, with Chrome's fake microphone.
+
+## p242 READY (no branch: nothing changed; no finding)
+Read: src/attach-ctl.js, the attach lines of src/main.js and styles.css, both checks. Tried on the desktop page in headless Chrome with made-up DragEvent and
+ClipboardEvent: drop on the chat, drop on the Skills map, drop on open Settings (refused), the hint going by itself, spreadsheet-style paste stays text,
+picture-only paste is taken, files stay with their chat. From reading only: busy (answer, Live, approval card) refuses; a drop while the edit box is open goes to the composer.
+notes for A, not fixed:
+ 1. (reading) A suggestion chip click sends the chosen files along with the chip's words (send takes the tray even with keepDraft). Intended or not is a decision.
+ 2. (unverified, needs a Mac) if WebKit's "Copy Image" also puts the address on the clipboard as plain text, the paste is treated as text and the picture is not attached.
+not verified: no real drag from Finder, no real clipboard from Word, Excel or a browser; not on a Mac.
+
+## p243 READY
+branch: p243-damaged-card (from origin/main 5bf0beb)   tip: 11135b465268fc7cf60bc24f3266ed68ac361543
+red: 3f61aed2d6cc9ebc7da491e8192f2e97fd92f405    green: 11135b465268fc7cf60bc24f3266ed68ac361543
+at red:   node scripts/check-cards-ui.mjs -> 2 check(s) failed
+at green: node scripts/check-cards-ui.mjs -> all 28 checks passed
+gate: GATE PASSED: 127 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+confirmed: on main a saved card with {"toString":1} in Limitations left the chat with 0 messages drawn and the page error "Cannot convert object to primitive value"; here both messages draw.
+also covered: the same value in every other evidence-card text and in the test result card (text()).
+changelog: A damaged card in a restored chat no longer leaves the chat blank.
+not verified: not on a Mac; the card was seeded through the pretend backend, not through a real restore.
+
+## p247 READY
+branch: p247-delete-lands-last-used (from origin/main 5bf0beb)   tip: 628815e8883cfaf24b7160ec2908208610be8f69
+red: 3f316d88f4cb98ba47382b2e5b2944f9e48b2960    green: 628815e8883cfaf24b7160ec2908208610be8f69
+at red:   node scripts/check-chat-state.mjs -> 2 check(s) failed ; node scripts/check-chats-ctl.mjs -> 2 check(s) failed
+at green: node scripts/check-chat-state.mjs -> all 16 checks passed ; node scripts/check-chats-ctl.mjs -> all 177 checks passed
+gate: GATE PASSED: 127 steps (--js-only, Linux)   macOS CI: not run (see rule 7)
+checked on the desktop page (headless Chrome): main opens "Made last, used long ago", the branch opens "Used today".
+choices to know: "used last" means the top of History without a search, so an empty newest chat wins (History shows it first). Open tabs still win.
+Closing the last tab is unchanged (it opens a new chat).
+changelog: Deleting the chat in your last tab now opens the chat you used last.
+not verified: not on a Mac.
+
+## Note for A (2026-12-31)
+p245, p243 and p247 were merged together on 5bf0beb in a throwaway checkout: no conflict, GATE PASSED: 127 steps. Your queue for B is now empty.
