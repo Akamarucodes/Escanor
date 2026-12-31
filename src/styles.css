@@ -234,6 +234,7 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .to-end { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--line); background: var(--panel-2); color: var(--ink); display: grid; place-items: center; font-size: 16px; line-height: 1; cursor: pointer; }
 .to-end:hover { border-color: var(--glow-soft); color: var(--glow); }
 .to-end[hidden] { display: none; }
+#viewChat:not(.chatting) .to-end { display: none; }
 .note { font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); text-align: center; max-width: 740px; }
 .composer .icon-btn#attach { margin-left: -8px; }
 .attach-tray { width: min(740px, 100%); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
