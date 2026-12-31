@@ -1,5 +1,18 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2026-12-31 (noon). **A has done p243 and p247 himself: do not start them.** They are on `p249-train` (tip 4888e36) with A's p249 (an arrow back to the latest message: `followScroll` in `src/follow.js`, `#toEnd`; "(Esc)" on Stop's tooltip). Sahil has the merge command. Base new work on `origin/p249-train` until it is merged. Version stays 0.5.0.
+
+Your queue now: p242, p245, p250, p251, p252. Do not stop after one.
+
+### p250: second pair of eyes on A's p249, p247 and p243
+Owns `src/follow.js`, the `followScroll` line and `renderMsgs` in `src/main.js`, `.to-end` in `src/styles.css`, `afterDelete`, `byUse` in `src/chats-ctl.js`, `str` in `src/cards-ui.js`, their checks. Look for: the arrow showing when there is nowhere to go, or missing when there is; the arrow over an Allow card button, the attach tray or the drop hint, also in a short or narrow window; Live lines; keyboard and screen reader use. Failing test first; check the real page.
+
+### p251: save one chat as a readable text file (Markdown)
+Wanted: from the chat you are in, save its title and messages (who said what, code blocks as written) as a `.md` file, in the desktop app and the browser version. No API key may be in the file (see how `backup.rs` and `web/backup.js` check). Pictures: name them only. First read how backup writes to Downloads and reuse that; a new Rust crate or Tauri plugin means stop and write why in STATUS.md. Put the control where it does not crowd the composer, and say in STATUS.md where and why.
+
+### p252: Enter does nothing while an answer is being made, and says nothing
+First check it on the real page (the Mic button and Send are ignored then). If that is so, keep the typed text and say on the status line why it was not sent; nothing is sent by itself later. Owns `src/send-ctl.js` or `src/composer.js` (whichever decides it) and its check.
+
 Updated 2026-12-31 (00:15). **`p248-train` is merged and installed: `main` is 5bf0beb (version 0.5.0); the train branch is deleted.** p236 and p237 are in. Base all new work on `origin/main`. No 0.6.0 release for now; do not change version numbers.
 
 Your queue now: p242, p243, p245, p247. Do not stop after one.
