@@ -173,6 +173,7 @@ import { followScroll } from "./follow.js";
     $("viewChat").classList.toggle("on", v === "chat"); $("viewMap").classList.toggle("on", v === "map");
     $("navChat").setAttribute("aria-current", v === "chat" ? "page" : "false"); $("navMap").setAttribute("aria-current", v === "map" ? "page" : "false");
     if (v === "map") { mapCtl.open(); }
+    if (v === "chat") sizeInput(); /* P245: a chat that changed behind the map was measured while hidden */
     chatsCtl.renderRail(); chatsCtl.renderTabs();
   }
 
@@ -225,6 +226,7 @@ import { followScroll } from "./follow.js";
       setPressed: function (on) { $("mic").setAttribute("aria-pressed", on ? "true" : "false"); },
       setDisabled: function (off) { $("mic").disabled = off; }
     },
+    hold: function () { return drafts.hold(); },
     composer: {
       read: function () { return $("input").value; },
       put: function (text) { $("input").value = text; $("input").dispatchEvent(new Event("input")); $("input").focus(); }
@@ -275,7 +277,7 @@ import { followScroll } from "./follow.js";
     var i = $("input"); i.style.height = "auto";
     if (i.value && i.scrollHeight) i.style.height = Math.min(i.scrollHeight, 140) + "px"; /* the hidden chat view measures 0 */
   }
-  var drafts = createDrafts({ input: $("input"), attach: attachCtl, resize: sizeInput });
+  var drafts = createDrafts({ input: $("input"), attach: attachCtl, resize: sizeInput, has: function (id) { return chatsCtl.state().chats.some(function (c) { return c.id === id; }); } });
   /* Retry and Edit message (P181): the rules are in send-ctl.js, the buttons and the edit box in msgs-ui.js */
   var msgActions = { retry: function () { sender.retry(); toBox(); }, edit: editLast };
   /* Copy under a message (P199): false when the clipboard refuses, so the button does not show that it copied */

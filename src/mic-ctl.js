@@ -10,6 +10,8 @@
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
+     hold()       optional, called when a take starts: the place its text belongs to (drafts.js, P245). Its keep(change) answers true when it
+                  put the text away in the chat where the take began, because another chat is on screen now
      later(fn)    calls fn a little later: a transcription that fails while a reply is being made is held and shown on the status
                   line once the reply has ended (P201)
    The recorder also has cancel() (throws a take away). cancel() on the controller is what the page calls when a message is sent: a take
@@ -24,7 +26,8 @@ export function createMicController(o) {
   var state = "idle"; /* idle | starting | recording | transcribing */
   var dropStart = false; /* cancel() came while the microphone was still opening: the take is thrown away when it is ready (every new take starts with it false) */
   var lost = false; /* the microphone stopped by itself during this take */
-  var held = ""; /* an error waiting for the reply to end; "" when there is none */
+  var held = ""; /* a message waiting for the reply to end; "" when there is none */
+  var place = null; /* where the text of this take belongs (P245) */
   var recorder = o.makeRecorder(onLimit, onEnd);
 
   /* the status line belongs to a reply while one is being made */
@@ -62,6 +65,7 @@ export function createMicController(o) {
 
   function startTake() {
     o.clearActivity(); o.stopSpeech();
+    place = o.hold ? o.hold() : null;
     dropStart = false; lost = false; held = ""; /* an older error must not land on top of this take */
     setState("starting"); say("OPENING THE MICROPHONE...");
     recorder.start().then(function () {
@@ -86,7 +90,9 @@ export function createMicController(o) {
       return o.invoke("transcribe_audio", { wavBase64: bytesToBase64(encodeWav(normalizePeak(samples), TARGET_RATE)) }).then(function (text) {
         var said = String(text || "").trim();
         if (!said) { say(stopped || "NO SPEECH HEARD (" + describeTake(samples) + "; " + describeLevels(recorder.levels) + "). TRY AGAIN"); return; }
-        o.composer.put(joinTranscript(o.composer.read(), said));
+        function add(old) { return joinTranscript(old, said); }
+        if (place && place.keep(add)) { sayWhenFree((stopped ? stopped + ". " : "") + "VOICE TEXT IS IN THE CHAT WHERE YOU STARTED THE MIC"); return; }
+        o.composer.put(add(o.composer.read()));
         say(stopped && stopped + ". CHECK THE TEXT");
       });
     }).catch(function (err) {
