@@ -329,7 +329,11 @@ await check('P203: a reply saved with no text (stopped after a step) gets no Cop
 // ---- P189: a suggestion chip sends its own text, not the message box, so a draft in the box stays
 await check('send(text, { keepDraft: true }) does not empty the message box, and does everything else as a normal send', () => {
   const s = setup(); s.send('chip words', { keepDraft: true });
-  return same(s.log.map((x) => x.split(':')[0]), NORMAL_ORDER.filter((x) => x !== 'composer.clear').map((x) => x.split(':')[0])) && s.chat.msgs[0].t === 'chip words';
+  return same(s.log.map((x) => x.split(':')[0]), NORMAL_ORDER.filter((x) => x !== 'composer.clear' && x !== 'take').map((x) => x.split(':')[0])) && s.chat.msgs[0].t === 'chip words';
+});
+await check('p255: a suggestion chip sends only its own words: the chosen files stay in the tray for your own message', () => {
+  const s = setup({ atts: [FILE, IMAGE] }); s.send('chip words', { keepDraft: true });
+  return !s.log.includes('take') && s.chat.msgs[0].t === 'chip words' && same(s.chat.msgs[0].imgs, []) && s.invokes[0][1].msg.imgs === undefined && s.titles[0][1] === 'chip words';
 });
 await check('only keepDraft: true keeps the box: an empty options object or another value empties it as before', () => {
   return [{}, { keepDraft: false }, { keepDraft: 'yes' }, null].every((opts) => { const s = setup(); s.send('x', opts); return s.log.includes('composer.clear'); });
