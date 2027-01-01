@@ -176,7 +176,7 @@ function keepCounting(blocks) {
 }
 
 // A table row cut at its pipes; "\|" and a pipe inside `code` belong to their cell. One pass over the line.
-function splitRow(line) {
+export function splitRow(line) {
   var s = line.trim();
   var cells = [], cell = "", cut = false;
   for (var i = 0; i < s.length; i++) {

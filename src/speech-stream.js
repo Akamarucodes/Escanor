@@ -5,12 +5,14 @@
        number of a list item;
      - text with no such place is cut at a space at 280 characters;
      - code blocks are not spoken: one short note takes their place;
-     - a table row (a pipe at both ends) is handed on as its cells with commas between them, and the rule line under the
+     - a table row (a pipe at both ends, or a line starting with a pipe in a table: P258) is handed on as its cells with commas between them, and the rule line under the
        heading is left out. It is done here because a later piece of a long table arrives without that rule line, so the
        app could no longer tell that its pipes were a table's (P260);
      - at most 1200 characters are handed out for one reply, or options.limit when one is given (P207: a reply read on
        request is read whole).
    flush() hands out what is left. What a chunk says is cleaned up (markdown, links) by the app when the audio is made. */
+
+import { splitRow } from "./markdown.js";
 
 var FIRST_MIN = 25, NEXT_MIN = 60, MAX = 280, TOTAL = 1200;
 var CODE_NOTE = "The code is shown on screen.\n";
@@ -19,21 +21,27 @@ var SHORT_WORD = /(^|[\s("'*_])(e\.g|i\.e|[Ee]tc|vs|Dr|Mr|Mrs|Ms|Prof|St|No)\.$/
 var LIST_NUMBER = /(^|\n)[ \t]*\d+\.$/;
 var SENTENCE_END = /[.!?][)\]"'*_`]*$/;
 
+/* what may stand before a fence or a table row: spaces and quote marks. Inside code that is not quoted, ">" is code. */
+var MARKS = /^[ \t>]*/;
+var SPACES = /^[ \t]*/;
+var TICKS = /^`*/;
+var MAY_BE_RULE = /^[ \t>|:\r-]*$/;
+var RULE_ROW = /^\|[ \t|:]*-[ \t|:-]*$/; /* "|---|:--" : nothing but what a rule line is made of */
+var RULE_CELL = /^:?-+:?$/;
+
+/* Whether the line under a heading is the rule that makes the two a table, as the screen decides it (src/markdown.js). */
+function isRuleUnder(under, heading) {
+  var rule = under.replace(MARKS, "");
+  var cells = rule.indexOf("|") < 0 ? [] : splitRow(rule);
+  return cells.length > 0 && cells.every(function (c) { return RULE_CELL.test(c); }) && cells.length === splitRow(heading).length;
+}
+
 /* A table row as it is said, or "" for the rule line. "\|" and a pipe inside code belong to their cell. */
 function rowWords(line) {
-  var cells = [], cell = "", code = false;
-  for (var j = 0; j < line.length; j++) {
-    var ch = line[j];
-    if (ch === "\\" && line[j + 1] === "|") { cell += "|"; j++; continue; }
-    if (ch === "|" && !code) { cells.push(cell); cell = ""; continue; }
-    if (ch === "`") code = !code;
-    cell += ch;
-  }
-  cells.push(cell);
-  cells = cells.map(function (c) { return c.trim(); }).filter(Boolean);
-  if (cells.every(function (c) { return /^:?-+:?$/.test(c); })) return "";
+  var cells = splitRow(line).filter(Boolean);
+  if (cells.every(function (c) { return RULE_CELL.test(c); })) return "";
   var said = cells.join(", ");
-  return said + (/[.!?:;,]$/.test(said) ? "" : ".") + "\n";
+  return said + (/[.!?:;,][)\]"'*_`]*$/.test(said) ? "" : ".") + "\n";
 }
 
 export function createSpeechSplitter(options) {
@@ -41,7 +49,9 @@ export function createSpeechSplitter(options) {
   var pending = "";           /* arrived, not looked at yet */
   var text = "";              /* looked at, not handed out yet */
   var out = [], handed = 0, full = false;
-  var lineStart = true, skipLine = false, inCode = false;
+  var lineStart = true, skipLine = false;
+  var fence = 0, quotedFence = false; /* the backticks that opened the code we are in (0 outside), and whether in a quote */
+  var inTable = false;                /* a rule line has been seen: a line starting with a pipe is a row */
 
   /* hands out the first n characters that are waiting */
   function emit(n) {
@@ -70,40 +80,77 @@ export function createSpeechSplitter(options) {
     }
   }
 
-  /* looks at what has arrived; `all` says nothing more is coming for now, so a half fence is ordinary text */
+  function say(words) { for (var k = 0; k < words.length; k++) add(words[k]); }
+
+  /* where the line that holds position `from` ends; -1 while its line break has not arrived */
+  function lineEnd(from) { return pending.indexOf("\n", from); }
+
+  /* Looks at the start of a line, at pending[i]. Answers where to go on from, or -1 to wait for more text. `all` says nothing
+     more is coming for now, so what is there is all there is of the line. */
+  function startLine(i, all) {
+    var rest = pending.slice(i);
+    var marks = (fence && !quotedFence ? SPACES : MARKS).exec(rest)[0];
+    var ticks = TICKS.exec(rest.slice(marks.length))[0].length;
+    var after = i + marks.length + ticks;
+    if (!all && after === pending.length) return -1; /* it may still become a fence or a table row */
+    if (fence && quotedFence && marks.indexOf(">") < 0) fence = 0; /* code in a quote ends with the quote */
+
+    if (ticks >= 3) {
+      var end = lineEnd(after);
+      var tail = pending.slice(after, end < 0 ? pending.length : end);
+      if (tail.indexOf("`") < 0) { /* with another backtick on the line it is text */
+        if (end < 0 && !all) return -1;
+        if (!fence) {
+          fence = ticks; quotedFence = marks.indexOf(">") >= 0; inTable = false;
+          say(CODE_NOTE);
+        } else if (ticks >= fence && !tail.trim()) {
+          fence = 0;
+        }
+        return end < 0 ? pending.length : end + 1;
+      }
+    }
+    if (fence) { skipLine = true; lineStart = false; return i; }
+    if (pending[i + marks.length] === "|") return pipeLine(i, marks, all);
+    inTable = false;
+    lineStart = false;
+    return i;
+  }
+
+  /* a line that starts with a pipe: a table row is turned into words as a whole line */
+  function pipeLine(i, marks, all) {
+    var end = lineEnd(i);
+    if (end < 0 && !all) return -1;
+    var next = end < 0 ? pending.length : end + 1;
+    var row = pending.slice(i + marks.length, end < 0 ? pending.length : end).trim();
+    var closed = row.length > 1 && row[row.length - 1] === "|";
+    var rule = RULE_ROW.test(row);
+    if (!closed && !rule && !inTable && end >= 0) { /* a heading with no closing pipe: the line under it tells */
+      var stop = lineEnd(next);
+      var under = pending.slice(next, stop < 0 ? pending.length : stop);
+      if (stop < 0 && !all && MAY_BE_RULE.test(under)) return -1;
+      rule = isRuleUnder(under, row);
+    }
+    if (!closed && !rule && !inTable) { lineStart = false; return i; }
+    if (rule) inTable = true;
+    say(rowWords(row));
+    return next;
+  }
+
+  /* looks at what has arrived */
   function read(all) {
     var i = 0;
     while (i < pending.length) {
-      if (skipLine) { /* the rest of a fence line, or a line inside a code block */
-        var end = pending.indexOf("\n", i);
+      if (skipLine) { /* a line inside a code block */
+        var end = lineEnd(i);
         if (end < 0) { i = pending.length; break; }
         skipLine = false; lineStart = true; i = end + 1;
         continue;
       }
       if (lineStart) {
-        var head = /^[ \t]*`{0,3}/.exec(pending.slice(i))[0];
-        if (/```$/.test(head)) {
-          inCode = !inCode;
-          if (inCode) for (var k = 0; k < CODE_NOTE.length; k++) add(CODE_NOTE[k]);
-          skipLine = true; lineStart = false; i += head.length;
-          continue;
-        }
-        if (!all && i + head.length === pending.length) break; /* it may still become a fence */
-        if (inCode) { lineStart = false; skipLine = true; continue; }
-        var lead = /^[ \t>]*/.exec(pending.slice(i))[0];
-        if (!all && i + lead.length === pending.length) break; /* it may still become a table row */
-        if (pending[i + lead.length] === "|") {
-          var stop = pending.indexOf("\n", i);
-          if (stop < 0 && !all) break; /* a row is turned into words as a whole line */
-          var row = pending.slice(i + lead.length, stop < 0 ? pending.length : stop).trim();
-          if (row.length > 1 && row[row.length - 1] === "|") {
-            var said = rowWords(row);
-            for (var c = 0; c < said.length; c++) add(said[c]);
-            i = stop < 0 ? pending.length : stop + 1;
-            continue; /* the next line starts here */
-          }
-        }
-        lineStart = false;
+        var from = startLine(i, all);
+        if (from < 0) break;
+        i = from;
+        continue;
       }
       var ch = pending[i++];
       add(ch);
