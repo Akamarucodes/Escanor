@@ -316,6 +316,7 @@ import { followScroll } from "./follow.js";
   var sender = createSender({
     busy: function () { return busy; },
     setBusy: function (on) { busy = on; if (!on) chatsCtl.searchAgain(); },
+    live: function () { return liveCtl.state() !== "off"; },
     attach: attachCtl,
     view: function () { return view; },
     setView: function (v) { setView(v); },

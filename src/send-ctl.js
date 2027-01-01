@@ -1,9 +1,10 @@
 /* Sending a message (P115): everything between pressing Send and the start of the run, kept out of main.js so it can be tested.
-   createSender(o) returns { send(text, opts), retry(), edit(text) }. send ignores a call while an answer is being made or a chosen file is still being read,
+   createSender(o) returns { send(text, opts), retry(), edit(text) }. send sends nothing while an answer is being made (the status line says why, P252) or a chosen file is still being read,
    and one with nothing to send; it switches to the chat view, finds the open chat (the status line says so when there is none),
    locks the chat, clears the orb and cuts off speech and a mic take, puts the message (typed text and files) in the chat and asks
    the app to keep it, adds the reply box, builds the run and starts chat_agent. Everything it needs comes in as an argument:
      busy(), setBusy(on)       the lock: a chat is busy from Send until the run ends
+     live()                    true while Live voice holds that lock
      attach                    the files tray { ready(), list(), take() }
      view(), setView(v)        which view is on screen ("chat" or "map")
      chats                     { current(), autoTitle(chat, title), polishTitle(chat) }
@@ -190,5 +191,11 @@ export function createSender(o) {
     });
   }
 
-  return { send: send, retry: retry, edit: edit };
+  /* Enter while an answer is being made or Live is on (P252): nothing is sent, now or later. The words stay in the box and the status line says why. */
+  function sendOrSayWhy(text, opts) {
+    if (o.busy() && (String(text || "").trim() || o.attach.list().length)) o.setStatus(o.live() ? "NOT SENT: END LIVE FIRST" : "NOT SENT: WAIT FOR THE ANSWER TO FINISH");
+    send(text, opts);
+  }
+
+  return { send: sendOrSayWhy, retry: retry, edit: edit };
 }
