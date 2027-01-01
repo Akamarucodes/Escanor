@@ -181,6 +181,32 @@ fn table_row(line: &str) -> String {
     cells.iter().map(|c| c.trim()).filter(|c| !c.is_empty()).collect::<Vec<_>>().join(", ")
 }
 
+// A line of three or more "-", "*" or "_", spaces allowed, draws a rule and says nothing.
+fn is_rule_line(line: &str) -> bool {
+    let mut marks = line.chars().filter(|c| !c.is_whitespace());
+    let Some(first) = marks.next() else { return false };
+    let mut count = 1;
+    matches!(first, '-' | '*' | '_') && marks.all(|c| {
+        count += 1;
+        c == first
+    }) && count >= 3
+}
+
+// The box of a checklist item: an empty one says nothing, a ticked one says that the item is done.
+fn without_box(item: &str) -> String {
+    for (mark, said) in [("[ ]", ""), ("[x]", "Done: "), ("[X]", "Done: ")] {
+        if let Some(rest) = item.strip_prefix(mark) {
+            if rest.starts_with(' ') {
+                return format!("{said}{}", rest.trim_start());
+            }
+            if rest.is_empty() {
+                return String::new();
+            }
+        }
+    }
+    item.to_string()
+}
+
 pub fn speakable_text(markdown: &str) -> String {
     let mut pieces: Vec<String> = Vec::new();
     let mut in_code = false;
@@ -204,6 +230,10 @@ pub fn speakable_text(markdown: &str) -> String {
         if in_code {
             continue;
         }
+        if is_rule_line(line) {
+            in_table = false;
+            continue;
+        }
         let row;
         in_table = in_table && line.contains('|');
         if !in_table && line.contains('|') && lines.peek().is_some_and(|next| is_table_rule(strip_quote(next))) {
@@ -214,10 +244,13 @@ pub fn speakable_text(markdown: &str) -> String {
             row = table_row(line);
             row.as_str()
         } else {
-            strip_block_marker(line)
+            let item = strip_block_marker(line);
+            // only after a list mark: "[x] marks the spot" at the start of a sentence stays as it is
+            row = if item != line.trim() && !line.trim().starts_with('#') { without_box(item) } else { item.to_string() };
+            row.as_str()
         };
         let text = replace_bare_urls(&strip_links(said));
-        let text = text.replace("**", "").replace("__", "").replace(['*', '`'], "");
+        let text = text.replace("**", "").replace("__", "").replace("~~", "").replace(['*', '`'], "");
         let text = text.trim();
         if text.is_empty() {
             continue;
