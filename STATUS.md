@@ -1093,3 +1093,24 @@ FINISH", no take starts, none starts later; after the answer the Mic works. The 
 limit: as in p252, the run's next step or first words replace the message.
 changelog: A click on the microphone while an answer is being made now says why nothing was recorded.
 not verified: not on a Mac.
+
+## p265 READY
+branch: p265-saved-text (from origin/p259-train 4653438; merge p259 first)   tip: 1daf273838ef19bb81891548b44d50ff3c27d40f
+red: 165400670bcee217feb1111892e20c1e839f8011    green: 1daf273838ef19bb81891548b44d50ff3c27d40f
+at red:   node scripts/check-chat-text.mjs -> 5 check(s) failed
+at green: node scripts/check-chat-text.mjs -> all 28 checks passed
+gate: GATE PASSED: 128 steps (--js-only, Linux; no Rust change)   macOS CI: not run (see rule 7)
+findings (all in my p251 file, src/chat-text.js):
+1. "- ```js ... ```" (a whole, closed block on the line of its list mark) got an added ``` that opened a new block and took the
+   next speakers into it. So did a block under a list item that had ended or been left open.
+2. An unclosed <!-- , <pre>, <script>, <style>, <textarea>, <? or <![CDATA[ at the margin hid everything after it in a viewer.
+3. A reply whose line ends are a bare \r was not seen as having a fence.
+The file now follows the open quotes and list items and adds a closing line only for a block open at the margin.
+compared with markdown-it (CommonMark mode) on random awkward messages: 40,000 per seed, several seeds, none took the next
+speaker in; a handful per 40,000 get a closing line they did not strictly need (ordered list starting at 10 after a quote).
+Quotes and lists are followed 64 deep (a line of 25,000 list marks took 23 s before that limit).
+Live and restored chats hold only role u or b and plain text, so they need nothing of their own (from reading the code).
+the saved text was also taken from the desktop page with a pretend app.
+seen, not changed: a message that itself has a line "## You" or "## Escanor" looks like another speaker in the file.
+changelog: A saved chat no longer lets a code block or an unclosed HTML comment swallow the messages after it.
+not verified: not on a Mac; no viewer other than markdown-it was tried.
