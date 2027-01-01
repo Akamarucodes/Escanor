@@ -1,6 +1,8 @@
 // Turns model text into a plain data tree. It never builds HTML, so the caller can render it
 // with createElement and textContent only, never by parsing model text as HTML.
 
+import { highlight } from "./highlight.js";
+
 // An italic run longer than this is treated as literal stars. It keeps the scan short: the reply is parsed again
 // for every streamed chunk, and a text full of unmatched stars would otherwise cost the square of its length.
 var ITALIC_REACH = 800;
@@ -51,6 +53,19 @@ function realAddress(href) {
   try { return new URL(href).href; } catch (e) { return null; }
 }
 
+// Inline code between two or more backticks ends at the next run of exactly as many, so it may hold a backtick itself.
+// A longer run than this is text.
+var MAX_TICKS = 8;
+function sameRun(s, from, n) {
+  for (var j = s.indexOf("`", from); j >= 0; j = s.indexOf("`", j)) {
+    var k = j;
+    while (s[k] === "`") k++;
+    if (k - j === n) return j;
+    j = k;
+  }
+  return -1;
+}
+
 export function parseInline(s) {
   var out = [];
   var buf = "";
@@ -58,7 +73,20 @@ export function parseInline(s) {
   function flush() { if (buf) { out.push({ t: "text", v: buf }); buf = ""; } }
   while (i < s.length) {
     var ch = s[i];
-    if (ch === "`") {
+    if (ch === "`" && s[i + 1] === "`") {
+      var ticks = 2;
+      while (s[i + ticks] === "`") ticks++;
+      var stop = ticks <= MAX_TICKS ? sameRun(s, i + ticks, ticks) : -1; // no partner: no later run of this length either
+      if (stop >= 0) {
+        var held = s.slice(i + ticks, stop);
+        // one space at each end sets the backticks apart from a backtick in the code
+        if (held[0] === " " && held[held.length - 1] === " " && held.trim()) held = held.slice(1, -1);
+        flush(); out.push({ t: "code", v: held }); i = stop + ticks;
+      } else {
+        buf += s.slice(i, i + ticks); i += ticks;
+      }
+      continue;
+    } else if (ch === "`") {
       var j = s.indexOf("`", i + 1);
       if (j > i + 1) { flush(); out.push({ t: "code", v: s.slice(i + 1, j) }); i = j + 1; continue; }
     } else if (ch === "*" && s[i + 1] === "*") {
@@ -367,11 +395,24 @@ function codeBlockEl(b, d) {
   if (b.lang) code.setAttribute("data-lang", b.lang);
   HIDDEN.lastIndex = 0;
   var hidden = HIDDEN.test(b.text);
-  if (hidden) markedInto(code, b.text, d); else code.textContent = b.text;
+  var parts = hidden ? null : highlight(b.text, b.lang);
+  if (hidden) markedInto(code, b.text, d);
+  else if (parts) parts.forEach(function (part) {
+    if (!part.k) { code.appendChild(d.createTextNode(part.v)); return; }
+    var span = d.createElement("span");
+    span.className = "tk-" + part.k;
+    span.textContent = part.v;
+    code.appendChild(span);
+  });
+  else code.textContent = b.text;
   pre.appendChild(code);
   var box = d.createElement("div");
   box.className = "md-code";
   if (b.text) {
+    // a long line scrolls sideways; WebKit does not give a scrolling box the keyboard focus by itself
+    pre.setAttribute("tabindex", "0");
+    pre.setAttribute("role", "group");
+    pre.setAttribute("aria-label", b.lang ? b.lang + " code" : "Code");
     var bar = d.createElement("div");
     bar.className = "md-code-bar";
     var lang = d.createElement("span");

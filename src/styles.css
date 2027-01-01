@@ -196,6 +196,10 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .md code { font-family: var(--font-mono); font-size: 12.5px; }
 .md :not(pre) > code { background: var(--void); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; }
 .md pre code { white-space: pre; }
+.md .tk-k { color: var(--glow); }
+.md .tk-s { color: var(--ok); }
+.md .tk-n { color: var(--warn); }
+.md .tk-c { color: var(--ink-dim); font-style: italic; }
 .md .md-code > pre { margin: 0; direction: ltr; text-align: left; }
 .md-code-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-dim); }
 .md .md-code-bar .md-code-copy { margin-left: auto; }

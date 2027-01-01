@@ -126,8 +126,8 @@ const checks = [
   ['p263: a checklist item shows an empty or a ticked box', t(() => same(P('- [ ] a\n- [x] b\n- [X]\n1. c').map((b) => b.type), ['ul', 'ol']) && same(P('- [ ] a\n- [x] b\n- [X]')[0].items, [[tx('\u2610 a')], [tx('\u2611 b')], [tx('\u2611')]]))],
   ['p263: a link or a word in brackets at the start of an item is no box', t(() => same(P('- [x](https://a.co) y')[0].items[0][0].t, 'a') && same(P('- [xy] z')[0].items[0], [tx('[xy] z')]))],
   // p266: inline code between two or more backticks, as common Markdown reads it
-  ['p266: code between two or three backticks is code, and may hold a backtick', t(() => same(P('a ```x``` b')[0].inline, [tx('a '), { t: 'code', v: 'x' }, tx(' b')]) && same(P('``a`b``')[0].inline, [{ t: 'code', v: 'a`b' }]) && same(P('`` ` ``')[0].inline, [{ t: 'code', v: '`' }]))],
-  ['p266: a run of backticks with no equal run stays as typed, and single backticks work as before', t(() => same(P('x ``foo` y')[0].inline, [tx('x ``foo` y')]) && same(P('``')[0].inline, [tx('``')]) && same(P('````a')[0].inline, [tx('````a')]) && same(P('`a` `b`')[0].inline, [{ t: 'code', v: 'a' }, tx(' '), { t: 'code', v: 'b' }]))],
+  ['p266: code between two or three backticks is code, and may hold a backtick', t(() => same(P('a ```x``` b')[0].inline, [tx('a '), { t: 'code', v: 'x' }, tx(' b')]) && same(P('``a`b``')[0].inline, [{ t: 'code', v: 'a`b' }]) && same(P('`` ` ``')[0].inline, [{ t: 'code', v: '`' }]) && same(P('``a```b``')[0].inline, [{ t: 'code', v: 'a```b' }]) && same(P('a ``  ``')[0].inline[1], { t: 'code', v: '  ' }))],
+  ['p266: a run of backticks with no equal run stays as typed, and single backticks work as before', t(() => same(P('x ``foo` y')[0].inline, [tx('x ``foo` y')]) && same(P('``')[0].inline, [tx('``')]) && same(P('b ````a')[0].inline, [tx('b ````a')]) && same(P('`a` `b`')[0].inline, [{ t: 'code', v: 'a' }, tx(' '), { t: 'code', v: 'b' }]))],
   ['p266: very many runs of backticks parse in under 1.5 seconds', t(() => fastest(() => { P('a``'.repeat(1) + 'b```c'.repeat(20000)); P('x``y'.repeat(1) + ' ```````` '.repeat(8000)); P('a' + '`'.repeat(100000)); }) < 1500)],
 ];
 

@@ -66,6 +66,16 @@ check('the worst code up to the limit is still coloured quickly', () => {
   if (ms >= 4000) console.log('     took ' + ms + ' ms');
   return ms < 4000;
 });
+check('python: a # right after a word is a comment too', () => same(of('a = 1#c', 'py', 'c'), ['#c']));
+check('one minus is not a comment in sql', () => same(of('a - b', 'sql', 'c'), []));
+check('"/*/" does not close a block comment', () => same(of('/*/ a */ b', 'js', 'c'), ['/*/ a */']));
+check('very many quotes with no partner are not looked through again and again', () => {
+  const code = '\\"'.repeat(m.MAX_COLOR / 2), t0 = cpuMs();
+  for (let k = 0; k < 20; k++) if (H(code, 'js') === null) return false;
+  const ms = cpuMs() - t0;
+  if (ms >= 1000) console.log('     took ' + ms + ' ms');
+  return ms < 1000;
+});
 check('random code is never changed', () => {
   const bits = ['a', 'if', ' ', '\n', '"', "'", '`', '\\', '/', '*', '#', '-', '.', '1', '$', '{', '}', '\u2028', '\t', '\r', '\u{1F600}'];
   let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
