@@ -1028,3 +1028,17 @@ just before the answer starts shows it only briefly.
 seen, not fixed (not in p252's files): a click on Mic during an answer is also ignored with no words (mic-ctl.js, `if (o.busy()) return`).
 changelog: Pressing Enter while an answer is being made now says why nothing was sent.
 not verified: not on a Mac.
+
+## p253 READY
+branch: p253-copy-image (from origin/p254-train b3d6661; merge p254 first)   tip: 49ce4e36e5100d045527b209b70d44360a6fc67b
+red: f4a4ecee8d672ff1a36706c8d0a0db9e41eb3105    green: 49ce4e36e5100d045527b209b70d44360a6fc67b
+at red:   node scripts/check-attach-ctl.mjs -> 3 check(s) failed
+at green: node scripts/check-attach-ctl.mjs -> all 69 checks passed
+gate: GATE PASSED: 127 steps (--js-only, Linux; no Rust change of mine)   macOS CI: not run (see rule 7)
+rule: attached when the only text is one bare http(s) address, a file is a picture, and the clipboard's HTML holds no <table>.
+The table condition is mine, beyond the board: a spreadsheet cell holding only an address also carries a picture of itself.
+checked on the desktop page with a real clipboard and Ctrl+V (headless Chrome): before, the address was typed and the picture
+lost; after, the picture is in the tray and the box is empty; words with an address, and a table cell, still paste as text.
+changelog: Pasting a picture copied from a web page now attaches the picture.
+not verified: not on a Mac. Whether WKWebView gives the picture in clipboardData.files for "Copy Image", its type, and whether
+Safari adds other text than the address are not tested; only Chrome was tried.
