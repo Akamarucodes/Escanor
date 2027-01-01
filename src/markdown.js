@@ -70,6 +70,14 @@ export function parseInline(s) {
     } else if (ch === "*") {
       var e = findItalicEnd(s, i);
       if (e > 0) { flush(); out.push({ t: "i", kids: parseInline(s.slice(i + 1, e)) }); i = e + 1; continue; }
+    } else if (ch === "~" && s[i + 1] === "~") {
+      if (s[i - 1] !== "~" && s[i + 2] !== "~" && !isSpace(s[i + 2])) {
+        var q = s.indexOf("~~", i + 2);
+        if (q > i + 2 && !isSpace(s[q - 1]) && s[q + 2] !== "~") { flush(); out.push({ t: "s", kids: parseInline(s.slice(i + 2, q)) }); i = q + 2; continue; }
+      }
+      buf += "~~";
+      i += 2;
+      continue;
     } else if (ch === "[") {
       var close = s.indexOf("](", i + 1);
       if (close > i + 1 && close - i <= LABEL_REACH && pairedBrackets(s.slice(i + 1, close))) {
@@ -104,8 +112,12 @@ var FENCE = /^(\s*)```\s*(?:([A-Za-z0-9_+-]+)\s*)?$/;
 var HEADING = /^(#{1,6})\s+([\s\S]*)$/;
 var RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 // The text of a line is taken with [\s\S] and not ".": "." stops at U+2028 and U+2029, which the line split does not.
-var BULLET = /^(\s*)[-*]\s+(\S[\s\S]*)$/;
+var BULLET = /^(\s*)[-*+]\s+(\S[\s\S]*)$/;
 var NUMBER = /^(\s*)(\d+)[.)]\s+(\S[\s\S]*)$/;
+
+// The box of a checklist item, "[ ]" or "[x]", as a box that is empty or ticked. "[x](address)" is a link, not a box.
+var BOX = /^\[([ xX])\](?=\s|$)/;
+function boxed(text) { return text.replace(BOX, function (_, mark) { return mark === " " ? "\u2610" : "\u2611"; }); }
 
 function width(indent) { return indent.replace(/\t/g, "    ").length; }
 
@@ -132,7 +144,7 @@ function listAt(lines, i, level) {
       continue;
     }
     if (m.type !== block.type) break;
-    block.items.push(parseInline(m.text));
+    block.items.push(parseInline(boxed(m.text)));
     i++;
   }
   if (sub.length) block.sub = sub;
@@ -313,6 +325,7 @@ function inlineInto(parent, nodes, d) {
   nodes.forEach(function (n) {
     if (n.t === "b") { var b = d.createElement("strong"); inlineInto(b, n.kids, d); parent.appendChild(b); }
     else if (n.t === "i") { var it = d.createElement("em"); inlineInto(it, n.kids, d); parent.appendChild(it); }
+    else if (n.t === "s") { var del = d.createElement("del"); inlineInto(del, n.kids, d); parent.appendChild(del); }
     else if (n.t === "code") { var c = d.createElement("code"); c.textContent = n.v; parent.appendChild(c); }
     else if (n.t === "a") {
       var a = d.createElement("a");
