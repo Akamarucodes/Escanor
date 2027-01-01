@@ -1,14 +1,17 @@
 #!/bin/bash
 # train-p266: everything since p259. Claude B's p258 review fixes (code fences, spoken replies around code and tables, a wide table from the
-# keyboard) and A's p266: coloured code blocks, code blocks that scroll from the keyboard, code between two or three backticks. No new version.
+# keyboard), his p264 (Mic during an answer says why) and p265 (a saved chat cannot swallow the next speaker), and A's p266: coloured code
+# blocks, code blocks that scroll from the keyboard, code between two or three backticks. No new version.
 TRAIN="p266-train"
 MAIN_OLD="46534383e79f71c963232e33edded1c08504b459"
-TIP="264c895e4ac07d6d99a94f72d79a68290e2d205e"
-COMMITS="9"
+TIP="365b8aec08ee4f1845afea03304b313e587945f8"
+COMMITS="14"
 CONF_GATE_STEPS=131
 CONF_CARGO_PASSED=1248   # 1245, three speech tests (p258)
 WEB_CHANGED=yes
-B_CODE="p258-review bfeefc280c73a79539088d6c38ffd37f87b971a7 scripts/check-speech-stream.mjs src-tauri/src/tts.rs src/speech-stream.js"
+B_CODE="p258-review bfeefc280c73a79539088d6c38ffd37f87b971a7 scripts/check-speech-stream.mjs src-tauri/src/tts.rs src/speech-stream.js
+p264-mic-says-why c56a6cabfffba5ce6deb5b445129b0b42796bafd scripts/check-mic-ctl.mjs scripts/check-mic-wiring.mjs src/main.js src/mic-ctl.js
+p265-saved-text 1daf273838ef19bb81891548b44d50ff3c27d40f scripts/check-chat-text.mjs src/chat-text.js"
 PROOFS="js-red|76c11f4823efbfd5bd8d6fda63304e555d0648d3|check-markdown.mjs|4 check(s) failed
 rust-red|76c11f4823efbfd5bd8d6fda63304e555d0648d3|tts::tests::a_longer_fence tts::tests::backticks_closed tts::tests::code_left_open|test result: FAILED. 0 passed; 3 failed
 js-red|7c54dc620acf72a6758c0267653c89bbb0e47328|check-speech-stream.mjs|8 check(s) failed
@@ -16,11 +19,17 @@ js-red|7d46496e36efd7efa7500cb58713f7ad6af5ab9b|check-markdown-dom.mjs|1 check(s
 js-red|bf3ed07c57f389e6c0f5c2d3eb2f473b7c331745|check-highlight.mjs|20 check(s) failed
 js-red|bf3ed07c57f389e6c0f5c2d3eb2f473b7c331745|check-markdown.mjs|2 check(s) failed
 js-red|bf3ed07c57f389e6c0f5c2d3eb2f473b7c331745|check-markdown-dom.mjs|3 check(s) failed
-js-pass|264c895e4ac07d6d99a94f72d79a68290e2d205e|check-highlight.mjs|all 24 checks passed
-js-pass|264c895e4ac07d6d99a94f72d79a68290e2d205e|check-markdown.mjs|all 95 checks passed
-js-pass|264c895e4ac07d6d99a94f72d79a68290e2d205e|check-markdown-dom.mjs|all 54 checks passed
-js-pass|264c895e4ac07d6d99a94f72d79a68290e2d205e|check-speech-stream.mjs|all 41 checks passed"
-BRANCHES="p266-train:264c895e4ac07d6d99a94f72d79a68290e2d205e p258-review:bfeefc280c73a79539088d6c38ffd37f87b971a7"
+js-red|f98f783a2671c4aa8188aeeec05ff29e9a583684|check-mic-ctl.mjs|2 check(s) failed
+js-red|f98f783a2671c4aa8188aeeec05ff29e9a583684|check-mic-wiring.mjs|1 check(s) failed
+js-red|48c71d6e6e3da1ebcec16c92279878e7ddc9f396|check-chat-text.mjs|5 check(s) failed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-highlight.mjs|all 24 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-markdown.mjs|all 95 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-markdown-dom.mjs|all 54 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-speech-stream.mjs|all 41 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-mic-ctl.mjs|all 67 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-mic-wiring.mjs|all 24 checks passed
+js-pass|365b8aec08ee4f1845afea03304b313e587945f8|check-chat-text.mjs|all 28 checks passed"
+BRANCHES="p266-train:365b8aec08ee4f1845afea03304b313e587945f8 p258-review:bfeefc280c73a79539088d6c38ffd37f87b971a7 p264-mic-says-why:c56a6cabfffba5ce6deb5b445129b0b42796bafd p265-saved-text:1daf273838ef19bb81891548b44d50ff3c27d40f"
 # merge-train.sh: the part that is the same for every merge. The block above it (the conf) says what this train carries.
 # It proves the train, fast-forwards main over it, pushes, rebuilds the web page and deletes the merged branches. It does not touch the installed app.
 # Overrides for a dry run only: ESCANOR_REPO, GATE_CMD, GATE_STEPS, CARGO_PASSED, RUST_CMD.
