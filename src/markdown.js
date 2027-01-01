@@ -429,6 +429,7 @@ function blockEl(b, d) {
     if (b.type === "ol" && b.start && b.start !== 1) el.setAttribute("start", String(b.start));
     b.items.forEach(function (item, k) {
       var li = d.createElement("li");
+      if (b.type === "ul" && item[0] && item[0].t === "text" && /^[\u2610\u2611]/.test(item[0].v)) li.className = "md-task";
       inlineInto(li, item, d);
       if (b.sub && b.sub[k]) b.sub[k].forEach(function (child) { li.appendChild(blockEl(child, d)); });
       el.appendChild(li);

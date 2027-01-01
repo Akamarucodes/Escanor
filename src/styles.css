@@ -181,6 +181,7 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .md ul, .md ol { padding-left: 22px; }
 .md li + li { margin-top: 4px; }
 .md li > ul, .md li > ol { margin-top: 4px; }
+.md ul > li.md-task { list-style: none; margin-left: -18px; }
 .md .md-table { overflow-x: auto; }
 .md table { border-collapse: collapse; font-size: 13px; }
 .md th, .md td { border: 1px solid var(--line); padding: 5px 9px; text-align: left; vertical-align: top; overflow-wrap: break-word; }
