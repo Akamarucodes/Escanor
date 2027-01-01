@@ -1079,3 +1079,17 @@ Seen, not changed:
 Timings: very large made-up inputs parsed in under 60 ms each; none hung.
 changelog: Code blocks with names such as C# now draw correctly, spoken replies no longer read hidden code or table marks, and a wide table can be scrolled from the keyboard.
 not verified: not on a Mac, and nothing was tried in WebKit. Voice was a stand-in: what the page hands to the voice was checked, no audio was played.
+
+## p264 READY
+branch: p264-mic-says-why (from origin/p259-train 4653438; merge p259 first)   tip: c56a6cabfffba5ce6deb5b445129b0b42796bafd
+red: 5fc55fd472da468a1f39404f8ffa0db9257fe2c5    green: c56a6cabfffba5ce6deb5b445129b0b42796bafd
+at red:   node scripts/check-mic-ctl.mjs -> 2 check(s) failed ; node scripts/check-mic-wiring.mjs -> 1 check(s) failed
+at green: node scripts/check-mic-ctl.mjs -> all 67 checks passed ; node scripts/check-mic-wiring.mjs -> all 24 checks passed
+gate: GATE PASSED: 128 steps (--js-only, Linux; no Rust change)   macOS CI: not run (see rule 7)
+beyond mic-ctl.js: one `live:` port line in main.js (as p252 did), so that during Live it says "MIC NOT STARTED: END LIVE FIRST".
+the existing check "a click while a reply is being made does nothing" now expects the one status message (intended change).
+checked on the desktop page at 1100x760 and 390x700: during an answer the line says "MIC NOT STARTED: WAIT FOR THE ANSWER TO
+FINISH", no take starts, none starts later; after the answer the Mic works. The Live message is unit-checked only.
+limit: as in p252, the run's next step or first words replace the message.
+changelog: A click on the microphone while an answer is being made now says why nothing was recorded.
+not verified: not on a Mac.
