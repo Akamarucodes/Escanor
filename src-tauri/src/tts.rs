@@ -766,6 +766,19 @@ mod tests {
     }
 
     #[test]
+    fn rule_lines_are_not_read() {
+        assert_eq!(speakable_text("One.\n\n---\n\n***\n___\n- - -\n> ----\nTwo."), "One. Two.");
+        assert_eq!(speakable_text("- one\n--\n* two"), "one. --. two.");
+    }
+
+    #[test]
+    fn strikethrough_marks_and_checklist_boxes_are_not_read() {
+        assert_eq!(speakable_text("~~Old~~ new."), "Old new.");
+        assert_eq!(speakable_text("- [ ] buy milk\n- [x] call Asha\n1. [X] done thing"), "buy milk. Done: call Asha. Done: done thing.");
+        assert_eq!(speakable_text("See [x] in the list."), "See [x] in the list.");
+    }
+
+    #[test]
     fn a_table_ends_where_the_pipes_end_and_a_pipe_inside_code_stays_in_its_cell() {
         assert_eq!(speakable_text("A | B\n--|--\n1 | 2\nThen.\nUse a || b here."), "A, B. 1, 2. Then. Use a || b here.");
         assert_eq!(speakable_text("| `p || q` | x |\n|---|---|"), "p || q, x.");
