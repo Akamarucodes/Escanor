@@ -77,7 +77,7 @@ check('very many quotes with no partner are not looked through again and again',
   return ms < 1000;
 });
 check('random code is never changed', () => {
-  const bits = ['a', 'if', ' ', '\n', '"', "'", '`', '\\', '/', '*', '#', '-', '.', '1', '$', '{', '}', '\u2028', '\t', '\r', '\u{1F600}'];
+  const bits = ['a', 'if', ' ', '\n', '"', "'", '`', '\\', '/', '*', '#', '-', '.', '1', '=', '(', ')', '[', ']', '@', '<', '>', '$', '{', '}', '\u2028', '\t', '\r', '\u{1F600}'];
   let seed = 5; const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor(seed / 2147483648 * n); };
   for (let c = 0; c < 4000; c++) {
     let code = ''; for (let k = rnd(50); k > 0; k--) code += bits[rnd(bits.length)];
@@ -87,6 +87,39 @@ check('random code is never changed', () => {
     }
   }
   return true;
+});
+
+// p267: everyday code where the colour said the wrong thing.
+check('js: comment marks inside a regular expression open no comment', () => {
+  const a = "u.replace(/^https?:\\/\\//, ''); let x = 1;", b = 'const re = /\\/*$/;\nconst y = 2;', c = 's.split(/[/*]+/); return 3;';
+  return same(of(a, 'js', 'c'), []) && same(of(a, 'js', 'k'), ['let']) && same(of(b, 'js', 'c'), []) && same(of(b, 'js', 'k'), ['const', 'const']) &&
+    same(of(c, 'ts', 'c'), []) && same(of(c, 'ts', 'k'), ['return']);
+});
+check('js: a quote inside a regular expression opens no string', () => {
+  const code = 's.replace(/"/g, \'&quot;\').replace(/\'/g, "x"); return /[\'"]/.test(s);';
+  return same(of(code, 'js', 's'), ["'&quot;'", '"x"']);
+});
+check('js: a slash that divides, and a closing tag, are not taken for a regular expression', () =>
+  same(of('a = b / 2; // half', 'js', 'c'), ['// half']) && same(of('(a) / (b) // c', 'js', 'c'), ['// c']) && same(of("x = y[0] / n + 'z' / 1 // d", 'js', 'c'), ['// d']) &&
+  same(of('return <p>{a}</p>; // e', 'jsx', 'c'), ['// e']) && same(of('<A v={1} /><B w="q" />', 'jsx', 's'), ['"q"']) && same(of('i++ / 2 // f', 'js', 'c'), ['// f']));
+check('java, kotlin, swift and c#: three quotes hold text over lines', () => {
+  const code = 'String q = """\n  see http://x // "here"\n  """;\nint n = 1;';
+  return ['java', 'kotlin', 'swift', 'cs'].every((l) => same(of(code, l, 'c'), []) && same(of(code, l, 's'), ['"""\n  see http://x // "here"\n  """']));
+});
+check('c#: a backslash ends nothing in an @ string, and two quotes are one', () =>
+  same(of('var p = @"C:\\temp\\"; var s = "x";', 'cs', 's'), ['"C:\\temp\\"', '"x"']) && same(of('a = @"say ""hi"" // now";', 'c#', 'c'), []));
+check('rust: a string runs over lines', () => {
+  const code = 'let q = "SELECT *\n  FROM t"; f(q, "a");';
+  return same(of(code, 'rust', 's'), ['"SELECT *\n  FROM t"', '"a"']);
+});
+check('shell: a quote behind a backslash opens no string', () => same(of("echo it\\'s done # ok 'x'", 'sh', 's'), []) && same(of("echo \\\"a # b", 'bash', 'c'), ['# b']));
+check('p267: lines full of slashes are still coloured quickly', () => {
+  const t0 = cpuMs();
+  for (const bit of ['=/[', '(/\\', '=/', '/ ', '(/a', ',/[\\']) {
+    const code = bit.repeat(Math.floor(m.MAX_COLOR / bit.length));
+    if (join(H(code, 'js')) !== code) return false;
+  }
+  return cpuMs() - t0 < 2000;
 });
 
 let failed = 0;
