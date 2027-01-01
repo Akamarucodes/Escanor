@@ -832,6 +832,23 @@ mod tests {
         assert_eq!(speakable_text("Cost: 3 > 2."), "Cost: 3 > 2.");
     }
 
+    // p258: the fences are the ones the screen knows (src/markdown.js)
+    #[test]
+    fn a_longer_fence_holds_shorter_ones_and_a_fence_with_a_language_does_not_end_the_code() {
+        assert_eq!(speakable_text("````md\n```js\nsecret\n```\n````\nDone."), "The code is shown on screen. Done.");
+        assert_eq!(speakable_text("```\n```python\nsecret\n```\nDone."), "The code is shown on screen. Done.");
+    }
+
+    #[test]
+    fn backticks_closed_on_the_same_line_are_not_a_fence_and_the_rest_is_read() {
+        assert_eq!(speakable_text("```npm i``` then run.\nDone."), "npm i then run. Done.");
+    }
+
+    #[test]
+    fn code_left_open_inside_a_quote_ends_with_the_quote() {
+        assert_eq!(speakable_text("> ```\n> secret\nDone."), "The code is shown on screen. Done.");
+    }
+
     #[test]
     fn inline_code_keeps_its_text_without_backticks() {
         assert_eq!(speakable_text("Call `run_tests` now."), "Call run_tests now.");
