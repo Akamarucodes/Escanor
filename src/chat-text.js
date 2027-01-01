@@ -3,25 +3,97 @@
 // What was said is written as it is, so code blocks stay as written. Pictures and attached files are only named. Step chips and cards are left out.
 import { splitMessage } from './attach.js';
 
-// The fence of a code block that is still open at the end of `text`, or ''. Without it a cut-off reply would take the next speakers into its code.
-function openFence(text) {
-  let open = '';
-  for (const line of text.split('\n')) {
-    const found = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line.replace(/\r$/, ''));
-    if (!found) continue;
-    const [, fence, rest] = found;
-    if (!open) { if (fence[0] === '~' || !rest.includes('`')) open = fence; }
-    else if (fence[0] === open[0] && fence.length >= open.length && !rest.trim()) open = '';
+// The HTML that hides or swallows what follows it until its own end is met (CommonMark's first five kinds), and that end.
+const HTML = [
+  [/^<(script|pre|style|textarea)(?=[\s>]|$)/i, /<\/(script|pre|style|textarea)>/i, (found) => '</' + found[1].toLowerCase() + '>'],
+  [/^<!--/, /-->/, () => '-->'], [/^<\?/, /\?>/, () => '?>'], [/^<!\[CDATA\[/, /\]\]>/, () => ']]>'], [/^<![A-Za-z]/, />/, () => '>'],
+];
+// The other two kinds of HTML end at a blank line, which stands between messages anyway; what is inside them is no fence.
+const TAG_BLOCK = /^<\/?(address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(\s|\/?>|$)/i;
+const LONE_TAG = /^(<[A-Za-z][A-Za-z0-9-]*(\s+[^\s"'=<>`]+(\s*=\s*("[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*\s*\/?>|<\/[A-Za-z][A-Za-z0-9-]*\s*>)\s*$/;
+const RULE = /^([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
+const MARK = /^([-+*]|(\d{1,9})[.)])( +|$)/;
+// Whether a line ends a paragraph. A tag on its own (the last kind of HTML) does not, and list marks are looked at apart.
+const interrupts = (body) => /^(`{3}|~{3}|#{1,6}(\s|$)|>)/.test(body) || RULE.test(body) || TAG_BLOCK.test(body) || HTML.some(([begins]) => begins.test(body));
+
+// Quotes and lists inside one another are followed only this deep, so that a line of marks is not read over for each of them.
+const DEEPEST = 64;
+
+// Where a tab stands for spaces up to the next fourth column, as in the indentation of a list.
+const spread = (line) => line.replace(/^[ \t>*+\-.)\d]*/, (lead) => { let out = ''; for (const c of lead) out += c === '\t' ? ' '.repeat(4 - (out.length % 4)) : c; return out; });
+const indentOf = (line) => line.length - line.replace(/^ +/, '').length;
+
+// What must be written after `text` so that what follows is not taken into a block it left open, or ''. Only a block at the
+// margin needs it: one under a list item or inside a quote ends where its item or quote does, and the heading of the next
+// speaker ends both. A closing line added for one of those would open a new block (P265).
+function closing(text) {
+  let inside = [];  // the quotes and list items that are open, outermost first: { quote: true } or { width }
+  let leaf = null;  // the block of code or HTML that is open: { close, ends(body, indent) }
+  let para = false; // the line above was a paragraph's
+  for (const raw of text.split(/\r\n?|\n/)) {
+    let rest = spread(raw), kept = 0;
+    for (; kept < inside.length; kept++) {
+      const indent = indentOf(rest);
+      if (inside[kept].quote) {
+        if (indent > 3 || rest[indent] !== '>') break;
+        rest = rest.slice(indent + 1).replace(/^ /, '');
+      } else if (indent === rest.length) rest = '';
+      else if (indent >= inside[kept].width) rest = rest.slice(inside[kept].width);
+      else break;
+    }
+    let indent = indentOf(rest), body = rest.slice(indent);
+    if (kept < inside.length) {
+      const sibling = inside.slice(kept).some((c) => !c.quote), mark = MARK.exec(body);
+      const starts = indent < 4 && (interrupts(body) || (mark && (sibling || (body.length > mark[0].length && (!mark[2] || mark[2] === '1')))));
+      if (para && !leaf && body && !starts) continue; // a paragraph goes on without its quote marks or indentation
+      inside = inside.slice(0, kept);
+      leaf = null;
+      para = false;
+    }
+    if (leaf) { if (leaf.ends(body, indent)) leaf = null; continue; }
+    while (indent < 4 && inside.length < DEEPEST) { // new quotes and list items
+      const mark = !RULE.test(body) && MARK.exec(body);
+      if (body[0] === '>') rest = body.slice(1).replace(/^ /, '');
+      else if (mark) {
+        const after = body.slice(mark[0].length);
+        if (para && (!after || (mark[2] && mark[2] !== '1'))) break; // only a list that starts at 1 can break into a paragraph
+        const gap = after && mark[3].length <= 4 ? mark[3].length : 1;
+        inside.push({ width: indent + mark[1].length + gap });
+        rest = mark[3].length > 4 ? '    ' + after : after; // with more spaces than four, what follows is indented code
+      } else break;
+      if (body[0] === '>') inside.push({ quote: true });
+      indent = indentOf(rest);
+      body = rest.slice(indent);
+      para = false;
+    }
+    if (!body) { para = false; continue; }
+    if (indent >= 4) continue; // indented code, or more of a paragraph
+    const fence = /^(`{3,}|~{3,})(.*)$/.exec(body);
+    if (fence && (fence[1][0] === '~' || !fence[2].includes('`'))) {
+      const mark = fence[1];
+      leaf = { close: mark, ends: (line, at) => at <= 3 && line.startsWith(mark) && !line.slice(mark.length).replace(new RegExp('^\\' + mark[0] + '*'), '').trim() };
+      para = false;
+      continue;
+    }
+    const html = HTML.find(([begins]) => begins.test(body));
+    if (html) {
+      const [begins, end, close] = html;
+      if (!end.test(body.slice(2))) leaf = { close: close(begins.exec(body)), ends: (line) => end.test(line) };
+      para = false;
+      continue;
+    }
+    if (TAG_BLOCK.test(body) || (!para && LONE_TAG.test(body))) { leaf = { close: '', ends: (line) => !line }; para = false; continue; }
+    para = !RULE.test(body) && !/^#{1,6}(\s|$)/.test(body) && !(para && /^(=+|-+)\s*$/.test(body));
   }
-  return open;
+  return leaf && !inside.length ? leaf.close : '';
 }
 
 function messageToMarkdown(m) {
   const yours = m.r === 'u';
   const said = yours ? splitMessage(m.t) : { text: m.t, images: [], files: [] };
   const parts = [yours ? '## You' : '## Escanor'];
-  const fence = openFence(said.text);
-  if (said.text) parts.push(fence ? said.text.replace(/\n$/, '') + '\n' + fence : said.text);
+  const close = closing(said.text);
+  if (said.text) parts.push(close ? said.text.replace(/[\r\n]$/, '') + '\n' + close : said.text);
   said.images.forEach((i) => parts.push('> Picture: ' + i.name + ' (not in this file)'));
   said.files.forEach((f) => parts.push('> Attached file: ' + f.name + ' (not in this file)'));
   if (parts.length === 1) parts.push('> No text in this reply.');

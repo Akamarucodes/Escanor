@@ -55,6 +55,10 @@ await check('p265: an HTML comment or block left open is closed, so that what fo
   return end('<!--\nnote') === '\n-->\n' && end('<pre>\nx') === '\n</pre>\n' && end('<Script>\nx') === '\n</script>\n' && end('<?php\nx') === '\n?>\n' &&
     end('<![CDATA[\nx') === '\n]]>\n' && end('<!-- done -->') === '\n' && end('<pre>x</pre>') === '\n' && end('text <!-- in a line') === '\n' && end('```\n<!--\n```') === '\n' && end('    <!--') === '\n';
 });
+await check('p265: very many list marks and quote marks are read in under 1.5 seconds', () => {
+  const start = Date.now(); chatToMarkdown(chat('t', b('- - '.repeat(25000) + 'x'), b('> '.repeat(50000) + 'x'), b('- a\n'.repeat(20000))));
+  return Date.now() - start < 1500;
+});
 await check('p265: lines that end with a carriage return alone are lines too', () => chatToMarkdown(chat('t', b('a\r```\rx'))).endsWith('x\n```\n'));
 await check('a reply with only cards says it has no text', () =>
   chatToMarkdown(chat('t', b('', { ev: { tests: [] } }))) === '# t\n\n## Escanor\n\n> No text in this reply.\n');
