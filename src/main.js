@@ -148,7 +148,7 @@ import { followScroll } from "./follow.js";
     log: function (m, e) { console.error(m, e); }
   });
   /* Settings > This chat: the chat you are in as a Markdown file (chat-text.js); the app or the browser version writes it */
-  createChatTextController({
+  var chatTextCtl = createChatTextController({
     button: $("chatTextSave"), status: $("chatTextStatus"), chat: function () { return chatsCtl.current(); },
     invoke: function (c, a) { return T.invoke(c, a); }, busy: function () { return busy; }, now: function () { return new Date(); },
     log: function (m, e) { console.error(m, e); }
@@ -410,7 +410,7 @@ import { followScroll } from "./follow.js";
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget, onBackdrop: closeSettings });
   function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); permCtl.load(); }
   function closeSettings() { settingsModal.close(); }
-  $("navSettings").addEventListener("click", function () { openSettings(); $("app").classList.remove("open"); });
+  $("navSettings").addEventListener("click", function () { openSettings(); chatTextCtl.clear(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
   document.addEventListener("keydown", function (ev) {
     if (ev.key === "Escape" && settingsModal.isOpen()) { closeSettings(); }

@@ -55,4 +55,6 @@ export function createChatTextController({ button, status, invoke, chat, busy, n
       log('save chat', e);
     } finally { button.disabled = false; }
   });
+  /* what an earlier save said is about the chat that was open then (P262); a save that is running keeps its word */
+  return { clear: () => { if (!button.disabled) say(''); } };
 }
