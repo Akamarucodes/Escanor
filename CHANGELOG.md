@@ -32,6 +32,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - A reply holding a rare invisible line separator (U+2028 or U+2029) in a list line no longer freezes the window (5ac3a7d).
 - Code indented under a list item is shown as a code block with its Copy button (5ac3a7d).
 - A suggestion chip no longer sends the files you had attached for your own message (48561c1).
+- Pressing Enter while an answer is being made now says why nothing was sent (ebf8877).
+- Pasting a picture copied from a web page now attaches the picture (70bd009).
 - Read aloud no longer reads rule lines, strikethrough marks or checklist brackets (391a915).
 - Voice input stays with the chat you spoke it in, and the message box keeps its height when you come back from the Skills map (8172714).
 
