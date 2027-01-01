@@ -80,6 +80,16 @@ check('P207: a splitter made with no limit hands out the whole of a long reply',
 });
 check('blank text gives nothing', () => same(all(['  \n\n  ']), []) && same(all(['']), []));
 
+// p260: a long reply is spoken piece by piece, so a row far below the rule line reached the voice with its pipes in it.
+const TABLE = 'Here is how the three plans compare for you.\n\n| Plan | Monthly price | What you get |\n|------|---------------|--------------|\n| Free | 0 | Chat and read aloud |\n| Pro | 20 | Everything in Free, and longer chats |\n| Team | 30 | Everything in Pro, and shared folders |\n\nPick Free to start.';
+check('p260: no piece of a table holds a pipe or the dashes of its rule', () => { const got = all([TABLE]).join('\n'); return !/\||---/.test(got); });
+check('p260: a row is said as its cells with commas between them', () => { const got = all([TABLE]).join('\n'); return got.includes('Team, 30, Everything in Pro, and shared folders.'); });
+check('p260: one character at a time gives the same pieces for a table', () => same(all([...TABLE]), all([TABLE])) && !/\|/.test(all([...TABLE]).join('')));
+check('p260: a quoted table and a last row with no line break after it are rows too', () => !/\|/.test(all(['> | Name of the thing | Its age in years |\n> |---|---|\n> | The first thing here | 31 |']).join('')));
+check('p260: an escaped pipe and a pipe inside code stay in their cell', () => all(['| a \\| b | `p || q` |']).join('') === 'a | b, `p || q`.');
+check('p260: a line that only starts with a pipe is ordinary text', () => same(all(['|x| is the size of x, always.']), ['|x| is the size of x, always.']));
+check('p260: a table inside a code block is still not spoken', () => !/Free/.test(all(['```\n| Free | 0 |\n```\nDone now.']).join('')));
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
