@@ -107,8 +107,12 @@ var MAX_COLUMNS = 50;
 var MAX_CELLS = 10000;
 
 var QUOTE = /^\s{0,3}>/;
-// The second \s* is only tried after a language name: two of them side by side would take the square of a long run of spaces.
-var FENCE = /^(\s*)```\s*(?:([A-Za-z0-9_+-]+)\s*)?$/;
+// A fence is three or more backticks; anything without a backtick may follow (a language, a title), so "```x``` then" stays text.
+// It ends at a line of nothing but backticks, at least as many as it began with, so a longer fence can hold shorter ones (P258).
+var FENCE = /^(\s*)(`{3,})([^`]*)$/;
+var FENCE_END = /^(\s*)(`{3,})\s*$/;
+// The language shown on a code block: the first word after the fence, when it is a short plain name ("c#", "jsx", not "{.py}").
+var LANG = /^\s*([A-Za-z0-9_+#.-]{1,32})(?![^\s{,])/;
 var HEADING = /^(#{1,6})\s+([\s\S]*)$/;
 var RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/;
 // The text of a line is taken with [\s\S] and not ".": "." stops at U+2028 and U+2029, which the line split does not.
@@ -232,16 +236,16 @@ function parseLines(lines, depth) {
     if (m) {
       endPara();
       // A fence at the margin ends only at the margin. An indented one (under a list item) ends about as deep as it began.
-      var indent = width(m[1]), body = [], end;
+      var indent = width(m[1]), ticks = m[2].length, lang = LANG.exec(m[3]), body = [], end;
       i++;
       while (i < lines.length) {
-        end = /^(\s*)```\s*$/.exec(lines[i]);
-        if (end && (indent ? width(end[1]) <= indent + 3 : !end[1])) break;
+        end = FENCE_END.exec(lines[i]);
+        if (end && end[2].length >= ticks && (indent ? width(end[1]) <= indent + 3 : !end[1])) break;
         body.push(indent ? unindent(lines[i], indent) : lines[i]);
         i++;
       }
       i++;
-      blocks.push({ type: "code", lang: m[2] || "", text: body.join("\n") });
+      blocks.push({ type: "code", lang: lang ? lang[1] : "", text: body.join("\n") });
       continue;
     }
     if (/^\s*$/.test(line)) { endPara(); i++; continue; }

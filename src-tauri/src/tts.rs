@@ -135,7 +135,6 @@ fn strip_block_marker(line: &str) -> &str {
     t
 }
 
-/// Turns a markdown reply into plain text that sounds right when spoken: no markup, no code, no URLs.
 // The ">" marks of a quoted line, however deep, are not words.
 fn strip_quote(line: &str) -> &str {
     let mut rest = line.trim_start();
@@ -207,27 +206,44 @@ fn without_box(item: &str) -> String {
     item.to_string()
 }
 
+// A line that may open or end a block of code: how many backticks it begins with (three or more) and what follows them. A line
+// with another backtick further on is text, as the screen draws it (FENCE in src/markdown.js).
+fn fence(line: &str) -> Option<(usize, &str)> {
+    let rest = line.trim_start_matches('`');
+    let ticks = line.len() - rest.len();
+    (ticks >= 3 && !rest.contains('`')).then(|| (ticks, rest.trim()))
+}
+
+/// Turns a markdown reply into plain text that sounds right when spoken: no markup, no code, no URLs.
 pub fn speakable_text(markdown: &str) -> String {
     let mut pieces: Vec<String> = Vec::new();
-    let mut in_code = false;
+    let mut code = 0; // the backticks that opened the block of code we are in; 0 outside one
     let mut quoted_code = false;
     let mut in_table = false;
     let mut lines = markdown.lines().peekable();
     while let Some(line) = lines.next() {
+        // A block of code inside a quote ends with its quote.
+        if code > 0 && quoted_code && !line.trim_start().starts_with('>') {
+            code = 0;
+        }
         // Inside code that is not quoted, a ">" is part of the code, so "> ```" there does not end it.
-        let line = if in_code && !quoted_code { line.trim_start() } else {
+        let line = if code > 0 && !quoted_code { line.trim_start() } else {
             quoted_code = line.trim_start().starts_with('>');
             strip_quote(line)
         };
-        if line.starts_with("```") {
-            in_table = false;
-            if !in_code {
+        if let Some((ticks, after)) = fence(line) {
+            if code == 0 {
+                in_table = false;
                 pieces.push("The code is shown on screen.".to_string());
+                code = ticks;
+                continue;
             }
-            in_code = !in_code;
-            continue;
+            if ticks >= code && after.is_empty() {
+                code = 0;
+                continue;
+            }
         }
-        if in_code {
+        if code > 0 {
             continue;
         }
         if is_rule_line(line) {
