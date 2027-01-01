@@ -78,10 +78,10 @@ function setup(opts = {}) {
   const chips = () => tray.querySelectorAll('att-chip').map((c) => c.textContent);
   const note = () => { const n = tray.querySelectorAll('attach-note')[0]; return n ? n.textContent : null; };
   const names = () => ctl.list().map((a) => a.name);
-  const data = (files, types, text) => ({ files, types: types || ['Files'], dropEffect: 'unset', getData: (k) => (k === 'text/plain' ? text || '' : '') });
+  const data = (files, types, text, html) => ({ files, types: types || ['Files'], dropEffect: 'unset', getData: (k) => (k === 'text/plain' ? text || '' : k === 'text/html' ? html || '' : '') });
   const over = (dataTransfer) => fire(input, 'dragover', { dataTransfer });
   const drop = (files, types) => fire(input, 'drop', { dataTransfer: data(files, types) });
-  const paste = (files, text) => fire(input, 'paste', { clipboardData: data(files, text ? ['text/plain', 'Files'] : ['Files'], text) });
+  const paste = (files, text, html) => fire(input, 'paste', { clipboardData: data(files, text ? ['text/plain', 'Files'] : ['Files'], text, html) });
   return { ctl, ui, tray, fileInput, button, focus, logs, loaded, pick, chips, note, names, doc, page, input, shown, timers, runTimers, data, over, drop, paste, hint: () => classes.has('dropping') };
 }
 
@@ -284,6 +284,37 @@ await check('copied files whose text is only their names are attached under thei
 await check('pasted text alone is left alone', () => { const s = setup(); const ev = s.paste([], 'hello'); return ev.defaultPrevented === false && s.ctl.list().length === 0; });
 await check('a picture pasted while an answer is being made is not added, and the tray says why', async () => {
   const s = setup({ busy: true }); s.paste([pictureFile('image.png')]); await settle(); return s.ctl.list().length === 0 && /after this answer/i.test(s.note() || '');
+});
+
+// ---- a browser's Copy Image: the picture and its web address (P253) ----
+await check('p253: a picture pasted with its web address as the only text is attached, and the address is not typed', async () => {
+  const s = setup(); const ev = s.paste([pictureFile('image.png')], 'https://example.com/a/cat.png?w=200', '<meta charset="utf-8"><img src="https://example.com/a/cat.png">'); await settle();
+  return ev.defaultPrevented === true && same(s.chips(), ['pasted-1.png · image×']);
+});
+await check('p253: the address may be http, in capitals, or end with a line break', async () => {
+  const out = [];
+  for (const text of ['http://example.com/x', 'HTTPS://EXAMPLE.COM/X', 'https://example.com/x\r\n']) {
+    const s = setup(); const ev = s.paste([pictureFile('image.png')], text); await settle(); out.push(ev.defaultPrevented === true && s.ctl.list().length === 1);
+  }
+  return same(out, [true, true, true]);
+});
+await check('p253: with other words, a second address or another kind of address it stays a text paste', async () => {
+  const out = [];
+  for (const text of ['see https://example.com/x', 'https://example.com/x and more', 'https://a.example/1\nhttps://a.example/2', 'file:///Users/s/cat.png', 'https://', 'example.com/x']) {
+    const s = setup(); const ev = s.paste([pictureFile('image.png')], text); await settle(); out.push(ev.defaultPrevented === false && s.ctl.list().length === 0);
+  }
+  return same(out, [true, true, true, true, true, true]);
+});
+await check('p253: an address with a file that is not a picture stays a text paste', async () => {
+  const s = setup(); const ev = s.paste([A()], 'https://example.com/x'); await settle(); return ev.defaultPrevented === false && s.ctl.list().length === 0;
+});
+await check('p253: a spreadsheet cell that holds only an address (a table, with a picture of itself) stays a text paste', async () => {
+  const s = setup(); const ev = s.paste([pictureFile('image.png')], 'https://example.com/x', '<html><body><table border=0><tr><td>https://example.com/x</td></tr></table></body></html>'); await settle();
+  return ev.defaultPrevented === false && s.ctl.list().length === 0;
+});
+await check('p253: such a paste while an answer is being made is not added, and the tray says why', async () => {
+  const s = setup({ busy: true }); const ev = s.paste([pictureFile('image.png')], 'https://example.com/x.png'); await settle();
+  return ev.defaultPrevented === true && s.ctl.list().length === 0 && /after this answer/i.test(s.note() || '');
 });
 
 // ---- each chat keeps its own files (P244) ----
