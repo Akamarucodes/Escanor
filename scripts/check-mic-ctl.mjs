@@ -40,6 +40,7 @@ function setup(opts = {}) {
     makeRecorder,
     world,
     busy: () => state.busy,
+    live: () => !!opts.live,
     setStatus: (t) => { status.push(t); events.push('status:' + t); },
     clearActivity: () => events.push('clearActivity'),
     stopSpeech: () => events.push('stopSpeech'),
@@ -92,9 +93,17 @@ await check('after a failed start the next click starts a take again', async () 
   t.ctl.click();
   return t.rec.starts === 2 && t.ctl.state() === 'starting';
 });
-await check('a click while a reply is being made does nothing on an idle mic', async () => {
-  const t = setup({ busy: true }); t.ctl.click();
-  return t.rec.starts === 0 && t.events.length === 0 && t.ctl.state() === 'idle';
+await check('P264: a click while a reply is being made starts nothing and the status line says why', async () => {
+  const t = setup({ busy: true }); t.ctl.click(); await settle();
+  return t.rec.starts === 0 && t.events.length === 1 && t.lastStatus() === 'MIC NOT STARTED: WAIT FOR THE ANSWER TO FINISH' && t.ctl.state() === 'idle';
+});
+await check('P264: while Live holds the chat it says to end Live', async () => {
+  const t = setup({ busy: true, live: true }); t.ctl.click(); await settle();
+  return t.rec.starts === 0 && t.events.length === 1 && t.lastStatus() === 'MIC NOT STARTED: END LIVE FIRST';
+});
+await check('P264: nothing is started later, when the reply has ended', async () => {
+  const t = setup({ busy: true }); t.ctl.click(); t.state.busy = false; t.tick(); await settle();
+  return t.rec.starts === 0 && t.ctl.state() === 'idle';
 });
 await check('a click while the microphone is opening is ignored (the recorder is started once)', async () => {
   const t = setup(); t.ctl.click(); t.ctl.click(); t.ctl.click();
