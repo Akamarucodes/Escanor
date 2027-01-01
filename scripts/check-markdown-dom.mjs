@@ -96,6 +96,7 @@ const checks = [
   ['p254: the style sheet draws tables and quotes', t(() => { const css = readFileSync('src/styles.css', 'utf8'); return /\.md \.md-table \{[^}]*overflow-x: auto/.test(css) && /\.md blockquote \{[^}]*border-left:/.test(css) && /\.md \.al-r \{ text-align: right; \}/.test(css); })],
   ['p254: a wide table scrolls instead of breaking its words apart', t(() => /\.md th, \.md td \{[^}]*overflow-wrap: break-word/.test(readFileSync('src/styles.css', 'utf8')))],
   ['p263: struck text becomes del', t(() => { const p = R('a ~~b~~').children[0]; return same(tags(p), ['#text', 'del']) && p.children[1].textContent === 'b'; })],
+  ['p263: a checklist item has its box in place of the bullet', t(() => { const u = R('- [ ] a\n- b\n\n1. [x] c'); return u.children[0].children[0].className === 'md-task' && (u.children[0].children[1].className || '') === '' && (u.children[1].children[0].className || '') === '' && /\.md ul > li\.md-task \{[^}]*list-style: none/.test(readFileSync('src/styles.css', 'utf8')); })],
 ];
 
 let failed = 0;
