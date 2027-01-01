@@ -5,6 +5,9 @@
        number of a list item;
      - text with no such place is cut at a space at 280 characters;
      - code blocks are not spoken: one short note takes their place;
+     - a table row (a pipe at both ends) is handed on as its cells with commas between them, and the rule line under the
+       heading is left out. It is done here because a later piece of a long table arrives without that rule line, so the
+       app could no longer tell that its pipes were a table's (P260);
      - at most 1200 characters are handed out for one reply, or options.limit when one is given (P207: a reply read on
        request is read whole).
    flush() hands out what is left. What a chunk says is cleaned up (markdown, links) by the app when the audio is made. */
@@ -15,6 +18,23 @@ var CODE_NOTE = "The code is shown on screen.\n";
 var SHORT_WORD = /(^|[\s("'*_])(e\.g|i\.e|[Ee]tc|vs|Dr|Mr|Mrs|Ms|Prof|St|No)\.$/;
 var LIST_NUMBER = /(^|\n)[ \t]*\d+\.$/;
 var SENTENCE_END = /[.!?][)\]"'*_`]*$/;
+
+/* A table row as it is said, or "" for the rule line. "\|" and a pipe inside code belong to their cell. */
+function rowWords(line) {
+  var cells = [], cell = "", code = false;
+  for (var j = 0; j < line.length; j++) {
+    var ch = line[j];
+    if (ch === "\\" && line[j + 1] === "|") { cell += "|"; j++; continue; }
+    if (ch === "|" && !code) { cells.push(cell); cell = ""; continue; }
+    if (ch === "`") code = !code;
+    cell += ch;
+  }
+  cells.push(cell);
+  cells = cells.map(function (c) { return c.trim(); }).filter(Boolean);
+  if (cells.every(function (c) { return /^:?-+:?$/.test(c); })) return "";
+  var said = cells.join(", ");
+  return said + (/[.!?:;,]$/.test(said) ? "" : ".") + "\n";
+}
 
 export function createSpeechSplitter(options) {
   var limit = options && options.limit ? options.limit : TOTAL;
@@ -69,8 +89,21 @@ export function createSpeechSplitter(options) {
           continue;
         }
         if (!all && i + head.length === pending.length) break; /* it may still become a fence */
+        if (inCode) { lineStart = false; skipLine = true; continue; }
+        var lead = /^[ \t>]*/.exec(pending.slice(i))[0];
+        if (!all && i + lead.length === pending.length) break; /* it may still become a table row */
+        if (pending[i + lead.length] === "|") {
+          var stop = pending.indexOf("\n", i);
+          if (stop < 0 && !all) break; /* a row is turned into words as a whole line */
+          var row = pending.slice(i + lead.length, stop < 0 ? pending.length : stop).trim();
+          if (row.length > 1 && row[row.length - 1] === "|") {
+            var said = rowWords(row);
+            for (var c = 0; c < said.length; c++) add(said[c]);
+            i = stop < 0 ? pending.length : stop + 1;
+            continue; /* the next line starts here */
+          }
+        }
         lineStart = false;
-        if (inCode) { skipLine = true; continue; }
       }
       var ch = pending[i++];
       add(ch);
