@@ -16,6 +16,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Replies show tables, quotes and lists inside lists, and Read aloud says a table whose rows start and end with a pipe row by row, without the pipes (5ac3a7d, 5846cc9).
 - **Settings > This chat > Save as a text file** puts the chat you are in into a Markdown file in Downloads, or downloads it in the browser version. Pictures and attached files are only named (f28bff7).
 - Replies show struck-through text, checklist boxes and bullets written with a plus (c6b53e5, 519f18c).
+- Code blocks are coloured: comments, text in quotes, numbers and keywords, for the common languages. A block longer than 20,000 characters stays plain, and Copy takes the code unchanged (54cba48).
 
 ### Changed
 
@@ -28,6 +29,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Scroll up while a reply arrives, or while Live saves a line, and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b, cbf8bb6).
 - The Copy and Retry icons under a finished reply are no longer left just below what you can see (090f07c).
 - Deleting the last open chat opens the chat you used last, the one at the top of History, not the one made last (920f1a9).
+- Code blocks with names such as C# draw correctly, spoken replies no longer read hidden code or table marks, and a wide table or long code line can be scrolled from the keyboard (d3844cd, 5cf4770, d6c6d20).
+- Code written between three backticks inside a sentence no longer leaves stray backticks on screen (54cba48).
 - A damaged result card in a restored backup no longer leaves its chat blank (24fc633).
 - A reply holding a rare invisible line separator (U+2028 or U+2029) in a list line no longer freezes the window (5ac3a7d).
 - Code indented under a list item is shown as a code block with its Copy button (5ac3a7d).
