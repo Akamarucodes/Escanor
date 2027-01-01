@@ -228,6 +228,7 @@ import { followScroll } from "./follow.js";
     setStatus: setStatus,
     clearActivity: clearOrbActivity,
     stopSpeech: stopSpeech,
+    live: function () { return liveCtl.state() !== "off"; },
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     button: {
       setPressed: function (on) { $("mic").setAttribute("aria-pressed", on ? "true" : "false"); },

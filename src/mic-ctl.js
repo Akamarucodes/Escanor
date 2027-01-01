@@ -7,6 +7,7 @@
      world        the shared orb state ({ mode }); busy() says whether a reply is being made; setStatus(text) writes the status line
                   (while a reply is being made the status line and the orb belong to the reply: the take still goes on and its text still
                   reaches the composer, but it writes neither, so a take that ends later cannot wipe the reply's THINKING...)
+     live()       true while Live voice holds the chat (it then counts as busy)
      clearActivity(), stopSpeech()  what a new take starts from
      invoke(command, args)  talks to the app; button { setPressed(on), setDisabled(off) } is the mic button
      composer { read(), put(text) }  put sets the text, resizes the box and focuses it; log(message, error) reports a failure
@@ -104,7 +105,8 @@ export function createMicController(o) {
   function click() {
     if (state === "transcribing" || state === "starting") return;
     if (state === "recording") { endTake(); return; }
-    if (o.busy()) return;
+    /* no take while a reply is being made; say so (P264). The run writes the status line again with its next step or words. */
+    if (o.busy()) { o.setStatus(o.live() ? "MIC NOT STARTED: END LIVE FIRST" : "MIC NOT STARTED: WAIT FOR THE ANSWER TO FINISH"); return; }
     startTake();
   }
 
