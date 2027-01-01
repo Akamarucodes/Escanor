@@ -809,6 +809,8 @@ mod tests {
         assert_eq!(speakable_text("~~Old~~ new."), "Old new.");
         assert_eq!(speakable_text("- [ ] buy milk\n- [x] call Asha\n1. [X] done thing"), "buy milk. Done: call Asha. Done: done thing.");
         assert_eq!(speakable_text("See [x] in the list."), "See [x] in the list.");
+        assert_eq!(speakable_text("[x] marks the spot."), "[x] marks the spot.");
+        assert_eq!(speakable_text("- [x](https://a.co) y"), "x y.");
     }
 
     #[test]
