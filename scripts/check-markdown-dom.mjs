@@ -93,6 +93,7 @@ const checks = [
   ['p254: markup in a cell stays text', t(() => { const b = R('|a|\n|-|\n|<img src=x>|'); return !all(b).some((n) => n.tag === 'img') && b.textContent.includes('<img src=x>'); })],
   ['p254: a quote is a blockquote holding its blocks', t(() => { const q = R('> a\n> - b').children[0]; return q.tag === 'blockquote' && same(tags(q), ['p', 'ul']); })],
   ['p254: a list inside an item is drawn inside that li', t(() => { const u = R('- a\n  - b\n- c').children[0]; return same(tags(u), ['li', 'li']) && same(tags(u.children[0]), ['#text', 'ul']) && u.children[0].children[1].textContent === 'b'; })],
+  ['p258: the box around a table can be reached and scrolled with the keyboard, and has a name', t(() => { const w = R('|a|b|\n|-|-|\n|1|2|').children[0]; return w.attrs.tabindex === '0' && w.attrs.role === 'group' && w.attrs['aria-label'] === 'Table'; })],
   ['p254: the style sheet draws tables and quotes', t(() => { const css = readFileSync('src/styles.css', 'utf8'); return /\.md \.md-table \{[^}]*overflow-x: auto/.test(css) && /\.md blockquote \{[^}]*border-left:/.test(css) && /\.md \.al-r \{ text-align: right; \}/.test(css); })],
   ['p254: a wide table scrolls instead of breaking its words apart', t(() => /\.md th, \.md td \{[^}]*overflow-wrap: break-word/.test(readFileSync('src/styles.css', 'utf8')))],
   ['p263: struck text becomes del', t(() => { const p = R('a ~~b~~').children[0]; return same(tags(p), ['#text', 'del']) && p.children[1].textContent === 'b'; })],
