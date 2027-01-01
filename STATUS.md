@@ -1042,3 +1042,40 @@ lost; after, the picture is in the tray and the box is empty; words with an addr
 changelog: Pasting a picture copied from a web page now attaches the picture.
 not verified: not on a Mac. Whether WKWebView gives the picture in clipboardData.files for "Copy Image", its type, and whether
 Safari adds other text than the address are not tested; only Chrome was tried.
+
+## p258 READY
+branch: p258-review (from origin/p259-train 4653438; merge p259 first)   tip: bfeefc280c73a79539088d6c38ffd37f87b971a7
+red: f752739 (fences), b449ccee3c25104d49db5651e17ad2ab84e18cb1 (speech), cbb08a849e365208573df27ade363f0e6ea4b571 (keyboard)
+green: 6a8f66b (fences), 91bdfe1d0610369abd05413b0a552ecef5551c1e (speech), bfeefc280c73a79539088d6c38ffd37f87b971a7 (keyboard)
+at red:   node scripts/check-markdown.mjs -> 4 check(s) failed ; cargo: tts::tests::a_longer_fence_holds_shorter_ones_and_a_fence_with_a_language_does_not_end_the_code,
+          tts::tests::backticks_closed_on_the_same_line_are_not_a_fence_and_the_rest_is_read, tts::tests::code_left_open_inside_a_quote_ends_with_the_quote
+          node scripts/check-speech-stream.mjs -> 8 check(s) failed
+          node scripts/check-markdown-dom.mjs -> 1 check(s) failed
+at green: node scripts/check-markdown.mjs -> all 92 checks passed ; node scripts/check-speech-stream.mjs -> all 41 checks passed ;
+          node scripts/check-markdown-dom.mjs -> all 49 checks passed
+gate: GATE PASSED: 130 steps (full, Linux) ; test result: ok. 1240 passed; 0 failed; 7 ignored   macOS CI: not run (see rule 7)
+
+Found and fixed:
+1. A fence with anything but a plain word after it (```c#, a title) was drawn as text, and its closing fence then opened a block
+   that swallowed the rest of the reply. Four backticks around three were not understood.
+2. Spoken replies: code was read aloud from such blocks; a fence inside a quote was missed by the splitter, so the quoted code was
+   read and the words after it were never read; "```npm i``` installs..." at the start of a line lost everything after it.
+   Seen on the desktop page with Read aloud: before (p259-train) hidden code was handed to the voice and the end of the reply was not.
+3. Table rows with no closing pipe ("| a | b") are drawn as a table but reached the voice with their pipes. A lone backtick in a
+   cell joined cells. A row ending in **Done.** got a second full stop. rowWords now uses splitRow from markdown.js.
+4. A wide table could take keyboard focus only where the browser gives it to a scrolling box (from reading: WebKit does not).
+   The box now has tabindex 0, role group, name "Table". One more Tab stop per table, also when it does not scroll.
+A fence's code note is now said when the fence's line is complete, not at the third backtick.
+
+p260 to p263 otherwise: no further finding that I tested as one (rule lines, ~~, checklist boxes, "+" bullets).
+Seen, not changed:
+- a table whose rows do not START with a pipe is still read with pipes when a chunk lacks the rule line (waiting for every line's
+  next line would delay speech);
+- a data row made only of "-" cells is treated as a rule line and not said;
+- "~~~" fences are not supported; an indented "  ```" does not close a fence at the margin (your p257 check pins that);
+- inline ```x``` shows stray backticks around the code span;
+- code blocks (pre) that scroll sideways have the same WebKit focus limit as tables had (older than p254, not changed);
+- a quote's unmarked continuation line falls outside the quote; "1. / fenced block at the margin / 1." restarts the numbering.
+Timings: very large made-up inputs parsed in under 60 ms each; none hung.
+changelog: Code blocks with names such as C# now draw correctly, spoken replies no longer read hidden code or table marks, and a wide table can be scrolled from the keyboard.
+not verified: not on a Mac, and nothing was tried in WebKit. Voice was a stand-in: what the page hands to the voice was checked, no audio was played.
