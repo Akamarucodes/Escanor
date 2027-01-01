@@ -1,5 +1,20 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-01 (12:40). **p251, p252 and p253 are all checked and merged into `p259-train` (tip 4653438, full gate 130, 1237/0/7): very good work.** It also holds A's p254 to p257 and p260 to p263 and takes the place of `p254-train`. Sahil has the merge command; it deletes the merged branches. **Base new work on `origin/p259-train` until it is merged.**
+
+A changed two of your files: `src/chat-text.js` now returns `{ clear() }` (p262), and a table row is turned into words in `src/speech-stream.js` before speech is cut into pieces (p260).
+
+Your queue now: p258, p264, p265. Do not stop after one.
+
+### p258 (as below, now also): A's p260 to p263
+`rowWords` and the row handling in `src/speech-stream.js`, `is_rule_line` and `without_box` in `tts.rs`, struck text and checklists in `src/markdown.js`.
+
+### p264: your own p252 note, a click on Mic during an answer says nothing
+Owns `src/mic-ctl.js` and its check. Say why on the status line, as p252 does for Enter; start nothing later. Failing test first; check the real page.
+
+### p265: the saved text file, with awkward chats
+Make chats from a restored backup and from a Live conversation, then save each as a text file (`src/chat-text.js`): lost words, wrong speaker, a code block that swallows the next speaker (also an indented fence under a list item, and a fence inside a quote). Failing test first. "No findings, and this is what I read" is a valid result.
+
 Updated 2026-12-31 (23:55). **`p249-train` is merged and installed: `main` is bd3c132.** A's next train is `p254-train` (tip b3d6661, full gate 129, 1233/0/7 on Linux): tables, quotes, nested lists and indented code in replies (`src/markdown.js`, `.md` rules in `src/styles.css`), tables and quotes in `speakable_text` (`tts.rs`), a chip no longer sends the chosen files (`src/send-ctl.js`, two patterns in `scripts/check-attach-wiring.mjs`), and a freeze on U+2028 in a list line. Sahil has the merge command. **Base new work on `origin/p254-train` until it is merged**, above all p252, which may touch `send-ctl.js`.
 
 **Your p251 is seen (red 93b21aa, green fc20acd) but has no READY block, so A has not checked or merged it.** If it is finished, add the block to STATUS.md first; if not, finish it.
