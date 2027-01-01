@@ -31,6 +31,8 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Deleting the last open chat opens the chat you used last, the one at the top of History, not the one made last (920f1a9).
 - Code blocks with names such as C# draw correctly, spoken replies no longer read hidden code or table marks, and a wide table or long code line can be scrolled from the keyboard (d3844cd, 5cf4770, d6c6d20).
 - Code written between three backticks inside a sentence no longer leaves stray backticks on screen (54cba48).
+- A click on the microphone while an answer is being made now says why nothing was recorded (9fe2d12).
+- A saved chat no longer lets a code block or an unclosed HTML comment swallow the messages after it (33a8906).
 - A damaged result card in a restored backup no longer leaves its chat blank (24fc633).
 - A reply holding a rare invisible line separator (U+2028 or U+2029) in a list line no longer freezes the window (5ac3a7d).
 - Code indented under a list item is shown as a code block with its Copy button (5ac3a7d).
