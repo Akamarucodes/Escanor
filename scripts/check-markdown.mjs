@@ -111,6 +111,12 @@ const checks = [
   ['p254: a list right under a table is a list, not one more row', t(() => same(P('|a|b|\n|-|-|\n- x | y').map((b) => b.type), ['table', 'ul']))],
   ['p254: a table stops at ten thousand cells and the rest stays text', t(() => { const b = P('|a|b|\n|-|-|\n' + '|1|2|\n'.repeat(6000)); return b[0].rows.length === 5000 && b[1].type === 'p'; })],
   ['p254: inside an item too, numbers go on after bullets', t(() => same(P('- a\n  1. x\n  - y\n  1. z')[0].sub[0].map((b) => [b.type, b.start]), [['ol', 1], ['ul', undefined], ['ol', 2]]))],
+  ['p263: a plus starts a bullet too', t(() => same(P('+ a\n+ b'), [{ type: 'ul', items: [[tx('a')], [tx('b')]] }]))],
+  ['p263: two tildes strike text through', t(() => same(P('~~old~~ new')[0].inline, [{ t: 's', kids: [tx('old')] }, tx(' new')]) && same(P('~~a **b**~~')[0].inline[0].kids[1].t, 'b'))],
+  ['p263: lone, spaced, unclosed and long runs of tildes stay as typed', t(() => ['a ~ b', '~~ spaced ~~', 'open ~~x', '~~~', '~~~~', 'x ~~y ~~z'].every((s) => same(P(s)[0].inline, [tx(s)])))],
+  ['p263: very many tildes parse in under 1.5 seconds', t(() => fastest(() => { P('~~a '.repeat(20000)); P('~'.repeat(60000)); P('~~a~ '.repeat(10000)); }) < 1500)],
+  ['p263: a checklist item shows an empty or a ticked box', t(() => same(P('- [ ] a\n- [x] b\n- [X]\n1. c').map((b) => b.type), ['ul', 'ol']) && same(P('- [ ] a\n- [x] b\n- [X]')[0].items, [[tx('\u2610 a')], [tx('\u2611 b')], [tx('\u2611')]]))],
+  ['p263: a link or a word in brackets at the start of an item is no box', t(() => same(P('- [x](https://a.co) y')[0].items[0][0].t, 'a') && same(P('- [xy] z')[0].items[0], [tx('[xy] z')]))],
 ];
 
 let failed = 0;
