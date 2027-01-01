@@ -113,6 +113,10 @@ check('rust: a string runs over lines', () => {
   return same(of(code, 'rust', 's'), ['"SELECT *\n  FROM t"', '"a"']);
 });
 check('shell: a quote behind a backslash opens no string', () => same(of("echo it\\'s done # ok 'x'", 'sh', 's'), []) && same(of("echo \\\"a # b", 'bash', 'c'), ['# b']));
+check('rust: a raw string ends at its own quote and hashes', () => {
+  const code = 'let s = r#"say "hi\\"#; let n = 1; // c';
+  return same(of(code, 'rust', 's'), ['"say "hi\\"#']) && same(of(code, 'rust', 'c'), ['// c']);
+});
 check('p267: lines full of slashes are still coloured quickly', () => {
   const t0 = cpuMs();
   for (const bit of ['=/[', '(/\\', '=/', '/ ', '(/a', ',/[\\']) {
