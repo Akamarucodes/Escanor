@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 let m;
 try {
   const src = readFileSync('src/markdown.js', 'utf8');
-  m = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  m = await import('../src/markdown.js'); // by path: it imports other files of src/
 } catch (e) {
   console.log('FAIL could not load src/markdown.js: ' + e.message);
   process.exit(1);
@@ -20,7 +20,7 @@ const cpuMs = () => { const u = process.cpuUsage(); return (u.user + u.system) /
 const fastest = (run, clock = cpuMs) => Math.min(...[1, 2, 3].map(() => { const t0 = clock(); run(); return clock() - t0; }));
 // Parses in its own process, so a parser that never returns fails its check instead of hanging the whole run.
 const parsedApart = (text) => {
-  const code = "const src = require('node:fs').readFileSync('src/markdown.js', 'utf8'); import('data:text/javascript;base64,' + Buffer.from(src).toString('base64')).then((m) => process.stdout.write(JSON.stringify(m.parseMarkdown(JSON.parse(process.argv[1])))));";
+  const code = "import(require('node:url').pathToFileURL('src/markdown.js').href).then((m) => process.stdout.write(JSON.stringify(m.parseMarkdown(JSON.parse(process.argv[1])))));";
   const r = spawnSync(process.execPath, ['--max-old-space-size=128', '-e', code, JSON.stringify(text)], { timeout: 10000, encoding: 'utf8' });
   return r.status === 0 ? JSON.parse(r.stdout) : null;
 };
@@ -125,6 +125,10 @@ const checks = [
   ['p263: very many tildes parse in under 1.5 seconds', t(() => fastest(() => { P('~~a '.repeat(20000)); P('~'.repeat(60000)); P('~~a~ '.repeat(10000)); }) < 1500)],
   ['p263: a checklist item shows an empty or a ticked box', t(() => same(P('- [ ] a\n- [x] b\n- [X]\n1. c').map((b) => b.type), ['ul', 'ol']) && same(P('- [ ] a\n- [x] b\n- [X]')[0].items, [[tx('\u2610 a')], [tx('\u2611 b')], [tx('\u2611')]]))],
   ['p263: a link or a word in brackets at the start of an item is no box', t(() => same(P('- [x](https://a.co) y')[0].items[0][0].t, 'a') && same(P('- [xy] z')[0].items[0], [tx('[xy] z')]))],
+  // p266: inline code between two or more backticks, as common Markdown reads it
+  ['p266: code between two or three backticks is code, and may hold a backtick', t(() => same(P('a ```x``` b')[0].inline, [tx('a '), { t: 'code', v: 'x' }, tx(' b')]) && same(P('``a`b``')[0].inline, [{ t: 'code', v: 'a`b' }]) && same(P('`` ` ``')[0].inline, [{ t: 'code', v: '`' }]))],
+  ['p266: a run of backticks with no equal run stays as typed, and single backticks work as before', t(() => same(P('x ``foo` y')[0].inline, [tx('x ``foo` y')]) && same(P('``')[0].inline, [tx('``')]) && same(P('````a')[0].inline, [tx('````a')]) && same(P('`a` `b`')[0].inline, [{ t: 'code', v: 'a' }, tx(' '), { t: 'code', v: 'b' }]))],
+  ['p266: very many runs of backticks parse in under 1.5 seconds', t(() => fastest(() => { P('a``'.repeat(1) + 'b```c'.repeat(20000)); P('x``y'.repeat(1) + ' ```````` '.repeat(8000)); P('a' + '`'.repeat(100000)); }) < 1500)],
 ];
 
 let failed = 0;

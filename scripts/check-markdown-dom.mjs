@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 let m, src;
 try {
   src = readFileSync('src/markdown.js', 'utf8');
-  m = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
+  m = await import('../src/markdown.js'); // by path: it imports other files of src/
 } catch (e) {
   console.log('FAIL could not load src/markdown.js: ' + e.message);
   process.exit(1);
@@ -98,6 +98,16 @@ const checks = [
   ['p254: a wide table scrolls instead of breaking its words apart', t(() => /\.md th, \.md td \{[^}]*overflow-wrap: break-word/.test(readFileSync('src/styles.css', 'utf8')))],
   ['p263: struck text becomes del', t(() => { const p = R('a ~~b~~').children[0]; return same(tags(p), ['#text', 'del']) && p.children[1].textContent === 'b'; })],
   ['p263: a checklist item has its box in place of the bullet', t(() => { const u = R('- [ ] a\n- b\n\n1. [x] c'); return u.children[0].children[0].className === 'md-task' && (u.children[0].children[1].className || '') === '' && (u.children[1].children[0].className || '') === '' && /\.md ul > li\.md-task \{[^}]*list-style: none/.test(readFileSync('src/styles.css', 'utf8')); })],
+  // p266: colour in code blocks
+  ['p266: a code block with a language it knows has coloured parts, and the text and the Copy button are the code itself', t(() => {
+    const code = 'const a = "<b>"; // x', box = R(FENCE + 'js\n' + code + '\n' + FENCE), c = all(box).find((n) => n.tag === 'code');
+    const kinds = c.children.filter((n) => n.tag === 'span').map((n) => n.className);
+    return same(kinds, ['tk-k', 'tk-s', 'tk-c']) && c.textContent === code && all(box).find((n) => n.tag === 'button').attrs['data-code'] === code && !all(box).some((n) => n.tag === 'b');
+  })],
+  ['p266: a code block with no language or an unknown one is plain', t(() => ['', 'text', 'mermaid'].every((l) => !all(R(FENCE + l + '\nconst a = 1\n' + FENCE)).some((n) => n.tag === 'span' && /^tk-/.test(n.className))))],
+  ['p266: a block with hidden characters is not coloured, so its marks stay plain to see', t(() => { const n = all(R(FENCE + 'js\nconst a = "\u202e"\n' + FENCE)); return n.some((x) => x.className === 'md-hidden') && !n.some((x) => /^tk-/.test(x.className)); })],
+  ['p266: a code block can be reached and scrolled with the keyboard, and has a name', t(() => { const p = all(R(FENCE + 'js\na\n' + FENCE + '\n' + FENCE + '\nb\n' + FENCE)).filter((n) => n.tag === 'pre'); return p.every((n) => n.attrs.tabindex === '0' && n.attrs.role === 'group') && same(p.map((n) => n.attrs['aria-label']), ['js code', 'Code']); })],
+  ['p266: the style sheet colours the four kinds', t(() => { const css = readFileSync('src/styles.css', 'utf8'); return ['c', 's', 'n', 'k'].every((k) => new RegExp('\\.md \\.tk-' + k + ' \\{[^}]*color:').test(css)); })],
 ];
 
 let failed = 0;
