@@ -47,12 +47,12 @@ const el = () => ({ textContent: '', disabled: false, listeners: {}, addEventLis
 function setup(o = {}) {
   const ui = { busy: false, chat: 'chat' in o ? o.chat : chat('My chat', u('hi'), b('hello')) }, calls = [], logs = [];
   const button = el(), status = el();
-  createChatTextController({
+  const ctl = createChatTextController({
     button, status, invoke: (c, a) => { calls.push([c, a]); return o.invoke ? o.invoke(c, a) : Promise.resolve({ path: '/Users/s/Downloads/escanor-chat-2026-03-05.md' }); },
     chat: () => ui.chat, busy: () => ui.busy, now: () => new Date(2026, 2, 5, 23, 30), log: (...a) => logs.push(a),
   });
   const press = async () => { if (button.listeners.click) button.listeners.click({ target: button }); for (let i = 0; i < 8; i++) await tick(); };
-  return { button, status, ui, calls, logs, press };
+  return { button, status, ui, calls, logs, press, ctl };
 }
 await check('the button saves the chat you are in, under the local date, and says where', async () => {
   const t = setup(); await t.press();
@@ -109,6 +109,14 @@ await check('the browser version takes only a date for the file name', async () 
 // ---------- wiring ----------
 const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const html = read('../src/index.html'), main = read('../src/main.js'), lib = read('../src-tauri/src/lib.rs'), boot = read('../web/boot.js');
+await check('p262: clearing takes away what an earlier save said, but not while a save is running', async () => {
+  let done; const t = setup({ invoke: () => new Promise((r) => { done = r; }) });
+  await t.press(); t.ctl.clear(); const during = t.status.textContent;
+  done({ path: 'p' }); for (let i = 0; i < 8; i++) await tick();
+  t.ctl.clear();
+  return during === 'Saving...' && t.status.textContent === '';
+});
+await check('p262: opening Settings clears it', () => /\$\("navSettings"\)\.addEventListener\("click", function \(\) \{ openSettings\(\); chatTextCtl\.clear\(\);/.test(main) && /var chatTextCtl = createChatTextController\(\{/.test(main));
 await check('index.html has the button and a status that is read out, in a box the browser version keeps', () =>
   /<div class="keypanel" id="chatTextBox">[\s\S]{0,400}id="chatTextSave"[\s\S]{0,400}id="chatTextStatus" role="status"/.test(html) && !DESKTOP_ONLY_BOXES.includes('chatTextBox'));
 await check('main.js wires the button to the chat you are in', () =>
