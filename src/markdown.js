@@ -412,6 +412,10 @@ function rowEl(cells, tag, align, d) {
 function tableEl(b, d) {
   var box = d.createElement("div");
   box.className = "md-table";
+  // WebKit does not give a scrolling box the keyboard focus by itself, so a wide table could only be scrolled by pointer.
+  box.setAttribute("tabindex", "0");
+  box.setAttribute("role", "group");
+  box.setAttribute("aria-label", "Table");
   var table = d.createElement("table");
   var head = d.createElement("thead");
   head.appendChild(rowEl(b.head, "th", b.align, d));
