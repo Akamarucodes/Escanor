@@ -91,6 +91,46 @@ check('p260: an escaped pipe and a pipe inside code stay in their cell', () => a
 check('p260: a line that only starts with a pipe is ordinary text', () => same(all(['|x| is the size of x, always.']), ['|x| is the size of x, always.']));
 check('p260: a table inside a code block is still not spoken', () => !/Free/.test(all(['```\n| Free | 0 |\n```\nDone now.']).join('')));
 
+// p258: quoted and longer code blocks, and table rows, as the screen draws them. The app cleans each chunk on its own, so a
+// fence inside a quote is not known to the later ones.
+const said = (parts) => all(parts).join('\n');
+const note = 'The code is shown on screen.';
+check('p258: code inside a quote is not spoken and the words after it are', () => {
+  const got = said(['Run this:\n> ```bash\n> rm secret\n> ```\nThat is all. ']);
+  return got.split(note).length === 2 && got.includes('That is all.') && !/secret|bash|`/.test(got);
+});
+check('p258: code left open inside a quote ends with the quote', () => {
+  const got = said(['> ```\n> secret\nThat is all. ']);
+  return got.includes('That is all.') && !got.includes('secret');
+});
+check('p258: a quoted fence inside code does not end the code', () => {
+  const got = said(['```md\n> ```\nsecret\n```\nThat is all. ']);
+  return got.includes('That is all.') && !/secret|`/.test(got);
+});
+check('p258: four backticks hold a block with three, and none of it is spoken', () => {
+  const got = said(['````md\n```js\nsecret()\n```\nsecret too\n````\nThat is all. ']);
+  return got.split(note).length === 2 && got.includes('That is all.') && !/secret|`/.test(got);
+});
+check('p258: a fence with a language does not end the block it is in', () => {
+  const got = said(['```\nshown\n```js\nsecret\n```\nThat is all. ']);
+  return got.includes('That is all.') && !/shown\n|secret|`/.test(got);
+});
+check('p258: backticks closed on the same line are not a fence, and nothing after them is lost', () => {
+  const got = said(['```npm i``` installs the packages.\nThat is all. ']);
+  return got.includes('installs the packages.') && got.includes('That is all.') && !got.includes(note);
+});
+check('p258: code blocks give the same pieces one character at a time', () => {
+  const text = 'Run this:\n> ```bash\n> rm secret\n> ```\n````md\n```\nsecret\n````\n```a``` is inline.\n| a | b\n|---|---\n| 1 | 2\nThat is all. ';
+  return same(all([...text]), all([text]));
+});
+const OPEN_ENDED = '| Name | Age\n|---|---\n| Asha | 31\n| Bo | 4\nThen text.\n';
+check('p258: rows with no closing pipe are words too, as the screen draws them as a table', () => {
+  const got = said([OPEN_ENDED]);
+  return got === 'Name, Age.\nAsha, 31.\nBo, 4.\nThen text.' && said([...OPEN_ENDED]) === got;
+});
+check('p258: a lone backtick in a cell does not join the cells around it', () => said(['| it`s | fine |\n']) === 'it`s, fine.');
+check('p258: a cell that already ends a sentence gets no second full stop', () => said(['| Build | **Done.** |\n']) === 'Build, **Done.**');
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
