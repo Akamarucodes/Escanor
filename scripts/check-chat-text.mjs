@@ -40,6 +40,22 @@ await check('a closed block and backticks inside a line add nothing', () => {
   const t = '```\na\n```\nuse ``` to fence\n```inline``` code';
   return chatToMarkdown(chat('t', b(t))) === '# t\n\n## Escanor\n\n' + t + '\n';
 });
+// p265: a fence under a list item ends with its item, so the heading of the next speaker already ends it. A closing line
+// added at the margin would open a new block and take the next speakers into it.
+const alone = (t) => chatToMarkdown(chat('t', b(t), u('next'))) === '# t\n\n## Escanor\n\n' + t + '\n\n## You\n\nnext\n';
+await check('p265: a whole code block that starts on the line of its list mark adds nothing', () =>
+  alone('- ```js\n  x\n  ```\nDone.') && alone('1. ```\n   x\n   ```') && alone('- - ~~~\n    x\n    ~~~'));
+await check('p265: a block left open under a list item adds nothing', () =>
+  alone('1. Install it:\n\n   ```bash\n   npm i') && alone('- item\n  ~~~') && alone('- ```js\n  x') && alone('- item\nmore of it\n  ```\n  x'));
+await check('p265: a block left open under a list item that has since ended adds nothing', () => alone('- item\n  ```\n  x\nAfter the list.'));
+await check('p265: a block opened after a list has ended is still closed', () =>
+  chatToMarkdown(chat('t', b('- item\n\nText.\n  ```\n  x'))).endsWith('\n  x\n```\n') && chatToMarkdown(chat('t', b('- item\n```\n  x'))).endsWith('\n  x\n```\n'));
+await check('p265: an HTML comment or block left open is closed, so that what follows is not hidden', () => {
+  const end = (t) => chatToMarkdown(chat('t', u(t))).slice(('# t\n\n## You\n\n' + t).length);
+  return end('<!--\nnote') === '\n-->\n' && end('<pre>\nx') === '\n</pre>\n' && end('<Script>\nx') === '\n</script>\n' && end('<?php\nx') === '\n?>\n' &&
+    end('<![CDATA[\nx') === '\n]]>\n' && end('<!-- done -->') === '\n' && end('<pre>x</pre>') === '\n' && end('text <!-- in a line') === '\n' && end('```\n<!--\n```') === '\n' && end('    <!--') === '\n';
+});
+await check('p265: lines that end with a carriage return alone are lines too', () => chatToMarkdown(chat('t', b('a\r```\rx'))).endsWith('x\n```\n'));
 await check('a reply with only cards says it has no text', () =>
   chatToMarkdown(chat('t', b('', { ev: { tests: [] } }))) === '# t\n\n## Escanor\n\n> No text in this reply.\n');
 
