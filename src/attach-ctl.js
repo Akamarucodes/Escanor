@@ -1,7 +1,8 @@
 /* Attach controller (P68): the Attach button, the file picker and the tray of chosen files, kept out of main.js so it can be tested.
    Files also come in by being dropped on the window or pasted into the message box (P240). The same limits hold, and like the button
    neither works while an answer is being made (the tray says so for a few seconds). A paste that carries its own text (spreadsheet
-   cells come with a picture of themselves) stays a text paste. A picture dragged from inside the page is not attached again.
+   cells come with a picture of themselves) stays a text paste; but a picture whose only text is its web address (a browser's Copy
+   Image, P253) is attached. A picture dragged from inside the page is not attached again.
    The Attach button opens the picker (not while an answer is being made). Each chosen file is read one after the other (text through
    readAttachment, a picture through loadImage), checked against the limits of attach.js and shown in the tray as a chip with a
    remove button (and a thumbnail for a picture); a file that cannot be used, or that is not UTF-8, gets a note under the chips. send() on the page asks
@@ -128,12 +129,20 @@ export function createAttach(o) {
     o.focusInput();
   }
 
+  /* a browser's Copy Image: a picture, and as the only text one bare web address (P253). A spreadsheet cell that holds only an
+     address also comes with a picture of itself, but as a table: that stays a text paste. */
+  function isCopiedPicture(data, files, lines) {
+    if (lines.length !== 1 || !/^https?:\/\/\S+$/i.test(lines[0].trim())) return false;
+    if (!files.some(function (f) { return /^image\//.test(f.type); })) return false;
+    return !/<table[\s>]/i.test(String(data.getData("text/html") || ""));
+  }
+
   function onPaste(ev) {
     var data = ev.clipboardData, files = Array.prototype.slice.call((data && data.files) || []);
     if (!files.length) return;
-    /* text that is more than the files' own names is what the person means to paste */
+    /* text that is more than the files' own names is what the person means to paste, except the address of a copied picture */
     var lines = String(data.getData("text/plain") || "").split(/\r\n?|\n/).filter(function (l) { return l.trim(); });
-    if (lines.length && lines.join("\n") !== files.map(function (f) { return f.name; }).join("\n")) return;
+    if (lines.length && lines.join("\n") !== files.map(function (f) { return f.name; }).join("\n") && !isCopiedPicture(data, files, lines)) return;
     ev.preventDefault();
     if (o.busy()) { refuse(); return; }
     add(files.map(function (f) {
