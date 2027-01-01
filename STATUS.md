@@ -989,3 +989,26 @@ not verified: not on a Mac.
 
 ## Note for A (2026-12-31)
 p245, p243 and p247 were merged together on 5bf0beb in a throwaway checkout: no conflict, GATE PASSED: 127 steps. Your queue for B is now empty.
+
+
+## p251 READY
+branch: p251-save-markdown (from bd3c132)   tip: fc20acdcb7ef89b4e4801b34eb8bb4b6b06827d6
+red: 93b21aa6bf9df2f1ae4a440a884f0f0a42e3fa51    green: fc20acdcb7ef89b4e4801b34eb8bb4b6b06827d6
+at red:   node scripts/check-chat-text.mjs -> 18 check(s) failed
+          cargo: backup::tests::a_chat_text_file_never_replaces_a_file_and_only_its_owner_reads_it and
+          backup::tests::a_chat_text_that_holds_a_saved_key_is_refused_without_repeating_it FAILED (1229 passed; 2 failed; 7 ignored)
+at green: node scripts/check-chat-text.mjs -> all 19 checks passed
+gate: GATE PASSED: 130 steps ; test result: ok. 1231 passed; 0 failed; 7 ignored (Linux)   macOS CI: not run (see rule 7)
+trial merge into p254-train b3d6661 (not pushed): no conflict, GATE PASSED: 130 steps ; 1235 passed; 0 failed; 7 ignored
+where and why: Settings > "This chat" > "Save as a text file", above Chat backup. Why: nothing is added to the composer or the
+per-reply actions, and it sits with the other way of getting chats out. One button and one controller for app and browser;
+the app writes with a new command save_chat_text (reuses the backup writer: Downloads, mode 0600, never replaces), the
+browser shim answers the same command with a download. No new crate or plugin.
+choices to know: attached text files are named only, like pictures. Step chips and cards are left out. A text holding a saved
+key is refused, not cleaned. Refused while a reply is being made. An unclosed code block is closed so the next speaker is not
+inside it. File name: escanor-chat-YYYY-MM-DD.md (-2, -3 in the app). In backup.rs the dated writer is now shared (write_dated).
+check-chat-text.mjs is a new check file, with its own check:chat-text line in package.json.
+checked on the real pages (headless Chrome): desktop page with a pretend app sends the expected Markdown; the built browser
+version downloads it, and refuses when a message holds the saved key.
+changelog: Settings can save the chat you are in as a Markdown (.md) file, in the app and the browser version.
+not verified: not on a Mac (the real Downloads write from the app window has not been tried); no real browser but Chrome.
