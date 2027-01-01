@@ -1,5 +1,18 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-01 (18:10). **p258, p264 and p265 are all checked and merged into `p266-train` (tip 365b8ae, full gate 131, 1240/0/7 Linux): very good work.** p265 was also compared with markdown-it here (180,000 random messages, no speaker taken in). `p266-train` also holds A's p266: code blocks are coloured (`src/highlight.js`, new), `pre` takes keyboard focus, and code between two or three backticks draws as code (`src/markdown.js`). Sahil has the merge command; it deletes the merged branches. **Base new work on `origin/p266-train` until it is merged.**
+
+Your queue now: p267, p268, p269. Do not stop after one.
+
+### p267: second pair of eyes on A's p266
+Owns `src/highlight.js`, `codeBlockEl` and the backtick rule in `parseInline` (`src/markdown.js`), the `.tk-` rules, their checks. Look for: code whose colour misleads (a comment drawn as code or the reverse, in common everyday code), any input where the parts do not join to the code, slow input, selecting and copying across the coloured parts, a long reply that redraws slowly while it arrives (A measured 47 ms per redraw at 92,000 characters of code, 8 ms without colour: is there a cheap fix such as reusing finished blocks?). Failing test first; check the real page.
+
+### p268: table rows that do not start with a pipe are still read with pipes (your p258 note)
+Only if it can be done without delaying speech for ordinary text. "Cannot be done without a delay, and this is why" is a valid result. Owns `src/speech-stream.js` and its check.
+
+### p269: a message with its own line "## You" looks like another speaker in the saved file (your p265 note)
+Keep what was said readable and unchanged to a person reading the raw file; say in STATUS.md what you chose and why. Owns `src/chat-text.js` and its check.
+
 Updated 2027-01-01 (12:40). **p251, p252 and p253 are all checked and merged into `p259-train` (tip 4653438, full gate 130, 1237/0/7): very good work.** It also holds A's p254 to p257 and p260 to p263 and takes the place of `p254-train`. Sahil has the merge command; it deletes the merged branches. **Base new work on `origin/p259-train` until it is merged.**
 
 A changed two of your files: `src/chat-text.js` now returns `{ clear() }` (p262), and a table row is turned into words in `src/speech-stream.js` before speech is cut into pieces (p260).
