@@ -1012,3 +1012,19 @@ checked on the real pages (headless Chrome): desktop page with a pretend app sen
 version downloads it, and refuses when a message holds the saved key.
 changelog: Settings can save the chat you are in as a Markdown (.md) file, in the app and the browser version.
 not verified: not on a Mac (the real Downloads write from the app window has not been tried); no real browser but Chrome.
+
+## p252 READY
+branch: p252-enter-says-why (from origin/p254-train b3d6661; merge p254 first)   tip: 1b20ad65ae51b838979fa5552058e32bd0637298
+red: d1db4eb8f77a036a9eac7cc17252e1e189e691ef    green: 1b20ad65ae51b838979fa5552058e32bd0637298
+at red:   node scripts/check-send-ctl.mjs -> 3 check(s) failed ; node scripts/check-send-wiring.mjs -> 1 check(s) failed
+at green: node scripts/check-send-ctl.mjs -> all 56 checks passed ; node scripts/check-send-wiring.mjs -> all 19 checks passed
+gate: GATE PASSED: 127 steps (--js-only, Linux; no Rust change of mine)   macOS CI: not run (see rule 7)
+with p251 merged in too (trial, not pushed): no conflict, GATE PASSED: 130 steps ; 1235 passed; 0 failed; 7 ignored
+confirmed on the real desktop page first: during an answer, Enter left the words in the box and said nothing. Now the status line
+says "NOT SENT: WAIT FOR THE ANSWER TO FINISH" (checked at 1100x760, 900x600, 390x700); nothing is sent later.
+While Live is on it says "NOT SENT: END LIVE FIRST" (unit check only; Live was not run on the page).
+limit: the next step of the run replaces the message, and the first words of the answer clear it (run-ctl.js), so an Enter
+just before the answer starts shows it only briefly.
+seen, not fixed (not in p252's files): a click on Mic during an answer is also ignored with no words (mic-ctl.js, `if (o.busy()) return`).
+changelog: Pressing Enter while an answer is being made now says why nothing was sent.
+not verified: not on a Mac.
