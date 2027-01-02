@@ -28,6 +28,9 @@ class El {
   constructor(tag) { this.tag = tag; this.kids = []; this.attrs = {}; this.className = ''; this._text = ''; }
   appendChild(k) { this.kids.push(k); return k; }
   setAttribute(k, v) { this.attrs[k] = v; }
+  removeChild(k) { this.kids.splice(this.kids.indexOf(k), 1); return k; }
+  get children() { return this.kids.filter((k) => k instanceof El); }
+  get lastChild() { return this.kids[this.kids.length - 1] || null; }
   set textContent(v) { this._text = String(v); this.kids = []; }
   get textContent() { return this._text + this.kids.map((k) => k.textContent).join(''); }
 }
@@ -119,6 +122,7 @@ const checks = [
   ['a formula inside code stays code', t(() => inline('`$x^2$`')[0].t === 'code' && md.parseMarkdown('```\n$x^2$\n```')[0].text === '$x^2$')],
   ['the formula is drawn as text, with what was written as its tooltip', t(() => { const s = find(drawn('$x^2$'), 'md-math')[0]; return s.textContent === 'x²' && s.attrs.title === '$x^2$'; })],
   ['a display formula is drawn on its own line', t(() => find(drawn('$$x^2$$'), 'md-math-block').length === 1 && find(drawn('$x^2$'), 'md-math-block').length === 0)],
+  ['a formula that arrives in pieces is raw until it is whole, then shown', t(() => { const box = new El('div'), text = 'Energy\n\n$$E = mc^2$$'; const seen = []; for (let n = 1; n <= text.length; n++) { md.renderMarkdown(box, text.slice(0, n), doc); seen.push(find(box, 'md-math').length); } return seen.slice(0, -1).every((k) => k === 0) && seen[seen.length - 1] === 1 && box.textContent === 'EnergyE = mc²'; })],
   quick('many dollar signs do not slow the parser', "'$a '.repeat(100000)"),
   quick('many unfinished display formulas do not slow the parser', "'$$\\n'.repeat(50000)"),
   quick('many unfinished brackets do not slow the parser', "'\\\\[ x^2 '.repeat(50000)"),

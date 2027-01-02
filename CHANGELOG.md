@@ -25,6 +25,9 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Fixed
 
+- Code colouring no longer mistakes regular expressions and text blocks, and a long reply redraws much faster while it arrives (7cddd30, 6e4f9ad).
+- Spoken replies read a table written without outer pipes as words (b6a9fcc).
+- In a saved chat, a message that itself contains "## You" can no longer be mistaken for a new speaker (a251a6b).
 - What you have typed and the files you attached stay with their own chat, instead of following you into the next one and being sent there (0be1e84).
 - In the browser version you can rename a chat on a phone with the pencil on its row, and renaming from a second tab no longer makes a second chat (8fdb441).
 - Scroll up while a reply arrives, or while Live saves a line, and the chat stays where you are; it follows again when you go back to the end. A card asking for your approval is always brought into view (defbc1b, cbf8bb6).
