@@ -1163,3 +1163,19 @@ sees them.
 limit: a viewer still draws the message's own line as a heading; the number is what tells them apart.
 changelog: In a saved chat, a message that itself contains "## You" can no longer be mistaken for a new speaker.
 not verified: not on a Mac.
+
+## p271 READY
+branch: p271-spoken-formulas (from main 3c7dbca)  tip: 618323859f9e4aa4fe9aa7c63327ef0709b6e59c
+red: 369324e8a88500ead187eb20ecfbfacd20bb1d1e  green: 618323859f9e4aa4fe9aa7c63327ef0709b6e59c
+at red: node scripts/check-speech-stream.mjs -> 8 check(s) failed (two other new checks are guards and pass at red)
+at green: node scripts/check-speech-stream.mjs -> all 58 checks passed
+gate: node scripts/check-all.mjs --js-only -> GATE PASSED: 130 steps (no Rust changed) macOS CI: not run (see rule 7)
+changelog: Spoken replies and Read aloud now say formulas in words ("one half m v squared") instead of reading the LaTeX; one that cannot be said faithfully is announced as a formula shown on screen.
+
+Where and why: JavaScript (new src/mathspeech.js, used by src/speech-stream.js), not speakable_text in tts.rs. The splitter cuts the reply into pieces before Rust sees it, so Rust can get half a formula; JS sees it whole and uses the screen's own rule for what is a formula (mathOpen/mathSpan, split out of mathAt in src/markdown.js), so money and $NAMES behave as on screen.
+Choices to know about: compound parts are bounded in words ("the fraction with numerator ..., and denominator ..., end fraction", "end root", "end power"), long but not mistakable; a letter a is sent as "a-" and xi as "zai", because espeak-ng reads a lone "a" as "uh" and "xi" as "Roman eleven"; a raised sign before a term is "superscript plus".
+Found while testing, fixed with a test in this branch: x^(n/2) sounded like x^n/2; x^{+} f sounded like x + f; "1{,}000" was read "1, 000"; a stray "$$" before a code block took in the fence, so the code was read aloud (caught before it ever left this branch).
+Also run: 200,000 random texts give the same speech in pieces as whole; ~489,000 random formulas searched for two different ones with the same words (141 left, those looked at are equal in value or nonsense input); hostile 100,000-character inputs take at most 0.53 s; headless Chrome with a pretend backend: Read aloud and a live reply send the same words.
+
+not verified: nothing was heard. macOS `say` and the Piper voice were not run; pronunciation was checked only as espeak-ng phonemes. Nothing run on a Mac or WebKit.
+Limits: a "$" formula over 60 characters with no \ ^ _ = in the first 60 (a long a+b+c chain) is still read as written, so that prices do not hold speech back; live speech now waits for a formula to close before saying its sentence; x_2 is said "x 2".
