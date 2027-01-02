@@ -1179,3 +1179,20 @@ Also run: 200,000 random texts give the same speech in pieces as whole; ~489,000
 
 not verified: nothing was heard. macOS `say` and the Piper voice were not run; pronunciation was checked only as espeak-ng phonemes. Nothing run on a Mac or WebKit.
 Limits: a "$" formula over 60 characters with no \ ^ _ = in the first 60 (a long a+b+c chain) is still read as written, so that prices do not hold speech back; live speech now waits for a formula to close before saying its sentence; x_2 is said "x 2".
+
+## p272 READY
+branch: p272-formula-review (stacked on p271-spoken-formulas: merge p271 first)  tip: e29b96a3f0afbf81ffe17fda91acb0456a6d63b6
+red: 42b6d07af5cb91017f33a55b8159014aeb5d959d  green: e29b96a3f0afbf81ffe17fda91acb0456a6d63b6
+at red: node scripts/check-mathtext.mjs -> 7 of 96 checks FAILED
+at green: node scripts/check-mathtext.mjs -> all 96 checks passed
+gate: node scripts/check-all.mjs --js-only -> GATE PASSED: 130 steps (no Rust changed) macOS CI: not run (see rule 7)
+changelog: A typed minus or times sign inside a fraction now keeps its brackets; shell names such as $DIR/${x} and a code block after a lone "$$" are no longer taken for formulas.
+
+Findings in p270, seen on the real page at main 3c7dbca before the fix:
+1. Worst: "$\frac{a−b}{c}$" with the Unicode minus (or ×, ·, ÷, ±, ≤ ...) showed "a−b/c", a different formula.
+2. "Use $HOME_DIR/${USER} here." showed "Use HOME_D IR/{USER} here." (the same for $(...) and $_GET).
+3. A "$$" alone on a line before a code block took in the block: the closing fence then opened a new one.
+Not findings: 1.5 million random formulas gave no two different meanings with the same screen text, apart from inputs where only \mathrm grouping differs (TeX draws those alike) or LaTeX is itself ambiguous (\ln n^3); inputs of about 100,000 characters parse in under 50 ms each.
+Left alone (rare): "$foo_bar$" in prose is drawn as a formula, as TeX would; an escaped "\[see note_1\]" is taken as a formula; a bare URL holding "=$a_1$" is changed. A "|" inside a formula in a table cell is p273.
+
+not verified: nothing run on a Mac or WebKit.
