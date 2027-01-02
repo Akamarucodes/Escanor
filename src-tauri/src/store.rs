@@ -466,6 +466,14 @@ impl Store {
     }
 
     /// Whether Escanor addresses the user as "master" (Settings switch). Off unless the user switched it on: only a saved "1" means on.
+    pub fn instructions(&self) -> R<String> {
+        Ok(String::new())
+    }
+
+    pub fn set_instructions(&self, _raw: &str) -> R<()> {
+        Ok(())
+    }
+
     pub fn call_master(&self) -> R<bool> {
         Ok(self.meta_get("call_master")?.as_deref() == Some("1"))
     }
@@ -2835,5 +2843,28 @@ mod chat_time_tests {
         assert!(is_now(at_of(&again, 1), before));
         drop(again);
         let _ = std::fs::remove_file(&path);
+    }
+}
+
+#[cfg(test)]
+mod instructions_tests {
+    use super::*;
+
+    #[test]
+    fn nothing_saved_is_empty() {
+        assert_eq!(Store::open_in_memory().unwrap().instructions().unwrap(), "");
+    }
+
+    #[test]
+    fn what_is_saved_is_read_back_cleaned_after_a_restart_and_can_be_cleared() {
+        let path = std::env::temp_dir().join(format!("escanor-instructions-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        Store::open_file(&path).unwrap().set_instructions("  Be brief.\r\n").unwrap();
+        let reopened = Store::open_file(&path).unwrap();
+        assert_eq!(reopened.instructions().unwrap(), "Be brief.");
+        reopened.set_instructions("   ").unwrap();
+        let after = reopened.instructions().unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(after, "");
     }
 }

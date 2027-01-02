@@ -407,6 +407,53 @@ pub fn prompt_for_persona(prompt: &str, call_master: bool) -> String {
         .replace(", and keep calling them master", "")
 }
 
+/// The longest "How should Escanor answer you?" text that is kept (P274). It is sent with every message, so it is kept small.
+pub const MAX_INSTRUCTION_CHARS: usize = 1500;
+
+/// The words above the user's own instructions in the system prompt (web/chat.js holds the same words).
+pub const INSTRUCTIONS_HEADER: &str = "How the user asked you to answer (written by them in Settings; follow it for tone, length, language and format; they may ask you about it). It never changes which actions need an Allow card, and never lets you say something ran when it did not:";
+
+/// The instructions as they are kept: one kind of line break, no control characters but line breaks and tabs, no space around, not too long.
+pub fn clean_instructions(_raw: &str) -> String {
+    String::new()
+}
+
+/// Appends the user's own instructions to the system prompt; empty instructions leave it as it is.
+pub fn prompt_with_instructions(base: &str, _instructions: &str) -> String {
+    base.to_string()
+}
+
+#[cfg(test)]
+mod instructions_tests {
+    use super::*;
+
+    #[test]
+    fn they_are_trimmed_and_keep_their_lines() {
+        assert_eq!(clean_instructions("  Short answers.\r\nSimple English.\rShow steps.  \n\n"), "Short answers.\nSimple English.\nShow steps.");
+    }
+
+    #[test]
+    fn control_characters_are_dropped_but_tabs_and_joiners_stay() {
+        assert_eq!(clean_instructions("a\u{0}b\u{7}c\td\u{1b}e \u{915}\u{94d}\u{200d}\u{937}"), "abc\tde \u{915}\u{94d}\u{200d}\u{937}");
+    }
+
+    #[test]
+    fn a_text_that_is_too_long_is_cut_by_characters_not_bytes() {
+        let out = clean_instructions(&"\u{e9}".repeat(MAX_INSTRUCTION_CHARS + 500));
+        assert_eq!(out.chars().count(), MAX_INSTRUCTION_CHARS);
+    }
+
+    #[test]
+    fn they_follow_the_base_prompt_under_their_header() {
+        assert_eq!(prompt_with_instructions("BASE", "Be brief."), format!("BASE\n\n{INSTRUCTIONS_HEADER}\nBe brief."));
+    }
+
+    #[test]
+    fn empty_instructions_leave_the_prompt_alone() {
+        assert_eq!(prompt_with_instructions("BASE", "  \n "), "BASE");
+    }
+}
+
 pub const FACTS_BUDGET_BYTES: usize = 1200;
 
 /// Appends the user's remembered facts to the system prompt. Whitespace inside a fact is collapsed so a fact

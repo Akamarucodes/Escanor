@@ -27,6 +27,28 @@ pub fn set_call_master(store: tauri::State<'_, Mutex<Store>>, on: bool) -> Resul
     write_call_master(store.inner(), on)
 }
 
+/// What is saved under "How should Escanor answer you?".
+pub fn read_instructions(_store: &Mutex<Store>) -> Result<String, String> {
+    Ok(String::new())
+}
+
+/// Saves it.
+pub fn write_instructions(_store: &Mutex<Store>, _text: &str) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod instructions_tests {
+    use super::*;
+
+    #[test]
+    fn what_is_written_is_read_back() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        write_instructions(&store, "Use simple words.").unwrap();
+        assert_eq!(read_instructions(&store).unwrap(), "Use simple words.");
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

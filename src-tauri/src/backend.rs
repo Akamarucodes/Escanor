@@ -2922,3 +2922,33 @@ mod title_tests {
         assert_eq!(body["messages"].as_array().unwrap().len(), 2);
     }
 }
+
+#[cfg(test)]
+mod instructions_tests {
+    use super::*;
+    use crate::chat::{INSTRUCTIONS_HEADER, SYSTEM_PROMPT};
+
+    #[test]
+    fn saved_instructions_are_in_the_system_prompt_before_the_remembered_facts() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().add_fact("likes tea", 1000).unwrap();
+        store.lock().unwrap().set_instructions("Answer in short points.").unwrap();
+        let prompt = system_prompt_for(&store);
+        assert!(prompt.starts_with(&crate::chat::prompt_for_persona(SYSTEM_PROMPT, false)));
+        let mine = prompt.find(&format!("{INSTRUCTIONS_HEADER}\nAnswer in short points.")).expect("the instructions are not in the prompt");
+        assert!(mine < prompt.find("likes tea").expect("the fact is not in the prompt"));
+    }
+
+    #[test]
+    fn the_master_switch_does_not_rewrite_the_users_own_words() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        store.lock().unwrap().set_instructions("Say , and keep calling them master").unwrap();
+        assert!(system_prompt_for(&store).ends_with("Say , and keep calling them master"));
+    }
+
+    #[test]
+    fn without_instructions_the_prompt_is_as_before() {
+        let store = Mutex::new(Store::open_in_memory().unwrap());
+        assert_eq!(system_prompt_for(&store), crate::chat::prompt_for_persona(SYSTEM_PROMPT, false));
+    }
+}
