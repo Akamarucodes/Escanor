@@ -88,10 +88,32 @@ function closing(text) {
   return leaf && !inside.length ? leaf.close : '';
 }
 
-function messageToMarkdown(m) {
+// A message's own line that reads like the heading of a speaker (P269): "## You", or "You" underlined with dashes. Its words are
+// not touched. Instead the real headings of such a chat are numbered, and a line at the top says so.
+const LOOKS_LIKE = /^ {0,3}##[ \t]+(you|escanor)([ \t]+#*)?[ \t]*$/i;
+const NUMBERED = /^ {0,3}##[ \t]+(you|escanor) \(message \d+\)((?: \*+)?)[ \t]*$/i;
+const UNDERLINED = /^ {0,3}(you|escanor)[ \t]*\n {0,3}-+[ \t]*$/im;
+
+// null when no message has such a line; else what to put after "(message N)" so that no message has the same heading.
+function headingMark(texts) {
+  let found = false, mark = '';
+  for (const text of texts) {
+    const lines = String(text).split(/\r\n?|\n/);
+    if (UNDERLINED.test(lines.join('\n'))) found = true;
+    for (const line of lines) {
+      const numbered = NUMBERED.exec(line);
+      if (numbered) { found = true; if (numbered[2].length >= mark.length) mark = ' ' + '*'.repeat(Math.max(1, numbered[2].trim().length + 1)); }
+      else if (LOOKS_LIKE.test(line)) found = true;
+    }
+  }
+  return found ? mark : null;
+}
+
+const saidIn = (m) => (m.r === 'u' ? splitMessage(m.t) : { text: m.t, images: [], files: [] });
+
+function messageToMarkdown(m, said, number) {
   const yours = m.r === 'u';
-  const said = yours ? splitMessage(m.t) : { text: m.t, images: [], files: [] };
-  const parts = [yours ? '## You' : '## Escanor'];
+  const parts = [(yours ? '## You' : '## Escanor') + number];
   const close = closing(said.text);
   if (said.text) parts.push(close ? said.text.replace(/[\r\n]$/, '') + '\n' + close : said.text);
   said.images.forEach((i) => parts.push('> Picture: ' + i.name + ' (not in this file)'));
@@ -103,7 +125,11 @@ function messageToMarkdown(m) {
 
 export function chatToMarkdown(chat) {
   const title = String(chat.title || '').replace(/[\r\n]+/g, ' ').trim() || 'Untitled chat';
-  return ['# ' + title].concat(chat.msgs.map(messageToMarkdown)).join('\n\n') + '\n';
+  const said = chat.msgs.map(saidIn);
+  const mark = headingMark(said.map((s) => s.text));
+  const note = mark === null ? [] : ['> A message below has a line that reads like a speaker heading. Only a heading that ends in (message N)' + mark + ' starts a new message.'];
+  const parts = chat.msgs.map((m, i) => messageToMarkdown(m, said[i], mark === null ? '' : ' (message ' + (i + 1) + ')' + mark));
+  return ['# ' + title].concat(note, parts).join('\n\n') + '\n';
 }
 
 const two = (n) => (n < 10 ? '0' : '') + n;
