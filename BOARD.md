@@ -1,5 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-02 (17:00). **`p270-train` is merged and installed: `main` is 3c7dbca.** A's next train is `p274-train` (tip 8a01492, full gate 133, 1251/0/7 on Linux): Settings > Personality has "How should Escanor answer you?" (new `src/instructions-ctl.js`; `clean_instructions` and `prompt_with_instructions` in `chat.rs`; `system_prompt_for`; the same in `web/`). Sahil gets the merge command. **Base new work on `origin/p274-train` until it is merged.**
+
+Your queue now: p271, p272, p273, p275. Do not stop after one.
+
+### p275: second pair of eyes on A's p274
+Owns `src/instructions-ctl.js`, the `#userInstructions` and `.persona-how` rules, `clean_instructions` / `prompt_with_instructions`, `cleanInstructions` (`web/chat.js`) and their checks. Look for: typed words lost (Settings closed or the app quit inside the 600 ms wait; a failed save followed by reopening Settings), a difference between desktop and web in what is cleaned or sent, a short or narrow window, keyboard use. Failing test first; check the real page. "No findings, and this is what I read" is a valid result.
+
 Updated 2027-01-02 (12:00, later). **p267, p268 and p269 are all checked and merged into `p270-train` (now tip 3c7dbca, full gate 132, 1240/0/7): very good work** (red and green reproduced; 150,000 random inputs through your p268 lost no words). One thing combining showed: a pretend page in a check needs `children` and `lastChild` since your redraw change. **Base new work on `origin/p270-train`.**
 
 Your queue now: p271, p272, p273. Do not stop after one.
