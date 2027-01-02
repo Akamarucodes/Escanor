@@ -129,6 +129,12 @@ const checks = [
   ['p266: code between two or three backticks is code, and may hold a backtick', t(() => same(P('a ```x``` b')[0].inline, [tx('a '), { t: 'code', v: 'x' }, tx(' b')]) && same(P('``a`b``')[0].inline, [{ t: 'code', v: 'a`b' }]) && same(P('`` ` ``')[0].inline, [{ t: 'code', v: '`' }]) && same(P('``a```b``')[0].inline, [{ t: 'code', v: 'a```b' }]) && same(P('a ``  ``')[0].inline[1], { t: 'code', v: '  ' }))],
   ['p266: a run of backticks with no equal run stays as typed, and single backticks work as before', t(() => same(P('x ``foo` y')[0].inline, [tx('x ``foo` y')]) && same(P('``')[0].inline, [tx('``')]) && same(P('b ````a')[0].inline, [tx('b ````a')]) && same(P('`a` `b`')[0].inline, [{ t: 'code', v: 'a' }, tx(' '), { t: 'code', v: 'b' }]))],
   ['p266: very many runs of backticks parse in under 1.5 seconds', t(() => fastest(() => { P('a``'.repeat(1) + 'b```c'.repeat(20000)); P('x``y'.repeat(1) + ' ```````` '.repeat(8000)); P('a' + '`'.repeat(100000)); }) < 1500)],
+  // p273: the pipes of a formula belong to their cell
+  ['p273: a formula with "|" stays in one table cell', t(() => same(m.splitRow('| $|x|$ | y |'), ['$|x|$', 'y']) && same(m.splitRow('| $P(A|B)$ | $P(A | B)$ |'), ['$P(A|B)$', '$P(A | B)$']) && same(m.splitRow('a | \\(|b|\\) | $$|c|$$'), ['a', '\\(|b|\\)', '$$|c|$$']))],
+  ['p273: a heading with such a formula still makes a table, and the formula is shown', t(() => { const b = P('| $|x|$ | sign |\n|---|---|\n| $|-3|$ | + |')[0]; return b.type === 'table' && b.head.length === 2 && b.head[0][0].v === '|x|' && b.rows[0][0][0].v === '|-3|' && b.rows[0].length === 2; })],
+  ['p273: money and names in cells are still cut at their pipes', t(() => same(m.splitRow('| $5 | $10 |'), ['$5', '$10']) && same(m.splitRow('| $5|$10 |'), ['$5', '$10']) && same(m.splitRow('| Price ($) | unit_price ($) |'), ['Price ($)', 'unit_price ($)']) && same(m.splitRow('| $HOME | $x_1 |'), ['$HOME', '$x_1']) && same(m.splitRow('| `$|` | b$ |'), ['`$|`', 'b$']))],
+  ['p273: "($)" around a name with "_" is not a formula', t(() => same(P('total ($) and unit_price ($)')[0].inline, [tx('total ($) and unit_price ($)')]))],
+  ['p273: an absolute value and a conditional probability are formulas, table or not', t(() => ['$|x|$', '$|-3|$', '$P(A|B)$', '$P(A | B)$'].every((s) => P('so ' + s + ' here')[0].inline[1].t === 'math') && ['$|$', '$|| and |$', 'a $(x|y)$ group'].every((s) => same(P(s)[0].inline, [tx(s)])))],
 ];
 
 let failed = 0;

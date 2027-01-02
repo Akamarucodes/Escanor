@@ -71,23 +71,42 @@ function sameRun(s, from, n) {
 // marks must look like a formula, and a single "$" pair must also hug its text. A formula mathtext.js cannot show stays as written.
 var MATH_REACH = 1000;
 function looksLikeMath(body) {
+  /* "|x|" and "P(A|B)" have none of the signs below, and are formulas all the same (P273) */
+  if (/^-?\|-?[A-Za-z0-9](?:[A-Za-z0-9\\^_{}+\-\/ .()]{0,18}[A-Za-z0-9})])?\|$/.test(body) || /^P\([^()|$]{1,20}\|[^()|$]{1,20}\)$/.test(body)) return true;
   return /\\[A-Za-z]|[\^_=]/.test(body) || /^([A-Za-z]|-?\d+(\.\d+)?)$/.test(body) || /^\d*[A-Za-z](\s*[-+<>]\s*\d*[A-Za-z0-9])+$/.test(body);
 }
 
-function mathAt(s, i) {
-  var open = s[i] === "$" ? (s[i + 1] === "$" ? "$$" : "$") : s[i + 1] === "(" ? "\\(" : s[i + 1] === "[" ? "\\[" : "";
+// The mark that could open a formula at s[i], or "". A single "$" must hug what follows it. (Speech uses this too: P271.)
+export function mathOpen(s, i) {
+  var open = s[i] === "$" ? (s[i + 1] === "$" ? "$$" : "$") : s[i] === "\\" && s[i + 1] === "(" ? "\\(" : s[i] === "\\" && s[i + 1] === "[" ? "\\[" : "";
+  if (open === "$" && (isSpace(s[i + 1]) || isWordChar(s[i - 1]) || s[i - 1] === "\\")) return "";
+  return open;
+}
+
+// The formula that starts at s[i]: its opening mark, what is between the marks and where it ends; null when there is none.
+export function mathSpan(s, i) {
+  var open = mathOpen(s, i);
   if (!open) return null;
   var close = open === "\\(" ? "\\)" : open === "\\[" ? "\\]" : open;
   var from = i + open.length;
-  if (open === "$" && (isSpace(s[from]) || isWordChar(s[i - 1]) || s[i - 1] === "\\")) return null;
   var at = s.slice(from, from + MATH_REACH + close.length).indexOf(close);
   if (at < 1) return null;
   var body = s.slice(from, from + at), end = from + at + close.length;
   if (open === "$" && (isSpace(body[body.length - 1]) || /[\n`]/.test(body) || isWordChar(s[end]) || s[end] === "$")) return null;
+  /* a shell or code name, not a formula: "$DIR/${x}", "$LOGS/$(date)", "$_SERVER/$_GET" */
+  if (open === "$" && (s[end] === "_" || ((s[end] === "{" || s[end] === "(") && /[\/:.,=\-]$/.test(body)))) return null;
+  /* the "($)" of two column names: a formula does not start by closing a bracket or end by opening one */
+  if (open === "$" && (/^[)\]},.;:]/.test(body) || /[(\[{]$/.test(body))) return null;
   body = body.trim();
   if (!looksLikeMath(body) || (open === "\\[" && /^\d+$/.test(body))) return null; // "\[1\]" is an escaped footnote
-  var shown = mathText(body);
-  return shown === null ? null : { node: { t: "math", v: shown, src: s.slice(i, end), block: open === "$$" || open === "\\[" }, end: end };
+  return { open: open, body: body, end: end };
+}
+
+function mathAt(s, i) {
+  var span = mathSpan(s, i);
+  if (!span) return null;
+  var shown = mathText(span.body);
+  return shown === null ? null : { node: { t: "math", v: shown, src: s.slice(i, span.end), block: span.open === "$$" || span.open === "\\[" }, end: span.end };
 }
 
 export function parseInline(s) {
@@ -239,6 +258,12 @@ export function splitRow(line) {
   for (var i = 0; i < s.length; i++) {
     var ch = s[i];
     cut = false;
+    /* a formula keeps its pipes, as code does (P273) */
+    if (ch === "$" || (ch === "\\" && (s[i + 1] === "(" || s[i + 1] === "["))) {
+      var span = mathSpan(s, i);
+      if (span) { cell += s.slice(i, span.end).split("\\|").join("|"); i = span.end - 1; continue; }
+      if (s[i + 1] === "$") { cell += "$$"; i++; continue; } // as in parseInline: the second "$" opens nothing by itself
+    }
     if (ch === "\\" && s[i + 1] === "|") { cell += "|"; i++; continue; }
     if (ch === "`") {
       var j = s.indexOf("`", i + 1); // fails only for the last backtick of a line, so the line is not rescanned
@@ -286,6 +311,7 @@ function displayEnd(lines, i) {
   if (!m) return -1;
   var close = m[1] === "$$" ? "$$" : "\\]";
   for (var j = i + 1; j < lines.length && j <= i + DISPLAY_LINES && !/^\s*$/.test(lines[j]); j++) {
+    if (FENCE.test(lines[j])) return -1; /* a block of code is never part of a formula */
     if (lines[j].indexOf(close) >= 0) return j;
   }
   return -1;

@@ -28,6 +28,9 @@ var STYLES = { mathrm: 1, mathbf: 1, mathit: 1, mathsf: 1 };
 var SUP = table("0 ⁰ 1 ¹ 2 ² 3 ³ 4 ⁴ 5 ⁵ 6 ⁶ 7 ⁷ 8 ⁸ 9 ⁹ + ⁺ - ⁻ = ⁼ ( ⁽ ) ⁾ a ᵃ b ᵇ c ᶜ d ᵈ e ᵉ i ⁱ k ᵏ m ᵐ n ⁿ t ᵗ x ˣ y ʸ");
 var SUB = table("0 ₀ 1 ₁ 2 ₂ 3 ₃ 4 ₄ 5 ₅ 6 ₆ 7 ₇ 8 ₈ 9 ₉ + ₊ - ₋ = ₌ ( ₍ ) ₎ a ₐ e ₑ h ₕ i ᵢ j ⱼ k ₖ l ₗ m ₘ n ₙ o ₒ p ₚ r ᵣ s ₛ t ₜ u ᵤ v ᵥ x ₓ");
 
+/* what makes the top or the bottom of a fraction more than one thing, typed as a sign or written as a command */
+var JOINS = /[\s\/+=<>\-−–×·⋅÷±∓≤≥≠≈∗]/;
+
 var CANNOT = {};
 function no() { throw CANNOT; }
 
@@ -113,9 +116,9 @@ function reader(src) {
     var top = argument(depth), under = argument(depth);
     var a = join(top), b = join(under);
     if (!a || !b) no();
-    var loose = top.some(function (p) { return p.k === "op" || p.k === "slash" || p.k === "space" || p.k === "frac"; }) || /[\s\/+=-]/.test(a);
+    var loose = top.some(function (p) { return p.k === "op" || p.k === "slash" || p.k === "space" || p.k === "frac"; }) || JOINS.test(a);
     var alone = under.filter(function (p) { return p.k !== "space"; });
-    var single = alone.length === 1 && (alone[0].k === "root" || (alone[0].k === "sym" && !/[\s\/+=-]/.test(alone[0].base || alone[0].s)));
+    var single = alone.length === 1 && (alone[0].k === "root" || (alone[0].k === "sym" && !JOINS.test(alone[0].base || alone[0].s)));
     /* dy/dx and Δv/Δt are read as they are */
     var head = /^([d∂Δ])[²³ⁿ]?\p{L}?$/u.exec(a);
     if (head && new RegExp("^" + head[1] + "\\p{L}[²³ⁿ]?$", "u").test(b)) single = true;
