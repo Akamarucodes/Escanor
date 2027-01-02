@@ -74,20 +74,33 @@ function looksLikeMath(body) {
   return /\\[A-Za-z]|[\^_=]/.test(body) || /^([A-Za-z]|-?\d+(\.\d+)?)$/.test(body) || /^\d*[A-Za-z](\s*[-+<>]\s*\d*[A-Za-z0-9])+$/.test(body);
 }
 
-function mathAt(s, i) {
-  var open = s[i] === "$" ? (s[i + 1] === "$" ? "$$" : "$") : s[i + 1] === "(" ? "\\(" : s[i + 1] === "[" ? "\\[" : "";
+// The mark that could open a formula at s[i], or "". A single "$" must hug what follows it. (Speech uses this too: P271.)
+export function mathOpen(s, i) {
+  var open = s[i] === "$" ? (s[i + 1] === "$" ? "$$" : "$") : s[i] === "\\" && s[i + 1] === "(" ? "\\(" : s[i] === "\\" && s[i + 1] === "[" ? "\\[" : "";
+  if (open === "$" && (isSpace(s[i + 1]) || isWordChar(s[i - 1]) || s[i - 1] === "\\")) return "";
+  return open;
+}
+
+// The formula that starts at s[i]: its opening mark, what is between the marks and where it ends; null when there is none.
+export function mathSpan(s, i) {
+  var open = mathOpen(s, i);
   if (!open) return null;
   var close = open === "\\(" ? "\\)" : open === "\\[" ? "\\]" : open;
   var from = i + open.length;
-  if (open === "$" && (isSpace(s[from]) || isWordChar(s[i - 1]) || s[i - 1] === "\\")) return null;
   var at = s.slice(from, from + MATH_REACH + close.length).indexOf(close);
   if (at < 1) return null;
   var body = s.slice(from, from + at), end = from + at + close.length;
   if (open === "$" && (isSpace(body[body.length - 1]) || /[\n`]/.test(body) || isWordChar(s[end]) || s[end] === "$")) return null;
   body = body.trim();
   if (!looksLikeMath(body) || (open === "\\[" && /^\d+$/.test(body))) return null; // "\[1\]" is an escaped footnote
-  var shown = mathText(body);
-  return shown === null ? null : { node: { t: "math", v: shown, src: s.slice(i, end), block: open === "$$" || open === "\\[" }, end: end };
+  return { open: open, body: body, end: end };
+}
+
+function mathAt(s, i) {
+  var span = mathSpan(s, i);
+  if (!span) return null;
+  var shown = mathText(span.body);
+  return shown === null ? null : { node: { t: "math", v: shown, src: s.slice(i, span.end), block: span.open === "$$" || span.open === "\\[" }, end: span.end };
 }
 
 export function parseInline(s) {

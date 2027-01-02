@@ -12,9 +12,11 @@
        for nothing, and a line with a pipe only for the start of the next one (P268);
      - at most 1200 characters are handed out for one reply, or options.limit when one is given (P207: a reply read on
        request is read whole).
+   A formula the screen shows as symbols is said in words (P271); it is read whole, so it is waited for.
    flush() hands out what is left. What a chunk says is cleaned up (markdown, links) by the app when the audio is made. */
 
-import { splitRow } from "./markdown.js";
+import { splitRow, mathOpen, mathSpan } from "./markdown.js";
+import { mathWords } from "./mathspeech.js";
 
 var FIRST_MIN = 25, NEXT_MIN = 60, MAX = 280, TOTAL = 1200;
 var CODE_NOTE = "The code is shown on screen.\n";
@@ -40,11 +42,71 @@ function isRuleUnder(under, heading) {
   return cells.length > 0 && cells.every(function (c) { return RULE_CELL.test(c); }) && cells.length === splitRow(heading).length;
 }
 
+/* A "$" is waited on to close only this far, unless what has come so far has something only a formula has: prices are not
+   to hold speech back. MATH_REACH is the longest formula the screen takes. */
+var MATH_SHORT = 60, MATH_SIGN = /[\\^_=]/, MATH_REACH = 1000;
+/* What ends a longer formula before its closing mark, as the screen has it: an empty line or code, and, unless the opening
+   mark stands on a line of its own, a line that starts a table, a heading or a list. */
+var ENDS_DISPLAY = /`|\n[ \t>]*\n/, ENDS_INLINE = /`|\n[ \t>]*(?=\n|\||#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s)/;
+
+/* What stands at s[p], where a formula may start. Answers null (ordinary text), { wait: true } (more text must come first),
+   or { end, words } with what is said in place of s[p...end). `all` says nothing more is coming for now. */
+function formulaAt(s, p, all, before) {
+  if (p + 1 >= s.length) return all ? null : { wait: true };
+  var open = mathOpen(s, p);
+  if (!open) return null;
+  var rest, close, end;
+  if (open === "$") {
+    rest = s.slice(p + 1, p + 2 + MATH_REACH);
+    close = rest.indexOf("$");
+    end = rest.indexOf("\n");
+    if (end >= 0 && (close < 0 || end < close)) return null;
+    var body = close < 0 ? rest : rest.slice(0, close);
+    if (body.indexOf("`") >= 0 || (body.length > MATH_SHORT && !MATH_SIGN.test(body.slice(0, MATH_SHORT)))) return null;
+    if (close < 0) return !all && rest.length <= MATH_REACH ? { wait: true } : null;
+    if (!all && p + close + 2 >= s.length) return { wait: true }; /* the character after the closing mark decides */
+  } else {
+    rest = s.slice(p + 2, p + 4 + MATH_REACH);
+    close = rest.indexOf(open === "$$" ? "$$" : open === "\\(" ? "\\)" : "\\]");
+    var alone = /^[ \t>]*$/.test(before) && /^[ \t]*(\n|$)/.test(s.slice(p + 2));
+    end = rest.search(alone ? ENDS_DISPLAY : ENDS_INLINE);
+    if (end >= 0 && (close < 0 || end < close)) close = -1;
+    else if (close < 0 && !all && rest.length < MATH_REACH + 2) return { wait: true };
+  }
+  var span = close < 0 ? null : mathSpan(s, p);
+  /* the two signs of "$$" are one thing: the second opens nothing by itself */
+  if (!span) return open === "$$" ? { end: p + 2, words: "$$" } : null;
+  var inside = s.slice(p + span.open.length, span.end - span.open.length);
+  if (/^[ \t]*>/.test(before)) inside = inside.replace(/\n[ \t]*>+[ \t]?/g, "\n").replace(/^\s*>+|\n[ \t>]*$/g, "");
+  return { end: span.end, words: mathWords(inside.trim()) };
+}
+
+/* Follows the backticks of a line: answers a function that takes the next character and says whether it is inside code. */
+function codeWatch() {
+  var run = 0, open = 0;
+  return function (ch) {
+    if (ch === "`") { run++; return true; }
+    if (run) { if (!open) open = run; else if (open === run) open = 0; run = 0; }
+    return open > 0;
+  };
+}
+
+/* The formulas in one cell of a table, in words. */
+function sayMath(cell) {
+  var out = "", inCode = codeWatch();
+  for (var i = 0; i < cell.length; i++) {
+    var ch = cell[i];
+    var found = !inCode(ch) && (ch === "$" || ch === "\\") ? formulaAt(cell, i, true, "") : null;
+    if (found) { out += found.words; i = found.end - 1; } else out += ch;
+  }
+  return out;
+}
+
 /* A table row as it is said, or "" for the rule line. "\|" and a pipe inside code belong to their cell. */
 function rowWords(line) {
   var cells = splitRow(line).filter(Boolean);
   if (cells.every(function (c) { return RULE_CELL.test(c); })) return "";
-  var said = cells.join(", ");
+  var said = cells.map(sayMath).join(", ");
   return said + (/[.!?:;,][)\]"'*_`]*$/.test(said) ? "" : ".") + "\n";
 }
 
@@ -58,7 +120,7 @@ export function createSpeechSplitter(options) {
   var inTable = false;                /* a rule line has been seen: a line with a pipe is a row */
   /* the line being read character by character: what it holds, where its words start in `text`, whether anything has been
      handed out since, and whether it has a pipe */
-  var line = "", from = 0, cut = false, piped = false;
+  var line = "", from = 0, cut = false, piped = false, inCode = codeWatch();
 
   /* hands out the first n characters that are waiting */
   function emit(n) {
@@ -91,7 +153,7 @@ export function createSpeechSplitter(options) {
 
   function say(words) { for (var k = 0; k < words.length; k++) add(words[k]); }
 
-  function startReading() { line = ""; from = text.length; cut = false; piped = false; }
+  function startReading() { line = ""; from = text.length; cut = false; piped = false; inCode = codeWatch(); }
 
   /* Says the line just read as a table row, in place of its words. What was already handed out of it (a sentence that ended
      before the first pipe) stays; the rest of the line is turned into cells. */
@@ -210,6 +272,20 @@ export function createSpeechSplitter(options) {
         }
         lineStart = true;
         continue;
+      }
+      var code = inCode(ch);
+      if (!code && (ch === "$" || ch === "\\")) {
+        /* the formula may close far off: only as much as a formula can be is looked at */
+        var prior = line.slice(-1), near = prior + pending.slice(i, i + MATH_REACH + 8);
+        var found = formulaAt(near, prior.length, all, line);
+        if (found && found.wait) break;
+        if (found) {
+          var taken = found.end - prior.length;
+          line += pending.slice(i, i + taken);
+          say(found.words);
+          i += taken;
+          continue;
+        }
       }
       line += ch;
       if (ch === "|") piped = true;
