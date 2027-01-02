@@ -2,6 +2,7 @@ mod keystore;
 mod launch;
 mod live;
 mod live_cmd;
+mod memory_cmd;
 mod navguard;
 mod api_key;
 mod api_key_cmd;

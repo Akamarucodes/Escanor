@@ -25,6 +25,7 @@
     "check:markdown": "node scripts/check-markdown.mjs",
     "check:mathtext": "node scripts/check-mathtext.mjs",
     "check:instructions": "node scripts/check-instructions.mjs",
+    "check:memory": "node scripts/check-memory.mjs",
     "check:markdown-dom": "node scripts/check-markdown-dom.mjs",
     "check:markdown-wiring": "node scripts/check-markdown-wiring.mjs",
     "check:link-ctl": "node scripts/check-link-ctl.mjs",
