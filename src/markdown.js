@@ -550,9 +550,19 @@ function blockEl(b, d) {
   return el;
 }
 
-// Rebuilds `container` from the text. Safe to call again on every streamed chunk.
+// Writes the text into `container`. Safe to call again on every streamed chunk: the blocks at the front that have not changed
+// stay as they are (P267), so a long reply is not laid out again for each piece, and a selection or a sideways scroll in a
+// finished block is kept. From the first block that differs on, all is built anew.
 export function renderMarkdown(container, text, doc) {
   var d = doc || document;
-  container.textContent = "";
-  parseMarkdown(text).forEach(function (b) { container.appendChild(blockEl(b, d)); });
+  var blocks = parseMarkdown(text), keys = blocks.map(function (b) { return JSON.stringify(b); });
+  var have = container.children, kept = 0;
+  while (kept < keys.length && kept < have.length && have[kept].mdBlock === keys[kept]) kept++;
+  if (!kept) container.textContent = "";
+  else { var last = have[kept - 1]; while (container.lastChild !== last) container.removeChild(container.lastChild); }
+  for (var i = kept; i < blocks.length; i++) {
+    var el = blockEl(blocks[i], d);
+    el.mdBlock = keys[i];
+    container.appendChild(el);
+  }
 }
