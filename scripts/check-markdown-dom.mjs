@@ -16,6 +16,8 @@ function makeDoc() {
       get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); },
       set textContent(v) { this._text = String(v); this.children = []; },
       appendChild(c) { this.children.push(c); return c; },
+      get lastChild() { return this.children[this.children.length - 1] || null; },
+      removeChild(c) { this.children.splice(this.children.indexOf(c), 1); return c; },
       setAttribute(k, v) { this.attrs[k] = String(v); },
     };
   }
@@ -51,6 +53,13 @@ const checks = [
   ['raw html makes no script element and stays visible as text', t(() => { const s = '<script>alert(1)</script>'; const b = R(s); return !all(b).some((n) => n.tag === 'script') && b.textContent === s; })],
   ['an https link becomes an a with href and noopener', t(() => { const a = all(R('[a](https://x.com)')).find((n) => n.tag === 'a'); return !!a && a.attrs.href === 'https://x.com' && /noopener/.test(a.attrs.rel || '') && a.textContent === 'a'; })],
   ['a javascript: link makes no a element and stays visible as text', t(() => { const s = '[a](javascript:alert(1))'; const b = R(s); return !all(b).some((n) => n.tag === 'a') && b.textContent === s; })],
+  ['p267: a finished block stays the same element while the reply grows, so a long reply is not laid out again', t(() => { const doc = makeDoc(), box = doc.createElement('div'), head = 'a\n\n' + FENCE + 'js\nlet x = 1;\n' + FENCE + '\n\nb';
+    m.renderMarkdown(box, head, doc); const was = box.children.slice(); m.renderMarkdown(box, head + ' more\n\nc', doc);
+    return box.children.length === 4 && box.children[0] === was[0] && box.children[1] === was[1] && box.children[2] !== was[2] && box.children[2].textContent === 'b more' && box.children[3].textContent === 'c'; })],
+  ['p267: a block that changed is built again with all after it, and blocks that are gone are removed', t(() => { const doc = makeDoc(), box = doc.createElement('div');
+    m.renderMarkdown(box, 'a\n\nb\n\nc', doc); const was = box.children.slice(); m.renderMarkdown(box, 'a\n\nB', doc);
+    const two = box.children.length === 2 && box.children[0] === was[0] && box.textContent === 'aB'; m.renderMarkdown(box, 'z\n\nB', doc);
+    return two && box.textContent === 'zB' && box.children.length === 2; })],
   ['rendering twice replaces the old content', t(() => { const doc = makeDoc(); const box = doc.createElement('div'); m.renderMarkdown(box, 'first', doc); m.renderMarkdown(box, 'second', doc); return box.children.length === 1 && box.textContent === 'second'; })],
   ['markdown.js never uses innerHTML, outerHTML or insertAdjacentHTML', !/innerHTML|outerHTML|insertAdjacentHTML/.test(src)],
   ['a link shows its real address after the label', t(() => { const p = R('[docs](https://x.com/a)').children[0]; const u = p.children.find((n) => n.className === 'md-url'); return p.children[0].tag === 'a' && p.children[0].textContent === 'docs' && !!u && u.textContent === 'https://x.com/a' && p.children.indexOf(u) === 1; })],
