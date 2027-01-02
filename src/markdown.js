@@ -2,6 +2,7 @@
 // with createElement and textContent only, never by parsing model text as HTML.
 
 import { highlight } from "./highlight.js";
+import { mathText } from "./mathtext.js";
 
 // An italic run longer than this is treated as literal stars. It keeps the scan short: the reply is parsed again
 // for every streamed chunk, and a text full of unmatched stars would otherwise cost the square of its length.
@@ -66,6 +67,29 @@ function sameRun(s, from, n) {
   return -1;
 }
 
+// P270: a formula between $...$, $$...$$, \(...\) or \[...\] is shown as ordinary symbols. Money and shell names use "$" too, so what is between the
+// marks must look like a formula, and a single "$" pair must also hug its text. A formula mathtext.js cannot show stays as written.
+var MATH_REACH = 1000;
+function looksLikeMath(body) {
+  return /\\[A-Za-z]|[\^_=]/.test(body) || /^([A-Za-z]|-?\d+(\.\d+)?)$/.test(body) || /^\d*[A-Za-z](\s*[-+<>]\s*\d*[A-Za-z0-9])+$/.test(body);
+}
+
+function mathAt(s, i) {
+  var open = s[i] === "$" ? (s[i + 1] === "$" ? "$$" : "$") : s[i + 1] === "(" ? "\\(" : s[i + 1] === "[" ? "\\[" : "";
+  if (!open) return null;
+  var close = open === "\\(" ? "\\)" : open === "\\[" ? "\\]" : open;
+  var from = i + open.length;
+  if (open === "$" && (isSpace(s[from]) || isWordChar(s[i - 1]) || s[i - 1] === "\\")) return null;
+  var at = s.slice(from, from + MATH_REACH + close.length).indexOf(close);
+  if (at < 1) return null;
+  var body = s.slice(from, from + at), end = from + at + close.length;
+  if (open === "$" && (isSpace(body[body.length - 1]) || /[\n`]/.test(body) || isWordChar(s[end]) || s[end] === "$")) return null;
+  body = body.trim();
+  if (!looksLikeMath(body) || (open === "\\[" && /^\d+$/.test(body))) return null; // "\[1\]" is an escaped footnote
+  var shown = mathText(body);
+  return shown === null ? null : { node: { t: "math", v: shown, src: s.slice(i, end), block: open === "$$" || open === "\\[" }, end: end };
+}
+
 export function parseInline(s) {
   var out = [];
   var buf = "";
@@ -73,6 +97,11 @@ export function parseInline(s) {
   function flush() { if (buf) { out.push({ t: "text", v: buf }); buf = ""; } }
   while (i < s.length) {
     var ch = s[i];
+    if (ch === "$" || ch === "\\") {
+      var math = mathAt(s, i);
+      if (math) { flush(); out.push(math.node); i = math.end; continue; }
+      if (ch === "$" && s[i + 1] === "$") { buf += "$$"; i += 2; continue; } // the second "$" of a pair opens nothing by itself
+    }
     if (ch === "`" && s[i + 1] === "`") {
       var ticks = 2;
       while (s[i + ticks] === "`") ticks++;
@@ -250,6 +279,18 @@ export function parseMarkdown(text) {
   return parseLines(String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n"), 0);
 }
 
+// The line that closes the display formula opened on lines[i], or -1: the opener stands alone, and no blank line comes before the end.
+var DISPLAY_LINES = 40;
+function displayEnd(lines, i) {
+  var m = /^\s*(\$\$|\\\[)\s*$/.exec(lines[i]);
+  if (!m) return -1;
+  var close = m[1] === "$$" ? "$$" : "\\]";
+  for (var j = i + 1; j < lines.length && j <= i + DISPLAY_LINES && !/^\s*$/.test(lines[j]); j++) {
+    if (lines[j].indexOf(close) >= 0) return j;
+  }
+  return -1;
+}
+
 // depth: how many quotes these lines are inside.
 function parseLines(lines, depth) {
   var blocks = [];
@@ -277,6 +318,12 @@ function parseLines(lines, depth) {
       continue;
     }
     if (/^\s*$/.test(line)) { endPara(); i++; continue; }
+    // A display formula on lines of its own: they stay together, so a line starting with "-" or "=" is not read as a list.
+    var formulaEnd = displayEnd(lines, i);
+    if (formulaEnd > i) {
+      while (i <= formulaEnd) para.push(lines[i++]);
+      continue;
+    }
     m = HEADING.exec(line);
     if (m) {
       endPara();
@@ -359,6 +406,13 @@ function inlineInto(parent, nodes, d) {
     else if (n.t === "i") { var it = d.createElement("em"); inlineInto(it, n.kids, d); parent.appendChild(it); }
     else if (n.t === "s") { var del = d.createElement("del"); inlineInto(del, n.kids, d); parent.appendChild(del); }
     else if (n.t === "code") { var c = d.createElement("code"); c.textContent = n.v; parent.appendChild(c); }
+    else if (n.t === "math") {
+      var f = d.createElement("span");
+      f.className = n.block ? "md-math md-math-block" : "md-math";
+      f.setAttribute("title", n.src);
+      f.textContent = n.v;
+      parent.appendChild(f);
+    }
     else if (n.t === "a") {
       var a = d.createElement("a");
       a.setAttribute("href", n.href);
