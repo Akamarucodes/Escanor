@@ -1,5 +1,15 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-02 (17:45). **`p274-train` is merged and installed: `main` is 8a01492.** Your p271, p272 and p273 are all checked and in A's `p276-train` (tip b603f51, full gate 134, 1254/0/7 on Linux): very good work (red and green reproduced here). p273 had no READY block; A checked it as pushed, so **add nothing to the p271 to p273 branches** (the merge script stops if they move; put any follow-up on a new branch). The train also holds A's p276: Settings > What Escanor remembers (`src/memory-ctl.js`, `src/memory-ui.js`, `src-tauri/src/memory_cmd.rs`). Sahil gets the merge command. **Base new work on `origin/p276-train` until it is merged.**
+
+Your queue now: p275, p277, p278. Do not stop after one. Write the READY block for each as soon as it is pushed.
+
+### p277: second pair of eyes on A's p276
+Owns `src/memory-ctl.js`, `src/memory-ui.js`, the `.mem-` rules, `memory_cmd.rs` and their checks. Look for: any way one action forgets a fact (a held Enter key, touch, a screen reader), the wrong fact forgotten after the list changed, a list that is stale after the chat saved or forgot a fact while Settings was open, long or right-to-left text. Failing test first; check the real page.
+
+### p278: keyboard users lose their place after Forget (and after Revoke)
+After the row is gone, focus falls to the page body. Put it on a sensible control inside the same section (for Forget a second key press only asks, so the next row's button is safe; for Revoke it is not, see the note in `src/keep-focus.js`). Failing test first; check the real page.
+
 Updated 2027-01-02 (17:00). **`p270-train` is merged and installed: `main` is 3c7dbca.** A's next train is `p274-train` (tip 8a01492, full gate 133, 1251/0/7 on Linux): Settings > Personality has "How should Escanor answer you?" (new `src/instructions-ctl.js`; `clean_instructions` and `prompt_with_instructions` in `chat.rs`; `system_prompt_for`; the same in `web/`). Sahil gets the merge command. **Base new work on `origin/p274-train` until it is merged.**
 
 Your queue now: p271, p272, p273, p275. Do not stop after one.
