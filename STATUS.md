@@ -1134,3 +1134,17 @@ A selection in a finished block now survives the next piece (checked on the desk
 left: a template inside a template colours its inner text as code; a multi-line quote in sh stays plain.
 changelog: Code colouring no longer mistakes regular expressions and text blocks, and long replies redraw much faster while they arrive.
 not verified: not on a Mac or in WebKit.
+
+## p268 READY
+branch: p268-open-tables (from origin/main 365b8ae)   tip: 8a73532556ef1661619f8204017b2672b221d6ea
+red: ab43303    green: 8a73532
+at red:   node scripts/check-speech-stream.mjs -> 5 check(s) failed
+at green: node scripts/check-speech-stream.mjs -> all 48 checks passed
+gate: GATE PASSED: 129 steps (--js-only, Linux; no Rust change)   macOS CI: not run (see rule 7)
+result: it can be done without holding back ordinary text. A line with no leading pipe is read as it arrives; at its end,
+if it is a row (rule line under it, or already in a table), its words are taken back and said as cells. Only a line that has a
+pipe waits, and only for the first characters of the next line. In a table such a row is not cut before its end.
+left: a sentence that ends before the first pipe of a row is spoken before the row is recognised (the rest is still turned
+into cells); a heading over 280 characters is cut before it is recognised.
+changelog: Spoken replies now read tables written without outer pipes as words.
+not verified: not on a Mac; no audio was played, the check is on what the splitter hands out.
