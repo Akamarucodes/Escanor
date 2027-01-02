@@ -1,19 +1,29 @@
 #!/bin/bash
-# train-p270: one change since p266, by A: formulas a model writes in LaTeX are shown as ordinary symbols (new src/mathtext.js, a hook in
-# src/markdown.js). Screen only: no Rust change, Read aloud is unchanged, no code from Claude B. No new version.
+# train-p270: everything since p266. A's p270 (formulas a model writes in LaTeX are shown as ordinary symbols: new src/mathtext.js, a hook in
+# src/markdown.js) and Claude B's p267 (code colouring fixes, faster redraw of long replies), p268 (tables without outer pipes are spoken as
+# words) and p269 (a saved chat's speaker headings cannot be confused with a message's own). No Rust change, no new version.
 TRAIN="p270-train"
 MAIN_OLD="365b8aec08ee4f1845afea03304b313e587945f8"
-TIP="ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903"
-COMMITS="3"
+TIP="3c7dbca9975b8a3248424156300abc1faa317af7"
+COMMITS="12"
 CONF_GATE_STEPS=132      # 131 and check:mathtext
 CONF_CARGO_PASSED=1248   # unchanged: no Rust change
 WEB_CHANGED=yes
-B_CODE=""
+B_CODE="p267-highlight d5137ae188f62681d2080b5f1838803c8ca86b0a scripts/check-highlight.mjs scripts/check-markdown-dom.mjs src/highlight.js
+p268-open-tables 8a73532556ef1661619f8204017b2672b221d6ea scripts/check-speech-stream.mjs src/speech-stream.js
+p269-own-heading 1aea2c8ce100488b6a908ee18e607783ffb579cd scripts/check-chat-text.mjs src/chat-text.js"
 PROOFS="js-red|dd053e7561db7af03c8955c703bb26f1a3640416|check-mathtext.mjs|34 of 52 checks FAILED
-js-pass|ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903|check-mathtext.mjs|all 87 checks passed
-js-pass|ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903|check-markdown.mjs|all 95 checks passed
-js-pass|ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903|check-markdown-dom.mjs|all 54 checks passed"
-BRANCHES="p270-train:ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903 p270-math:ba2c9521e4a8acd6ff6ce3dbcc430df9744a5903"
+js-red|7850afd4ff24bf1170ba121077c71206fd84be7a|check-highlight.mjs|6 check(s) failed
+js-red|2d177e569ddc14180528d0016d0cfa904f7010bd|check-markdown-dom.mjs|2 check(s) failed
+js-red|ab43303411cab054bc36101fd001c68bd52a655f|check-speech-stream.mjs|5 check(s) failed
+js-red|9316e7e712ab5db5709a7a98c4e9ef52c0dec1a5|check-chat-text.mjs|3 check(s) failed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-mathtext.mjs|all 88 checks passed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-markdown.mjs|all 95 checks passed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-highlight.mjs|all 33 checks passed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-markdown-dom.mjs|all 56 checks passed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-speech-stream.mjs|all 48 checks passed
+js-pass|3c7dbca9975b8a3248424156300abc1faa317af7|check-chat-text.mjs|all 32 checks passed"
+BRANCHES="p270-train:3c7dbca9975b8a3248424156300abc1faa317af7 p270-math:3c7dbca9975b8a3248424156300abc1faa317af7 p267-highlight:d5137ae188f62681d2080b5f1838803c8ca86b0a p268-open-tables:8a73532556ef1661619f8204017b2672b221d6ea p269-own-heading:1aea2c8ce100488b6a908ee18e607783ffb579cd"
 # merge-train.sh: the part that is the same for every merge. The block above it (the conf) says what this train carries.
 # It proves the train, fast-forwards main over it, pushes, rebuilds the web page and deletes the merged branches. It does not touch the installed app.
 # Overrides for a dry run only: ESCANOR_REPO, GATE_CMD, GATE_STEPS, CARGO_PASSED, RUST_CMD.
