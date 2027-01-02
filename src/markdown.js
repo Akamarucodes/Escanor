@@ -91,6 +91,8 @@ export function mathSpan(s, i) {
   if (at < 1) return null;
   var body = s.slice(from, from + at), end = from + at + close.length;
   if (open === "$" && (isSpace(body[body.length - 1]) || /[\n`]/.test(body) || isWordChar(s[end]) || s[end] === "$")) return null;
+  /* a shell or code name, not a formula: "$DIR/${x}", "$LOGS/$(date)", "$_SERVER/$_GET" */
+  if (open === "$" && (s[end] === "_" || ((s[end] === "{" || s[end] === "(") && /[\/:.,=\-]$/.test(body)))) return null;
   body = body.trim();
   if (!looksLikeMath(body) || (open === "\\[" && /^\d+$/.test(body))) return null; // "\[1\]" is an escaped footnote
   return { open: open, body: body, end: end };
@@ -299,6 +301,7 @@ function displayEnd(lines, i) {
   if (!m) return -1;
   var close = m[1] === "$$" ? "$$" : "\\]";
   for (var j = i + 1; j < lines.length && j <= i + DISPLAY_LINES && !/^\s*$/.test(lines[j]); j++) {
+    if (FENCE.test(lines[j])) return -1; /* a block of code is never part of a formula */
     if (lines[j].indexOf(close) >= 0) return j;
   }
   return -1;
