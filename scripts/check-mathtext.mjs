@@ -123,6 +123,16 @@ const checks = [
   ['the formula is drawn as text, with what was written as its tooltip', t(() => { const s = find(drawn('$x^2$'), 'md-math')[0]; return s.textContent === 'x²' && s.attrs.title === '$x^2$'; })],
   ['a display formula is drawn on its own line', t(() => find(drawn('$$x^2$$'), 'md-math-block').length === 1 && find(drawn('$x^2$'), 'md-math-block').length === 0)],
   ['a formula that arrives in pieces is raw until it is whole, then shown', t(() => { const box = new El('div'), text = 'Energy\n\n$$E = mc^2$$'; const seen = []; for (let n = 1; n <= text.length; n++) { md.renderMarkdown(box, text.slice(0, n), doc); seen.push(find(box, 'md-math').length); } return seen.slice(0, -1).every((k) => k === 0) && seen[seen.length - 1] === 1 && box.textContent === 'EnergyE = mc²'; })],
+  /* p272: a typed sign in a fraction needs its brackets as a written one does */
+  conv('\\frac{a−b}{c}', '(a−b)/c'),
+  conv('\\frac{a×b}{c}', '(a×b)/c'),
+  conv('\\frac{x}{\\mathrm{a−b}}', 'x/(a−b)'),
+  /* p272: shell and code names that are not formulas */
+  asText('Use $HOME_DIR/${USER} here.'),
+  asText('Run $BUILD_DIR/$(uname) now.'),
+  asText('In $_SERVER/$_GET arrays'),
+  shows('the term $x_1$(see below)', 'x₁'),
+  ['a stray "$$" line does not take in the code block under it', t(() => { const b = md.parseMarkdown('$$\n```bash\necho $$\n```\nafter'); return b.some((x) => x.type === 'code' && x.text === 'echo $$') && b[b.length - 1].type === 'p'; })],
   quick('many dollar signs do not slow the parser', "'$a '.repeat(100000)"),
   quick('many unfinished display formulas do not slow the parser', "'$$\\n'.repeat(50000)"),
   quick('many unfinished brackets do not slow the parser', "'\\\\[ x^2 '.repeat(50000)"),
