@@ -163,6 +163,108 @@ check('p268: words right after a table, with no empty line, are spoken as they a
   return s.push('That is the end of the table, and this sentence is long enough. ').join(' ').includes('long enough.');
 });
 
+// p271: a formula is said in words, not as raw LaTeX; one that cannot be said faithfully is only named.
+const NOTE = 'a formula, shown on screen';
+const heard = (parts) => all(parts).join(' ').replace(/\n+/g, ' ');
+function says(input, want, parts) {
+  const got = heard(parts || [input]);
+  if (got !== want) console.log('     ' + JSON.stringify(input) + ' -> ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
+  return got === want;
+}
+const table = (pairs) => pairs.map(([i, w]) => says(i, w)).every(Boolean);
+check('p271: the two formulas of the task', () => table([
+  ['It is $\\frac{1}{2}mv^2$.', 'It is one half m v squared.'],
+  ['Water is $\\mathrm{H_2O}$.', 'Water is H 2 O.'],
+  ['Water is \\(H_2O\\).', 'Water is H 2 O.'],
+]));
+check('p271: equations, powers, roots, Greek and units', () => table([
+  ['So $E = mc^2$.', 'So E equals m c squared.'],
+  ['So $v = u + at$.', 'So v equals u plus a- t.'],
+  ['Use $\\theta = 30^\\circ$.', 'Use theta equals 30 degrees.'],
+  ['Then $x^3 - 5 \\times 10^{-19}$.', 'Then x cubed minus 5 times 10 to the minus 19.'],
+  ['Take $\\sqrt{2}$.', 'Take root 2.'],
+  ['Here $g = 9.8\\,\\text{m/s}^2$.', 'Here g equals 9.8 m per s squared.'],
+  ['$F = ma$', 'F equals m a-'],
+  ['$\\Delta H = -286$', 'delta H equals minus 286'],
+  ['$\\vec{F} = m\\vec{a}$', 'vector F equals m vector a-'],
+  ['$\\sin^2\\theta + \\cos^2\\theta = 1$', 'sine squared theta plus cos squared theta equals 1'],
+  ['$\\int_0^1 x^2 \\, dx = \\frac{1}{3}$', 'the integral from 0 to 1 of x squared d x equals one third'],
+  ['$\\lim_{x \\to 0} f(x)$', 'the limit as x goes to 0 of f of x'],
+  ['$C_6H_{12}O_6$', 'C 6 H 12 O 6'],
+  ['$2H_2 + O_2 \\to 2H_2O$', '2 H 2 plus O 2 goes to 2 H 2 O'],
+  ['$\\mathrm{Na^+}$', 'N a- plus'],
+  ['$\\xi = F_{max}$', 'zai equals F max'],
+  ['$x^{+} f$', 'x superscript plus, f'],
+  ['$x \\to 0^+$', 'x goes to 0 plus'],
+  ['$Na^+ + Cl^-$', 'N a- plus plus C l minus'],
+  ['$x^{\\frac{n}{2}}$', 'x to the power of the quantity n over 2'],
+  ['$\\frac{x^n}{2}$', 'x to the n over 2'],
+  ['$x^{\\frac{1}{2}}$', 'x to the one half'],
+  ['$N = 1{,}000$', 'N equals 1,000'],
+  ['$\\mathrm{J\\,mol^{-1}}$', 'J mol to the minus 1'],
+  ['$\\mathrm{CuSO_4 \\cdot 5H_2O}$', 'C u S O 4 dot 5 H 2 O'],
+]));
+check('p271: brackets, fractions and roots keep their meaning', () => table([
+  ['$(x+1)^2$', 'open bracket x plus 1 close bracket squared'],
+  ['$\\frac{dy}{dx} = 2x$', 'd y over d x equals 2 x'],
+  ['$\\frac{a}{b}c$', 'a- over b, times c'],
+  ['$\\frac{a}{bc}$', 'a- over b c'],
+  ['$\\frac{a+b}{c} + d$', 'the fraction with numerator a- plus b, and denominator c, end fraction, plus d'],
+  ['$\\frac{a+b}{c+d}$', 'the fraction with numerator a- plus b, and denominator c plus d'],
+  ['$\\sin\\frac{x}{2}$', 'sine the fraction with numerator x, and denominator 2'],
+  ['$\\sqrt{a+b} + c$', 'the square root of the quantity a- plus b, end root, plus c'],
+  ['$\\sqrt{x^2}$', 'the square root of the quantity x squared'],
+  ['$\\sqrt{x}^2$', 'open bracket root x close bracket squared'],
+  ['$\\sqrt{2}x$', 'root 2, times x'],
+  ['$e^{a+b} + c$', 'e to the power of the quantity a- plus b, end power, plus c'],
+  ['$e^{-x^2}$', 'e to the power of the quantity minus x squared'],
+  ['$a_{n+1} + 1$', 'a- sub the quantity n plus 1, end subscript, plus 1'],
+  ['$a_n + v_0$', 'a- sub n plus v 0'],
+  ['$|x| = 3$', 'the modulus of x, end modulus, equals 3'],
+]));
+check('p271: a formula that cannot be said faithfully is only named', () => table([
+  ['The matrix $\\begin{matrix} a \\end{matrix}$ here.', 'The matrix ' + NOTE + ' here.'],
+  ['The value $2\\frac{1}{3}$ here.', 'The value ' + NOTE + ' here.'],
+  ['The value $\\unknownthing{x}$ here.', 'The value ' + NOTE + ' here.'],
+  ['The norm $\\|v\\| = 1$ here.', 'The norm ' + NOTE + ' here.'],
+  ['The isotope $^{235}U$ here.', 'The isotope ' + NOTE + ' here.'],
+]));
+check('p271: money, shell names and code with "$" are said as before', () => [
+  'It costs $5 and then $10 more.', 'It costs $5.', 'Set $HOME and $PATH first.', 'Run `echo $x = 1$` now.',
+  'Prices: US$5, $1,000 or $2.50 each.', 'A footnote \\[1\\] stays.', 'Type $$ to see the process number.',
+  'An amount of $100 is what you would pay for the whole of the year, not more, and $x$ is said.',
+].map((t) => says(t, t.replace('and $x$ is said', 'and x is said'))).every(Boolean));
+check('p271: a display formula over several lines, also inside a quote', () =>
+  says('$$\nE = mc^2\n$$\nDone.', 'E equals m c squared Done.') &&
+  says('\\[\n  F = ma\n\\]\nDone.', 'F equals m a- Done.') &&
+  says('> $$\n> F = ma\n> $$\nDone.', '> F equals m a- Done.'));
+check('p271: formulas in table rows, with and without a leading pipe', () =>
+  says('| Name | Formula |\n|---|---|\n| Energy | $mc^2$ |\n', 'Name, Formula. Energy, m c squared.') &&
+  says('Name | Formula\n---|---\nEnergy | $mc^2$\n\n', 'Name, Formula. Energy, m c squared.'));
+check('p271: pieces of any size give the same speech as the whole text', () => {
+  const texts = ['So $E = mc^2$ holds. It costs $5 today and the rest is free for everyone who asks. $x$',
+    'Then \\(a+b\\) and $$c^2$$ follow.\n$$\n\\frac{1}{2}mv^2\n$$\nEnd.', 'A `$x$` span and $y^2$.'];
+  return texts.every((t) => [1, 2, 3, 7].every((n) => {
+    const parts = t.match(new RegExp('[\\s\\S]{1,' + n + '}', 'g'));
+    const a = heard(parts), b = heard([t]);
+    if (a !== b) console.log('     size ' + n + ': ' + JSON.stringify(a) + ' / ' + JSON.stringify(b));
+    return a === b && !/\\|\^/.test(b);
+  }));
+});
+check('p271: a money sign does not hold speech back for long', () => {
+  const s = make();
+  return s.push('It costs $5 a month to keep the whole thing running for you. Then it stays. ').length === 1;
+});
+check('p271: a stray "$$" does not take in the code block or the table after it', () => {
+  const code = heard(['Price $$ high = yes\n```js\nlet secret = $$x;\n```\nDone.']);
+  const table = heard(['Now $$ a = 1\n| A | B |\n|---|---|\n| 3 | 4 |\n$$ end.']);
+  const list = heard(['Now \\[ a = 1\n- first\n- second \\] end.']);
+  const ok = code.includes('The code is shown on screen.') && code.includes('Done.') && !code.includes('secret') &&
+    table.includes('A, B.') && table.includes('3, 4.') && !table.includes(NOTE) && list.includes('- second') && !list.includes(NOTE);
+  if (!ok) console.log('     ' + JSON.stringify([code, table, list]));
+  return ok;
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
