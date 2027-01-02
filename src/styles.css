@@ -444,4 +444,11 @@ body:has(#stop:not([hidden])) .msg-tools .t-retry, body:has(#stop:not([hidden]))
 .perm-revoke:hover { border-color: var(--glow); }
 .perm-tool { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); cursor: pointer; }
 .perm-label { flex: 1; }
+.membox { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.mem-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+.mem-words { flex: 1; min-width: 0; }
+.mem-text { font-size: 12px; color: var(--ink); overflow-wrap: anywhere; }
+.mem-forget { flex: none; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 8px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.mem-forget:hover { border-color: var(--glow); }
+.mem-forget[data-armed="yes"] { border-color: var(--bad); color: var(--bad); }
 .perm-state { font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.04em; color: var(--ink-dim); }

@@ -37,6 +37,8 @@ import { actionRows, renderActions } from "./actions-ui.js";
 import { createActionLog } from "./actions-ctl.js";
 import { permissionView, renderPermissions } from "./perm-ui.js";
 import { createPermissions } from "./perm-ctl.js";
+import { createMemory } from "./memory-ctl.js";
+import { memoryView, renderMemory } from "./memory-ui.js";
 import { createRecorder } from "./mic.js";
 import { createMicController } from "./mic-ctl.js";
 import { OUTPUT_RATE, openLiveAudio } from "./live-audio.js";
@@ -398,6 +400,13 @@ import { followScroll } from "./follow.js";
     render: function (data) { permFocus(function () { renderPermissions($("permBox"), permissionView(data), { revoke: function (id) { return permCtl.revoke(id); }, block: function (tool, on) { return permCtl.setBlocked(tool, on); } }, document); }); },
     log: function (m, e) { console.error(m, e); }
   });
+  /* Settings > What Escanor remembers: the saved facts, each can be forgotten (memory-ctl.js, memory-ui.js) */
+  var memoryFocus = createFocusKeeper($("memoryBox"), document);
+  var memoryCtl = createMemory({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    render: function (data) { memoryFocus(function () { renderMemory($("memoryBox"), memoryView(data), { forget: function (id) { return memoryCtl.forget(id); } }, document); }); },
+    log: function (m, e) { console.error(m, e); }
+  });
   var personaCtl = createPersona({
     invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
     box: { get: function () { return $("personaMaster").checked; }, set: function (on) { $("personaMaster").checked = on; } },
@@ -421,7 +430,7 @@ import { followScroll } from "./follow.js";
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget, onBackdrop: closeSettings });
-  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); instructionsCtl.load(); permCtl.load(); }
+  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); instructionsCtl.load(); permCtl.load(); memoryCtl.load(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); chatTextCtl.clear(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });

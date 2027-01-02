@@ -111,6 +111,8 @@ export function createShim(o) {
     set_tabs: function (a) { store.setTabs(Array.isArray(a.open) ? a.open.map(real) : a.open, real(a.active)); },
     get_instructions: function () { return store.getInstructions(); },
     set_instructions: function (a) { store.setInstructions(a.text); },
+    list_memories: function () { return []; },
+    delete_memory: refused("delete_memory"),
     get_call_master: function () { return store.getCallMaster(); },
     set_call_master: function (a) { store.setCallMaster(a.on); },
     list_providers: function () { return store.listProviders(); },

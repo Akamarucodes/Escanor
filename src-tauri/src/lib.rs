@@ -105,7 +105,9 @@ pub fn run() {
             persona_cmd::get_call_master,
             persona_cmd::set_call_master,
             persona_cmd::get_instructions,
-            persona_cmd::set_instructions
+            persona_cmd::set_instructions,
+            memory_cmd::list_memories,
+            memory_cmd::delete_memory
         ])
         .build(tauri::generate_context!());
     match result {

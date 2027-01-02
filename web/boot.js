@@ -16,7 +16,7 @@ function blockedStorage(e) {
 /* What only the desktop app can do: voice in and out, Live, tool permissions and the activity log of tools. In the browser version these answer with a refusal
    (web/shim.js) or have nothing to show, so they are hidden instead of left to fail. A heading is hidden together with the box under it. */
 export var DESKTOP_ONLY_BUTTONS = ["mic", "live"];
-export var DESKTOP_ONLY_BOXES = ["voiceBox", "permBox", "setupBox", "actionLog", "chatBackupBox"];
+export var DESKTOP_ONLY_BOXES = ["voiceBox", "memoryBox", "permBox", "setupBox", "actionLog", "chatBackupBox"];
 
 export function hideDesktopOnly(doc) {
   function hide(el) { if (el && el.style) el.style.display = "none"; }

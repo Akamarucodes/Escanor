@@ -6,13 +6,25 @@ use crate::store::{Store, StoredFact};
 use std::sync::Mutex;
 
 /// The saved facts, oldest first.
-pub fn read_memories(_store: &Mutex<Store>) -> Result<Vec<StoredFact>, String> {
-    Ok(Vec::new())
+pub fn read_memories(store: &Mutex<Store>) -> Result<Vec<StoredFact>, String> {
+    let guard = store.lock().map_err(|e| e.to_string())?;
+    guard.list_facts()
 }
 
 /// Removes one. False when there is no fact with this id.
-pub fn remove_memory(_store: &Mutex<Store>, _id: i64) -> Result<bool, String> {
-    Ok(false)
+pub fn remove_memory(store: &Mutex<Store>, id: i64) -> Result<bool, String> {
+    let guard = store.lock().map_err(|e| e.to_string())?;
+    guard.delete_fact(id)
+}
+
+#[tauri::command]
+pub fn list_memories(store: tauri::State<'_, Mutex<Store>>) -> Result<Vec<StoredFact>, String> {
+    read_memories(store.inner())
+}
+
+#[tauri::command]
+pub fn delete_memory(store: tauri::State<'_, Mutex<Store>>, id: i64) -> Result<bool, String> {
+    remove_memory(store.inner(), id)
 }
 
 #[cfg(test)]
