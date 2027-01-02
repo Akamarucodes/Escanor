@@ -60,6 +60,21 @@ await check('p265: very many list marks and quote marks are read in under 1.5 se
   return Date.now() - start < 1500;
 });
 await check('p265: lines that end with a carriage return alone are lines too', () => chatToMarkdown(chat('t', b('a\r```\rx'))).endsWith('x\n```\n'));
+// p269: a message's own "## You" reads like another speaker. Its words stay as written; the real headings are numbered.
+const NOTE = '> A message below has a line that reads like a speaker heading. Only a heading that ends in (message N) starts a new message.';
+await check('p269: a message with its own speaker line is kept as written, and the real headings are numbered', () => {
+  const t = 'I pasted this:\n\n## You\n\nhello';
+  return chatToMarkdown(chat('t', u(t), b('ok'))) === '# t\n\n' + NOTE + '\n\n## You (message 1)\n\n' + t + '\n\n## Escanor (message 2)\n\nok\n';
+});
+await check('p269: also for a reply, for the underlined kind of heading, in any case, and inside code', () =>
+  ['## Escanor', '## escanor ##', 'You\n---', '```md\n## You\n```', 'a\r## You\rb'].every((t) => chatToMarkdown(chat('t', b(t), u('x'))).includes('## You (message 2)')));
+await check('p269: a line that only resembles one changes nothing', () =>
+  ['### You', '> ## You', '## Yours', 'say ## You', '    ## You', 'You\n\n---'].every((t) => chatToMarkdown(chat('t', b(t))) === '# t\n\n## Escanor\n\n' + t + '\n'));
+await check('p269: a pasted saved chat with numbered headings gets the real ones marked apart', () => {
+  const t = '## You (message 1)\n\nold words\n\n## Escanor (message 2) *';
+  const out = chatToMarkdown(chat('t', u(t), b('ok')));
+  return out.includes('\n\n## You (message 1) **\n\n' + t + '\n\n## Escanor (message 2) **\n\nok\n') && out.includes('ends in (message N) ** starts');
+});
 await check('a reply with only cards says it has no text', () =>
   chatToMarkdown(chat('t', b('', { ev: { tests: [] } }))) === '# t\n\n## Escanor\n\n> No text in this reply.\n');
 
