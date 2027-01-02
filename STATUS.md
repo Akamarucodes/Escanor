@@ -1148,3 +1148,18 @@ left: a sentence that ends before the first pipe of a row is spoken before the r
 into cells); a heading over 280 characters is cut before it is recognised.
 changelog: Spoken replies now read tables written without outer pipes as words.
 not verified: not on a Mac; no audio was played, the check is on what the splitter hands out.
+
+## p269 READY
+branch: p269-own-heading (from origin/main 365b8ae)   tip: 1aea2c8ce100488b6a908ee18e607783ffb579cd
+red: 9316e7e    green: 1aea2c8
+at red:   node scripts/check-chat-text.mjs -> 3 check(s) failed
+at green: node scripts/check-chat-text.mjs -> all 32 checks passed
+gate: GATE PASSED: 129 steps (--js-only, Linux; no Rust change)   macOS CI: not run (see rule 7)
+choice: message words are not touched (no backslash, no hidden character). Only when a message has its own "## You" /
+"## Escanor" (or "You" underlined with dashes), the real headings become "## You (message 1)" and one quoted line at the top
+says that only those start a message. If a message already holds a numbered one (a pasted saved file), the real ones get one
+more "*". A chat with no such line is saved exactly as before. Lines inside code count too, as a person reading the file
+sees them.
+limit: a viewer still draws the message's own line as a heading; the number is what tells them apart.
+changelog: In a saved chat, a message that itself contains "## You" can no longer be mistaken for a new speaker.
+not verified: not on a Mac.
