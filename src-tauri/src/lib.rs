@@ -102,7 +102,9 @@ pub fn run() {
             provider_cmd::get_workspace_id,
             provider_cmd::set_workspace_id,
             persona_cmd::get_call_master,
-            persona_cmd::set_call_master
+            persona_cmd::set_call_master,
+            persona_cmd::get_instructions,
+            persona_cmd::set_instructions
         ])
         .build(tauri::generate_context!());
     match result {

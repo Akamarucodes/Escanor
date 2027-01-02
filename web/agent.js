@@ -4,6 +4,7 @@
      provider, key, workspaceId   the provider in use (web/providers.js), its key and the optional Claude workspace ID
      messages                     the chat so far as { role, content } (src/attach.js buildHistory), the newest last
      callMaster                   the Settings switch (false drops the form of address "master")
+     instructions                 optional: how the person asked to be answered (Settings), added to Escanor's own prompt
      prompt                       optional: what the model is told instead of Escanor's own prompt (a chat title)
      onEvent(event)               receives the events
      fetch, signal                the network and the Stop switch (an AbortSignal); fetch defaults to the page's own
@@ -15,7 +16,7 @@
    browser: scripts/check-web-agent.mjs uses a pretend fetch. */
 
 import { cleanKey, missingKeyMessage } from "./providers.js";
-import { buildRequest, modelsFor, trimHistory, hasImage, withoutOldPictures, promptForPersona, WEB_SYSTEM_PROMPT, PICTURES_REFUSAL, HISTORY_BUDGET_BYTES, shouldTryNextModel, describeFailure } from "./chat.js";
+import { buildRequest, modelsFor, trimHistory, hasImage, withoutOldPictures, promptForPersona, promptWithInstructions, WEB_SYSTEM_PROMPT, PICTURES_REFUSAL, HISTORY_BUDGET_BYTES, shouldTryNextModel, describeFailure } from "./chat.js";
 import { createStreamReader } from "./stream.js";
 
 function isAbort(e) { return !!e && e.name === "AbortError"; }
@@ -53,7 +54,7 @@ export async function chatAgent(o) {
   if (wasStopped()) return stopped();
 
   var history = trimHistory(messages, HISTORY_BUDGET_BYTES);
-  var prompt = o.prompt || promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true);
+  var prompt = o.prompt || promptWithInstructions(promptForPersona(WEB_SYSTEM_PROMPT, o.callMaster === true), o.instructions);
   var models = modelsFor(o.provider, history);
 
   for (var i = 0; i < models.length; i++) {

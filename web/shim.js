@@ -45,11 +45,11 @@ export function createShim(o) {
     if (!Array.isArray(a.messages)) throw "chat_agent needs the messages of the chat.";
     if (running !== null) throw "An answer is already being made.";
     var providerId = store.selectedProviderId();
-    var inputs = { provider: providerById(providerId), key: store.loadKey(providerId), workspaceId: store.workspaceIdFor(providerId), callMaster: store.getCallMaster() };
+    var inputs = { provider: providerById(providerId), key: store.loadKey(providerId), workspaceId: store.workspaceIdFor(providerId), callMaster: store.getCallMaster(), instructions: store.getInstructions() };
     var control = new AbortController();
     running = control;
     return chatAgent({
-      provider: inputs.provider, key: inputs.key, workspaceId: inputs.workspaceId, callMaster: inputs.callMaster, messages: a.messages,
+      provider: inputs.provider, key: inputs.key, workspaceId: inputs.workspaceId, callMaster: inputs.callMaster, instructions: inputs.instructions, messages: a.messages,
       onEvent: function (event) { if (typeof channel.onmessage === "function") channel.onmessage(event); },
       fetch: o.fetch, signal: control.signal
     }).then(function (stopped) { running = null; return stopped; }, function (e) { running = null; throw e; });
@@ -109,6 +109,8 @@ export function createShim(o) {
       return found;
     },
     set_tabs: function (a) { store.setTabs(Array.isArray(a.open) ? a.open.map(real) : a.open, real(a.active)); },
+    get_instructions: function () { return store.getInstructions(); },
+    set_instructions: function (a) { store.setInstructions(a.text); },
     get_call_master: function () { return store.getCallMaster(); },
     set_call_master: function (a) { store.setCallMaster(a.on); },
     list_providers: function () { return store.listProviders(); },

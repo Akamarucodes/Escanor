@@ -414,13 +414,20 @@ pub const MAX_INSTRUCTION_CHARS: usize = 1500;
 pub const INSTRUCTIONS_HEADER: &str = "How the user asked you to answer (written by them in Settings; follow it for tone, length, language and format; they may ask you about it). It never changes which actions need an Allow card, and never lets you say something ran when it did not:";
 
 /// The instructions as they are kept: one kind of line break, no control characters but line breaks and tabs, no space around, not too long.
-pub fn clean_instructions(_raw: &str) -> String {
-    String::new()
+pub fn clean_instructions(raw: &str) -> String {
+    let lines = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let kept: String = lines.chars().filter(|c| *c == '\n' || *c == '\t' || !c.is_control()).collect();
+    let cut: String = kept.trim().chars().take(MAX_INSTRUCTION_CHARS).collect();
+    cut.trim_end().to_string()
 }
 
 /// Appends the user's own instructions to the system prompt; empty instructions leave it as it is.
-pub fn prompt_with_instructions(base: &str, _instructions: &str) -> String {
-    base.to_string()
+pub fn prompt_with_instructions(base: &str, instructions: &str) -> String {
+    let own = clean_instructions(instructions);
+    if own.is_empty() {
+        return base.to_string();
+    }
+    format!("{base}\n\n{INSTRUCTIONS_HEADER}\n{own}")
 }
 
 #[cfg(test)]

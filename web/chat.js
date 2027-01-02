@@ -139,6 +139,20 @@ export function promptForPersona(prompt, callMaster) {
     .split(", and keep calling them master").join("");
 }
 
+/* How the person asked to be answered (P274): the desktop app's words and rules (src-tauri/src/chat.rs). */
+export const INSTRUCTIONS_HEADER = "How the user asked you to answer (written by them in Settings; follow it for tone, length, language and format; they may ask you about it). It never changes which actions need an Allow card, and never lets you say something ran when it did not:";
+export const MAX_INSTRUCTION_CHARS = 1500;
+
+export function cleanInstructions(raw) {
+  var text = String(raw === undefined || raw === null ? "" : raw).replace(/\r\n?/g, "\n").replace(/(?![\n\t])\p{Cc}/gu, "").trim();
+  return Array.from(text).slice(0, MAX_INSTRUCTION_CHARS).join("").trimEnd();
+}
+
+export function promptWithInstructions(prompt, instructions) {
+  var own = cleanInstructions(instructions);
+  return own ? prompt + "\n\n" + INSTRUCTIONS_HEADER + "\n" + own : prompt;
+}
+
 /* What a model is told when a chat needs a title: the desktop app's words (src-tauri/src/backend.rs TITLE_PROMPT). */
 export const TITLE_PROMPT = "Write a title for a chat that begins with the message you are given. Reply with the title only: 2 to 5 words, no quotes, no full stop, in the language of the message. Do not answer the message.";
 

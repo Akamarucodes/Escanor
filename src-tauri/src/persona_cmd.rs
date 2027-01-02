@@ -28,13 +28,25 @@ pub fn set_call_master(store: tauri::State<'_, Mutex<Store>>, on: bool) -> Resul
 }
 
 /// What is saved under "How should Escanor answer you?".
-pub fn read_instructions(_store: &Mutex<Store>) -> Result<String, String> {
-    Ok(String::new())
+pub fn read_instructions(store: &Mutex<Store>) -> Result<String, String> {
+    let guard = store.lock().map_err(|e| e.to_string())?;
+    guard.instructions()
 }
 
 /// Saves it.
-pub fn write_instructions(_store: &Mutex<Store>, _text: &str) -> Result<(), String> {
-    Ok(())
+pub fn write_instructions(store: &Mutex<Store>, text: &str) -> Result<(), String> {
+    let guard = store.lock().map_err(|e| e.to_string())?;
+    guard.set_instructions(text)
+}
+
+#[tauri::command]
+pub fn get_instructions(store: tauri::State<'_, Mutex<Store>>) -> Result<String, String> {
+    read_instructions(store.inner())
+}
+
+#[tauri::command]
+pub fn set_instructions(store: tauri::State<'_, Mutex<Store>>, text: String) -> Result<(), String> {
+    write_instructions(store.inner(), &text)
 }
 
 #[cfg(test)]

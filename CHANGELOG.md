@@ -6,6 +6,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 
 ### Added
 
+- **Settings > Personality > How should Escanor answer you?** Write how you want to be answered, and every chat follows it, in the desktop app and the browser version. It is not used in Live.
 - Drop files on the window to attach them, or paste a screenshot into the message box. The limits are the same as for the paperclip (e2f992e).
 - **Settings > Chat backup** in the desktop app: download your chats to a file in Downloads and restore them. It is the same file the browser version makes, so chats can move between the two; the browser version leaves out the cards of test results and analyses, and needs the web page published again to read a desktop file that has them (e596fbc).
 - A **Copy** button on every code block. Characters that cannot be seen are marked on screen, and Copy takes the code as it is (67743d2).

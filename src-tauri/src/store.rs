@@ -466,12 +466,14 @@ impl Store {
     }
 
     /// Whether Escanor addresses the user as "master" (Settings switch). Off unless the user switched it on: only a saved "1" means on.
+    /// How the user asked to be answered (P274); "" when nothing is saved.
     pub fn instructions(&self) -> R<String> {
-        Ok(String::new())
+        Ok(self.meta_get("instructions")?.unwrap_or_default())
     }
 
-    pub fn set_instructions(&self, _raw: &str) -> R<()> {
-        Ok(())
+    /// Saves it, cleaned; an empty text clears it.
+    pub fn set_instructions(&self, raw: &str) -> R<()> {
+        self.meta_set("instructions", &crate::chat::clean_instructions(raw))
     }
 
     pub fn call_master(&self) -> R<bool> {

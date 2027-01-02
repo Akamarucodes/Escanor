@@ -14,6 +14,7 @@
    readable message on failure; web/shim.js turns that into the rejected promise the window code expects. */
 
 import { withPictures } from "./backup.js";
+import { cleanInstructions } from "./chat.js";
 import { PROVIDERS, providerById, providerOrDefault, workspaceIdOffered, cleanWorkspaceId, cleanKey, missingKeyMessage, providerViews, workspaceView, DEFAULT_PROVIDER_ID } from "./providers.js";
 
 export const DATA_KEY = "escanor.web.data";
@@ -286,6 +287,11 @@ export function createWebStore(opts) {
     if (typeof on !== "boolean") throw new Error("The master switch must be on or off.");
     var data = read(); data.meta.call_master = on; write(data);
   }
+  /* How the person asked to be answered (P274). It is a setting, so it is not part of a chat backup. */
+  function getInstructions() { return cleanInstructions(read().meta.instructions); }
+  function setInstructions(raw) {
+    var data = read(); data.meta.instructions = cleanInstructions(raw); write(data);
+  }
   function selectedProviderId() { return providerOrDefault(read().meta.provider).id; }
   function setProvider(id) {
     providerById(id);
@@ -346,7 +352,7 @@ export function createWebStore(opts) {
 
   return {
     loadState: loadState, createChat: createChat, renameChat: renameChat, addMessage: addMessage, replaceLast: replaceLast, deleteChat: deleteChat, setTabs: setTabs,
-    getCallMaster: getCallMaster, setCallMaster: setCallMaster,
+    getCallMaster: getCallMaster, setCallMaster: setCallMaster, getInstructions: getInstructions, setInstructions: setInstructions,
     selectedProviderId: selectedProviderId, setProvider: setProvider, listProviders: listProviders,
     getWorkspace: getWorkspace, setWorkspaceId: setWorkspaceId, workspaceIdFor: workspaceIdFor,
     keySaved: keySaved, saveKey: saveKey, removeKey: removeKey, loadKey: loadKey,

@@ -622,14 +622,15 @@ pub fn log_action(recorder: &mut ActionRecorder, store: &Mutex<Store>, event: &A
     }
 }
 
-/// The system prompt for one chat turn: the base prompt plus the user's remembered facts.
+/// The system prompt for one chat turn: the base prompt, how the user asked to be answered, and the remembered facts.
 /// If the facts cannot be read, the prompt without them is used so a database problem never breaks the chat; if the switch cannot be read it counts as off.
 pub fn system_prompt_for(store: &Mutex<Store>) -> String {
-    let (call_master, facts) = match store.lock() {
-        Ok(guard) => (guard.call_master().unwrap_or(false), guard.list_facts()),
+    let (call_master, instructions, facts) = match store.lock() {
+        Ok(guard) => (guard.call_master().unwrap_or(false), guard.instructions().unwrap_or_default(), guard.list_facts()),
         Err(_) => return crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, false),
     };
-    let base = crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, call_master);
+    // the user's own words are added after the switch has rewritten the base prompt, so the switch never rewrites them
+    let base = crate::chat::prompt_with_instructions(&crate::chat::prompt_for_persona(crate::chat::SYSTEM_PROMPT, call_master), &instructions);
     match facts {
         Ok(facts) => crate::chat::prompt_with_facts(&base, &facts),
         Err(e) => {

@@ -1,5 +1,6 @@
 import { createApprovalCard } from "./approval-ctl.js";
 import { createPersona } from "./persona-ctl.js";
+import { createInstructions } from "./instructions-ctl.js";
 import { addReplyNote, chipCard, evidenceCard, testResultCard } from "./cards-ui.js";
 import { createWelcome } from "./welcome.js";
 import { bindShortcuts } from "./shortcuts.js";
@@ -405,12 +406,22 @@ import { followScroll } from "./follow.js";
   });
   $("personaMaster").addEventListener("change", function (ev) { personaCtl.change(ev.target.checked === true); });
   $("personaMaster").addEventListener("change", function () { redrawWelcome(); });
+  /* Settings > Personality: how the person wants to be answered (instructions-ctl.js) */
+  var instructionsCtl = createInstructions({
+    invoke: function (c, a) { return a === undefined ? T.invoke(c) : T.invoke(c, a); },
+    box: $("userInstructions"),
+    tell: function (text, bad) { var n = $("instructionsStatus"); n.className = bad ? "kp-error" : "kp-hint"; n.textContent = text; },
+    log: function (m, e) { console.error(m, e); },
+    later: function (fn, ms) { return window.setTimeout(fn, ms); }, cancel: function (id) { window.clearTimeout(id); }
+  });
+  $("userInstructions").addEventListener("input", instructionsCtl.edited);
+  $("userInstructions").addEventListener("change", instructionsCtl.flush);
   $("userName").value = welcome.name();
   $("userName").addEventListener("input", function () { welcome.setName($("userName").value); });
   // In a narrow window the sidebar (and its Settings button) is slid out of view and the sidebar toggle is shown instead: focus goes back to whichever is on screen.
   function settingsReturnTarget() { return getComputedStyle($("railToggle")).display !== "none" ? $("railToggle") : $("navSettings"); }
   var settingsModal = createModal({ dialog: $("settings"), background: $("app"), firstFocus: $("settingsClose"), returnFocus: settingsReturnTarget, onBackdrop: closeSettings });
-  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); permCtl.load(); }
+  function openSettings() { settingsModal.open(); loadActions(); loadSetup(); keyCtl.load(); personaCtl.load(); instructionsCtl.load(); permCtl.load(); }
   function closeSettings() { settingsModal.close(); }
   $("navSettings").addEventListener("click", function () { openSettings(); chatTextCtl.clear(); $("app").classList.remove("open"); });
   $("settingsClose").addEventListener("click", function () { closeSettings(); });
