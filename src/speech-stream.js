@@ -8,6 +8,8 @@
      - a table row (a pipe at both ends, or a line starting with a pipe in a table: P258) is handed on as its cells with commas between them, and the rule line under the
        heading is left out. It is done here because a later piece of a long table arrives without that rule line, so the
        app could no longer tell that its pipes were a table's (P260);
+     - rows that start with no pipe are read as they arrive, and turned into words when their line ends: ordinary text waits
+       for nothing, and a line with a pipe only for the start of the next one (P268);
      - at most 1200 characters are handed out for one reply, or options.limit when one is given (P207: a reply read on
        request is read whole).
    flush() hands out what is left. What a chunk says is cleaned up (markdown, links) by the app when the audio is made. */
@@ -28,6 +30,8 @@ var TICKS = /^`*/;
 var MAY_BE_RULE = /^[ \t>|:\r-]*$/;
 var RULE_ROW = /^\|[ \t|:]*-[ \t|:-]*$/; /* "|---|:--" : nothing but what a rule line is made of */
 var RULE_CELL = /^:?-+:?$/;
+/* a line that ends a table even though it has a pipe in it, as the screen decides it */
+var NEW_BLOCK = /^(```|#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s)/;
 
 /* Whether the line under a heading is the rule that makes the two a table, as the screen decides it (src/markdown.js). */
 function isRuleUnder(under, heading) {
@@ -51,10 +55,14 @@ export function createSpeechSplitter(options) {
   var out = [], handed = 0, full = false;
   var lineStart = true, skipLine = false;
   var fence = 0, quotedFence = false; /* the backticks that opened the code we are in (0 outside), and whether in a quote */
-  var inTable = false;                /* a rule line has been seen: a line starting with a pipe is a row */
+  var inTable = false;                /* a rule line has been seen: a line with a pipe is a row */
+  /* the line being read character by character: what it holds, where its words start in `text`, whether anything has been
+     handed out since, and whether it has a pipe */
+  var line = "", from = 0, cut = false, piped = false;
 
   /* hands out the first n characters that are waiting */
   function emit(n) {
+    cut = true;
     var piece = text.slice(0, n).trim();
     text = text.slice(n).replace(/^\s+/, "");
     if (!piece || full) return;
@@ -72,6 +80,7 @@ export function createSpeechSplitter(options) {
 
   function add(ch) {
     text += ch;
+    if (inTable && piped) return; /* a row is turned into words whole, so it is not cut before its end */
     if (/\s/.test(ch) && endsHere(ch)) { emit(text.length); return; }
     /* too long: cut at the last space, else right here (but not between the two halves of an emoji) */
     if (text.length >= MAX && !/[\uD800-\uDBFF]$/.test(text)) {
@@ -81,6 +90,42 @@ export function createSpeechSplitter(options) {
   }
 
   function say(words) { for (var k = 0; k < words.length; k++) add(words[k]); }
+
+  function startReading() { line = ""; from = text.length; cut = false; piped = false; }
+
+  /* Says the line just read as a table row, in place of its words. What was already handed out of it (a sentence that ended
+     before the first pipe) stays; the rest of the line is turned into cells. */
+  function asRow() {
+    var start = cut ? 0 : from; /* after a hand-out, `text` holds only what is left of this line */
+    var words = rowWords(text.slice(start).replace(MARKS, ""));
+    text = text.slice(0, start);
+    startReading();
+    say(words);
+    return !!words;
+  }
+
+  /* The line break at pending[i] ends a line with a pipe. Answers where to go on from, or -1 to wait: in a table the line
+     is a row, and otherwise the line under it tells whether it is the heading of one. */
+  function endPipeLine(i, all) {
+    var row = line.replace(MARKS, ""), said = false;
+    if (inTable) {
+      if (NEW_BLOCK.test(row)) inTable = false;
+      else said = asRow();
+    } else {
+      var next = i + 1, stop = lineEnd(next);
+      var under = pending.slice(next, stop < 0 ? pending.length : stop);
+      if (stop < 0 && !all && MAY_BE_RULE.test(under)) return -1;
+      if (isRuleUnder(under, row)) {
+        asRow();
+        inTable = true;
+        piped = false;
+        return stop < 0 ? pending.length : stop + 1;
+      }
+    }
+    piped = false;
+    if (!said) add("\n"); /* the words of a row end with their own line break */
+    return i + 1;
+  }
 
   /* where the line that holds position `from` ends; -1 while its line break has not arrived */
   function lineEnd(from) { return pending.indexOf("\n", from); }
@@ -111,7 +156,7 @@ export function createSpeechSplitter(options) {
     }
     if (fence) { skipLine = true; lineStart = false; return i; }
     if (pending[i + marks.length] === "|") return pipeLine(i, marks, all);
-    inTable = false;
+    startReading();
     lineStart = false;
     return i;
   }
@@ -130,7 +175,7 @@ export function createSpeechSplitter(options) {
       if (stop < 0 && !all && MAY_BE_RULE.test(under)) return -1;
       rule = isRuleUnder(under, row);
     }
-    if (!closed && !rule && !inTable) { lineStart = false; return i; }
+    if (!closed && !rule && !inTable) { startReading(); lineStart = false; return i; }
     if (rule) inTable = true;
     say(rowWords(row));
     return next;
@@ -152,9 +197,24 @@ export function createSpeechSplitter(options) {
         i = from;
         continue;
       }
-      var ch = pending[i++];
+      var ch = pending[i];
+      if (ch === "\n") {
+        if (piped) {
+          var after = endPipeLine(i, all);
+          if (after < 0) break;
+          i = after;
+        } else {
+          inTable = false; /* a line with no pipe ends a table */
+          add(ch);
+          i++;
+        }
+        lineStart = true;
+        continue;
+      }
+      line += ch;
+      if (ch === "|") piped = true;
       add(ch);
-      if (ch === "\n") lineStart = true;
+      i++;
     }
     pending = pending.slice(i);
   }
@@ -163,6 +223,12 @@ export function createSpeechSplitter(options) {
 
   return {
     push: function (more) { pending += String(more); read(false); return take(); },
-    flush: function () { read(true); emit(text.length); return take(); }
+    flush: function () {
+      read(true);
+      if (!lineStart && inTable && piped) asRow(); /* the last row, with no line break after it */
+      piped = false;
+      emit(text.length);
+      return take();
+    }
   };
 }
