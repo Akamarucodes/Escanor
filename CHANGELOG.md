@@ -16,7 +16,7 @@ All notable changes to Escanor. Entries cite the commit they came from in parent
 - Replies show tables, quotes and lists inside lists, and Read aloud says a table whose rows start and end with a pipe row by row, without the pipes (5ac3a7d, 5846cc9).
 - **Settings > This chat > Save as a text file** puts the chat you are in into a Markdown file in Downloads, or downloads it in the browser version. Pictures and attached files are only named (f28bff7).
 - Replies show struck-through text, checklist boxes and bullets written with a plus (c6b53e5, 519f18c).
-- Formulas a model writes in LaTeX (`$...$`, `$$...$$`, `\(...\)`) are shown as ordinary symbols, such as (1/2)mv² or H₂SO₄; point at one to see it as written. What cannot be shown faithfully stays as it was.
+- Formulas a model writes in LaTeX (`$...$`, `$$...$$`, `\(...\)`) are shown as ordinary symbols, such as (1/2)mv² or H₂SO₄; point at one to see it as written. What cannot be shown faithfully stays as it was (4ead95f).
 - Code blocks are coloured: comments, text in quotes, numbers and keywords, for the common languages. A block longer than 20,000 characters stays plain, and Copy takes the code unchanged (54cba48).
 
 ### Changed
