@@ -71,6 +71,8 @@ function sameRun(s, from, n) {
 // marks must look like a formula, and a single "$" pair must also hug its text. A formula mathtext.js cannot show stays as written.
 var MATH_REACH = 1000;
 function looksLikeMath(body) {
+  /* "|x|" and "P(A|B)" have none of the signs below, and are formulas all the same (P273) */
+  if (/^-?\|-?[A-Za-z0-9](?:[A-Za-z0-9\\^_{}+\-\/ .()]{0,18}[A-Za-z0-9})])?\|$/.test(body) || /^P\([^()|$]{1,20}\|[^()|$]{1,20}\)$/.test(body)) return true;
   return /\\[A-Za-z]|[\^_=]/.test(body) || /^([A-Za-z]|-?\d+(\.\d+)?)$/.test(body) || /^\d*[A-Za-z](\s*[-+<>]\s*\d*[A-Za-z0-9])+$/.test(body);
 }
 
@@ -93,6 +95,8 @@ export function mathSpan(s, i) {
   if (open === "$" && (isSpace(body[body.length - 1]) || /[\n`]/.test(body) || isWordChar(s[end]) || s[end] === "$")) return null;
   /* a shell or code name, not a formula: "$DIR/${x}", "$LOGS/$(date)", "$_SERVER/$_GET" */
   if (open === "$" && (s[end] === "_" || ((s[end] === "{" || s[end] === "(") && /[\/:.,=\-]$/.test(body)))) return null;
+  /* the "($)" of two column names: a formula does not start by closing a bracket or end by opening one */
+  if (open === "$" && (/^[)\]},.;:]/.test(body) || /[(\[{]$/.test(body))) return null;
   body = body.trim();
   if (!looksLikeMath(body) || (open === "\\[" && /^\d+$/.test(body))) return null; // "\[1\]" is an escaped footnote
   return { open: open, body: body, end: end };
@@ -254,6 +258,12 @@ export function splitRow(line) {
   for (var i = 0; i < s.length; i++) {
     var ch = s[i];
     cut = false;
+    /* a formula keeps its pipes, as code does (P273) */
+    if (ch === "$" || (ch === "\\" && (s[i + 1] === "(" || s[i + 1] === "["))) {
+      var span = mathSpan(s, i);
+      if (span) { cell += s.slice(i, span.end).split("\\|").join("|"); i = span.end - 1; continue; }
+      if (s[i + 1] === "$") { cell += "$$"; i++; continue; } // as in parseInline: the second "$" opens nothing by itself
+    }
     if (ch === "\\" && s[i + 1] === "|") { cell += "|"; i++; continue; }
     if (ch === "`") {
       var j = s.indexOf("`", i + 1); // fails only for the last backtick of a line, so the line is not rescanned

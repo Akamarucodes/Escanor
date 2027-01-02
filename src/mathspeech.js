@@ -209,6 +209,10 @@ function pairBars(list) {
   var at = [];
   list.forEach(function (a, i) { if (a.k === "bar") at.push(i); });
   if (!at.length) return list;
+  /* the one bar of "P(A|B)" */
+  if (at.length === 1 && list[0].ch === "P" && list[1] && list[1].w === "open bracket" && list[list.length - 1].w === "close bracket") {
+    return list.slice(0, at[0]).concat([atom("word", "given")], list.slice(at[0] + 1));
+  }
   var first = list[at[0]], last = list[at[1]];
   if (at.length !== 2 || first.sup || first.sub || at[1] === at[0] + 1) no();
   var abs = atom("abs", "");
