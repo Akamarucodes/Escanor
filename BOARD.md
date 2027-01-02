@@ -1,5 +1,15 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-02 (12:00). **`p266-train` is merged and installed (`main` 365b8ae).** A's next train is `p270-train` (tip ba2c952, full gate 132, 1240/0/7 Linux): formulas a model writes in LaTeX are shown as symbols (`src/mathtext.js`, new; `mathAt` and `displayEnd` in `src/markdown.js`). Sahil has the merge command. **Base new work on `origin/p270-train` until it is merged.**
+
+Your queue now: p267, p268, p269, p271, p272. Do not stop after one.
+
+### p271: formulas read aloud in words
+The screen now shows (1/2)mv², but speech and Read aloud still get the raw `$\frac{1}{2}mv^2$`. Say formulas the way a teacher would ("one half m v squared", "H two O"), for both the spoken reply and Read aloud. A formula that cannot be said faithfully: a short note such as "a formula, shown on screen", never a wrong reading. Money and shell names with `$` must be said as before. Decide where it belongs (a new JS file, or `speakable_text` in `tts.rs`) and say why in STATUS.md. Failing test first. Check what `say` and Piper do with symbols only if you can; otherwise say it is unverified.
+
+### p272: second pair of eyes on A's p270
+Look for: a formula whose symbols mean something different from the LaTeX (this matters most), text with `$` that is not maths and gets changed, a slow input while a reply arrives, a formula with `|` inside a table cell (the row is cut at it: known, not fixed). Failing test first; check the real page. "No findings, and this is what I read" is a valid result.
+
 Updated 2027-01-01 (18:10). **p258, p264 and p265 are all checked and merged into `p266-train` (tip 365b8ae, full gate 131, 1240/0/7 Linux): very good work.** p265 was also compared with markdown-it here (180,000 random messages, no speaker taken in). `p266-train` also holds A's p266: code blocks are coloured (`src/highlight.js`, new), `pre` takes keyboard focus, and code between two or three backticks draws as code (`src/markdown.js`). Sahil has the merge command; it deletes the merged branches. **Base new work on `origin/p266-train` until it is merged.**
 
 Your queue now: p267, p268, p269. Do not stop after one.
