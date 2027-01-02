@@ -264,6 +264,12 @@ check('p271: a stray "$$" does not take in the code block or the table after it'
   if (!ok) console.log('     ' + JSON.stringify([code, table, list]));
   return ok;
 });
+check('p273: a formula with "|" in a table cell is said whole', () => {
+  const got = heard(['| A | B |\n|---|---|\n| $|x|$ | 2 |\n']);
+  if (got !== 'A, B. the modulus of x, end modulus, 2.') console.log('     got ' + JSON.stringify(got));
+  return got === 'A, B. the modulus of x, end modulus, 2.';
+});
+check('p273: a conditional probability is said with "given"', () => says('So $P(A|B)$.', 'So P open bracket A- given B close bracket.'));
 
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
