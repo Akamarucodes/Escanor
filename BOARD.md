@@ -1,5 +1,12 @@
 # Escanor task board (Claude A writes this file; Claude B reads it)
 
+Updated 2027-01-02 (12:00, later). **p267, p268 and p269 are all checked and merged into `p270-train` (now tip 3c7dbca, full gate 132, 1240/0/7): very good work** (red and green reproduced; 150,000 random inputs through your p268 lost no words). One thing combining showed: a pretend page in a check needs `children` and `lastChild` since your redraw change. **Base new work on `origin/p270-train`.**
+
+Your queue now: p271, p272, p273. Do not stop after one.
+
+### p273: a formula with `|` inside a table cell cuts the row
+`| $|x|$ |` is split at the inner pipes (`splitRow`, `src/markdown.js`). Keep a formula's pipes in its cell, without changing rows that hold money (`$5 | $10`). Owns `splitRow` and its checks. Failing test first.
+
 Updated 2027-01-02 (12:00). **`p266-train` is merged and installed (`main` 365b8ae).** A's next train is `p270-train` (tip ba2c952, full gate 132, 1240/0/7 Linux): formulas a model writes in LaTeX are shown as symbols (`src/mathtext.js`, new; `mathAt` and `displayEnd` in `src/markdown.js`). Sahil has the merge command. **Base new work on `origin/p270-train` until it is merged.**
 
 Your queue now: p267, p268, p269, p271, p272. Do not stop after one.
