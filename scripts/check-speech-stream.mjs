@@ -131,6 +131,38 @@ check('p258: rows with no closing pipe are words too, as the screen draws them a
 check('p258: a lone backtick in a cell does not join the cells around it', () => said(['| it`s | fine |\n']) === 'it`s, fine.');
 check('p258: a cell that already ends a sentence gets no second full stop', () => said(['| Build | **Done.** |\n']) === 'Build, **Done.**');
 
+// p268: a table whose rows do not start with a pipe is a table on screen too.
+const OPEN = 'Name | Age\n---|---\nAsha | 31\nBo | 4\n\nThen text.\n';
+const words = 'Name, Age.\nAsha, 31.\nBo, 4.\nThen text.';
+const spoken = (parts) => all(parts).join('\n').replace(/\n+/g, '\n');
+check('p268: a table whose rows start with no pipe is handed out as words', () => {
+  const got = spoken([OPEN]);
+  if (got !== words) console.log('     got ' + JSON.stringify(got));
+  return got === words;
+});
+check('p268: the same one character at a time', () => spoken([...OPEN]) === words);
+check('p268: with colons, without spaces, and inside a quote', () =>
+  spoken(['Name|Age\n:--|--:\nAsha|31\n\nThen text.\n']) === 'Name, Age.\nAsha, 31.\nThen text.' &&
+  spoken(['> Name | Age\n> ---|---\n> Asha | 31\n\nThen text.\n']) === 'Name, Age.\nAsha, 31.\nThen text.');
+check('p268: a sentence inside a cell leaves no pipe behind, and the last row needs no line break', () => {
+  const got = spoken(['Task | State\n---|---\nBuild it for the whole team today. | done and dusted']);
+  return !got.includes('|') && got === 'Task, State.\nBuild it for the whole team today.\ndone and dusted.';
+});
+check('p268: a sentence in a line with a pipe is spoken as soon as it ends, with no table', () => {
+  const s = make();
+  return same(s.push('Use a | b to send one command into the other. '), ['Use a | b to send one command into the other.']);
+});
+check('p268: a line with a pipe waits only for the start of the next line', () => {
+  const s = make();
+  const first = s.push('Then run the command ls | grep report\n'), next = s.push('N');
+  return same(first, []) && same(next, ['Then run the command ls | grep report']);
+});
+check('p268: words right after a table, with no empty line, are spoken as they arrive', () => {
+  const s = make();
+  s.push('A | B\n---|---\n1 | 2\n');
+  return s.push('That is the end of the table, and this sentence is long enough. ').join(' ').includes('long enough.');
+});
+
 let failed = 0;
 for (const [name, ok] of checks) { console.log((ok ? 'ok   ' : 'FAIL ') + name); if (!ok) failed++; }
 console.log(failed ? failed + ' check(s) failed' : 'all ' + checks.length + ' checks passed');
