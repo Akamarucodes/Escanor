@@ -1114,3 +1114,23 @@ the saved text was also taken from the desktop page with a pretend app.
 seen, not changed: a message that itself has a line "## You" or "## Escanor" looks like another speaker in the file.
 changelog: A saved chat no longer lets a code block or an unclosed HTML comment swallow the messages after it.
 not verified: not on a Mac; no viewer other than markdown-it was tried.
+
+## p267 READY
+branch: p267-highlight (from origin/main 365b8ae)   tip: d5137ae188f62681d2080b5f1838803c8ca86b0a
+red: 7850afd (colours), 2d177e5 (redraw)    green: 43c36ea (colours), d5137ae (redraw)
+at red:   node scripts/check-highlight.mjs -> 6 check(s) failed ; node scripts/check-markdown-dom.mjs -> 2 check(s) failed
+at green: node scripts/check-highlight.mjs -> all 33 checks passed ; node scripts/check-markdown-dom.mjs -> all 56 checks passed
+gate: GATE PASSED: 129 steps (--js-only, Linux; no Rust change)   macOS CI: not run (see rule 7)
+found and fixed in highlight.js:
+1. js/ts: a regular expression opened comments and strings (u.replace(/^https?:\/\//, '') turned the rest of the line into a comment;
+   /\/*$/ turned the rest of the block into one).
+2. java/kotlin/swift/c#: """ text was coloured as code. c# @"C:\dir\" did not end. rust strings over lines were split wrongly.
+3. sh: \' opened a string.
+A regular expression is left plain and is looked for at most 300 characters.
+redraw (your 47 ms): renderMarkdown now keeps the leading blocks that have not changed and builds from the first changed one.
+At 90,000 characters of code in 6 blocks, headless Chrome here: layout after a redraw 43 ms -> 1 ms, redraw to next frame
+61 ms -> 17 ms, while the tail grows. One single block that is itself still growing is built again each time (limit 20,000 colour).
+A selection in a finished block now survives the next piece (checked on the desktop page; Copy text equals the code).
+left: a template inside a template colours its inner text as code; a multi-line quote in sh stays plain.
+changelog: Code colouring no longer mistakes regular expressions and text blocks, and long replies redraw much faster while they arrive.
+not verified: not on a Mac or in WebKit.
